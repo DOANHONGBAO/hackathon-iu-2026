@@ -25,6 +25,10 @@ def check(inp, out):
             p0, q0 = P.mean(), Q.mean(); z = np.sum((Q-q0)*np.conj(P-p0)); z /= abs(z)
             F = q0 + z*(P-p0)
             if np.abs(F-Q).max() > EPS: errs.append(f'#{k} not a rigid copy ({np.abs(F-Q).max():.2e})'); bad.add(s)
+            rots = inp.get('rotations') or []
+            if rots:
+                ang = math.degrees(math.atan2(z.imag, z.real)) % 360
+                if min(min(abs(ang-a % 360), 360-abs(ang-a % 360)) for a in rots) > 1e-3: errs.append(f'#{k} rotation {ang:.4f} not allowed'); bad.add(s)
             g = Polygon(np.c_[F.real, F.imag]); b = g.bounds
             if not g.is_valid: errs.append(f'#{k} invalid polygon'); bad.add(s)
         if b[0] < -EPS or b[1] < -EPS or b[2] > L+EPS or b[3] > W+EPS: errs.append(f'#{k} outside fabric {b}'); bad.add(s)
