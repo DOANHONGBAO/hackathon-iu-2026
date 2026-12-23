@@ -22,7 +22,25 @@ So theo từng bài trên 40 bài, bản có cách ghép đầu vải mới hơn
 
 **Máy bàn i3-10105F, 8 luồng.** [v4_5p_may_ban_8_luong](bench/v4/v4_5p_may_ban_8_luong.jsonl): 20 bài, 292 giây, một seed, 468 bộ, điểm trung bình **86,53%**. Bản này có bước ép nhanh hơn. So với Kaggle trên cùng 20 bài (85,70%), chênh lệch 0,83 điểm có sai số chuẩn 0,53.
 
-Mã trong `solver/` là bản đã chạy trên máy bàn, cộng thêm các tùy chọn đang thử. Các tùy chọn này tắt khi không gọi tới, xem [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.md).
+**20 bài ngẫu nhiên khác, cùng máy và cùng bản.** [v4_5p_may_ban_20_bai_khac](bench/v4/v4_5p_may_ban_20_bai_khac.jsonl): [20 bài](bench/files20b.txt), 413 bộ, **86,60%**. Gộp với 20 bài trên là 40 bài, **86,57%**, sai số chuẩn 0,32.
+
+**Bản thử: mảnh lớn trước và bỏ sớm.** [v4_5p_manh_lon_truoc](bench/v4/v4_5p_manh_lon_truoc.jsonl): 20 bài đầu, cùng máy, 292 giây, một seed, `BIG=0.12,0.78,1 LMAX=1.5 EMAX=4`. Kết quả 470 bộ, **87,03%**. So theo từng bài với lượt 86,53%:
+
+- Điểm tăng 0,49, sai số chuẩn 0,39. Tăng ở 2 bài (000113 từ 11 lên 12 bộ, 000522 từ 37 lên 38), bằng ở 18 bài.
+- Độ chặt của khối tốt nhất tăng 0,05, sai số chuẩn 0,09, tức là chưa thấy khác.
+- Vì vậy đây chưa phải bằng chứng rằng bản mới tốt hơn.
+
+**Riêng cách bỏ sớm thì không có lợi.** Kaggle, 18 bài nhiều bộ, 292 giây, seed 1 và 2:
+
+| Log | Cấu hình | Tổng bộ (TB theo seed) | Điểm TB |
+|---|---|---:|---:|
+| [v4_5p_bo_som_goc](bench/v4/v4_5p_bo_som_goc.jsonl) | Không bỏ sớm | 529,5 | 87,29% |
+| [v4_5p_bo_som_vua](bench/v4/v4_5p_bo_som_vua.jsonl) | `LMAX=1.5 EMAX=4` | 527,0 | 86,94% |
+| [v4_5p_bo_som_manh](bench/v4/v4_5p_bo_som_manh.jsonl) | `LMAX=1 EMAX=2.5` | 528,0 | 87,03% |
+
+18 bài này được chọn vì điểm cao, nên không so được với các bảng 20 và 40 bài.
+
+Mã trong `solver/` là bản đã chạy lượt 87,03%. Không đặt các biến và tùy chọn đang thử thì chương trình tìm theo cách của lượt 86,53%. Các tùy chọn này tắt khi không gọi tới, xem [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.md).
 
 ~~~sh
 python bench/summ_v4.py

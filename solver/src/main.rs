@@ -84,7 +84,8 @@ fn main() -> anyhow::Result<()> {
         "accept" => { // dev: how far the walk may drift from the best block (--blocks file), `--hop` seconds each
             let bs = ends::load_blocks(&get("--blocks", ""))?; let (nb, s): (usize, f32) = (get("--nb", "2").parse()?, get("--hop", "40").parse()?);
             let d = block::Hop::default();
-            let v = [d, d, block::Hop { temp: 0.005, ..d }, block::Hop { grow: 1.0, back: 0.02, ..d }, block::Hop { temp: 0.0005, ..d }, block::Hop { grow: 1.0, back: 0.0, tmax: 0.006, ..d }];
+            let b = block::Hop { lmax: 1.0, emax: 2.5, ..d };
+            let v = [d, d, b, block::Hop { pat: 10, ..b }, block::Hop { pat: 25, ..b }, block::Hop { emax: 1.5, ..b }, block::Hop { size: (0.02, 0.1), ..b }];
             let jobs: Vec<(usize, usize)> = (0..nb.min(bs.len())).flat_map(|j| (0..v.len()).map(move |x| (j, x))).collect();
             let nx = std::sync::atomic::AtomicUsize::new(0); let res = std::sync::Mutex::new(vec![vec![0.0; v.len()]; nb]);
             par(th, |_| while let Some(&(j, x)) = jobs.get(nx.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
@@ -278,8 +279,8 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let t1 = time * 0.30;
     let ks: Vec<(usize, bool)> = if sym {
         let k = 2 * kmin.div_ceil(2);
-        // sets per block of successive starts, on top of the smallest even number (KS=0,0,2,0)
-        std::env::var("KS").map(|v| v.split(',').map(|x| (k + x.parse::<usize>().unwrap(), true)).collect()).unwrap_or(vec![(k, true), (k, true), (k + 2, true), (k, true)])
+        // sets per block of successive starts, on top of the smallest even number (KS=0,0,2,0; p1: one set without the half turn)
+        std::env::var("KS").map(|v| v.split(',').map(|x| match x.strip_prefix('p') { Some(q) => { let q: usize = q.parse().unwrap(); if q >= kmin { (q, false) } else { (k, true) } } None => (k + x.parse::<usize>().unwrap(), true) }).collect()).unwrap_or(vec![(k, true), (k, true), (k + 2, true), (k, true)])
     } else { vec![(kmin, false), (kmin + 1, false)] };
     let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
     let mut blocks: Vec<Block> = if let Some(a) = &arena {

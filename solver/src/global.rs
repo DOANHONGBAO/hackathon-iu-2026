@@ -291,6 +291,18 @@ pub fn lns_sym_with(inst: &Inst, sep: &mut Separator, lo: f32, hi: f32, hole: f6
     }
 }
 
+/// Move the given pieces and their images, one pair after the other, to the places where they overlap least
+pub fn settle_sym(inst: &Inst, sep: &mut Separator, small: &[Pl]) {
+    let per = sep.ct.period.unwrap();
+    for (i, dt) in small {
+        let k = sep.prob.layout().placed_items().iter().filter(|(_, p)| p.item().idx() == *i).map(|(k, p)| (per.pose_dist(*dt, p.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+        let item = inst.items[*i].clone();
+        let mut sc = sep.config.sample_config; sc.n_container_samples = 200; sc.n_focussed_samples = 0;
+        let mut r = Rng::seed_from_u64(sep.rng.random());
+        if let (Some((dt, _)), _) = search_item(sep.prob.layout(), &item, k, &sep.ct, sc, &mut r) { sep.move_pair(k, dt); }
+    }
+}
+
 /// N+1 with one independent search per thread, each from its own block and its own cut; the first success stops the others
 pub fn attempt_par(inst: &Inst, n: usize, starts: &[(Vec<Pl>, Vec<Pl>)], seed: u64, deadline: Instant) -> Option<Vec<Pl>> {
     let hit = std::sync::atomic::AtomicBool::new(false);

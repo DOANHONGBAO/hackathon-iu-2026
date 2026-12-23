@@ -17,7 +17,10 @@ pub const PAD: f64 = 0.01; // keep this far from the fabric edge, then shift bac
 #[derive(Deserialize)]
 struct RawPiece { id: String, quantity: usize, vertices: Option<Vec<[f64; 2]>>, radius: Option<f64> }
 #[derive(Deserialize)]
-struct Raw { #[serde(rename = "L")] l: f64, #[serde(rename = "W")] w: f64, pieces: Vec<RawPiece>, #[serde(default)] rotations: Vec<f64> }
+struct Raw { #[serde(rename = "L", default = "sheet_l")] l: f64, #[serde(rename = "W", default = "sheet_w")] w: f64, pieces: Vec<RawPiece>, #[serde(default)] rotations: Vec<f64> }
+// some inputs hold only the pieces: the sheet of the task
+fn sheet_l() -> f64 { 6000.0 }
+fn sheet_w() -> f64 { 1500.0 }
 
 pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub radius: Option<f64> }
 

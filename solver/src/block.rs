@@ -31,6 +31,7 @@ pub fn solve_block(inst: &Inst, k: usize, seed: u64, deadline: Instant, target_w
 pub struct Run<'a> {
     inst: &'a Inst, pub k: usize, pub id: usize, rng: Xoshiro256PlusPlus, sep: Separator, best: (SPSolution, Period), feas: bool,
     pool: Vec<(SPSolution, f32)>, step: f32, sym_h: f32, lns_p: f64, target_w: f32, done: bool,
+    /** small piece types still left out, and the period at which they come in */ out: Vec<usize>, w_in: f32,
 }
 
 impl<'a> Run<'a> {
@@ -64,6 +65,16 @@ impl<'a> Run<'a> {
                 (lbf.strip_width().max(min_w), lbf.layout().placed_items().values().map(|pi| (pi.item().idx(), pi.d_transf())).collect())
             }
         };
+        // BIG=0.12,0.84,0.5: this share of the starts leaves out the pieces below 12 % of the largest one until the period would give a density of 84 %
+        let big: Vec<f32> = std::env::var("BIG").map(|v| v.split(',').map(|x| x.parse().unwrap()).collect()).unwrap_or_default();
+        let (mut out, mut w_in, mut w0) = (vec![], 0.0, w0);
+        let pls = if big.len() == 3 && init.is_none() && sym_h > 0.0 && k % 2 == 0 && (seed as f32 * 0.618_034).fract() < big[2] {
+            let top = inst.items.iter().map(|i| i.area()).fold(0.0, f32::max);
+            out = (0..inst.items.len()).filter(|i| inst.pieces[*i].qty > 0 && inst.items[*i].area() < big[0] * top).collect();
+            w_in = (inst.set_area * k as f64 / (inst.w * big[1] as f64)) as f32;
+            if !out.is_empty() { w0 = w0.max(w_in); }
+            pls.into_iter().filter(|p| !out.contains(&p.0)).collect()
+        } else { pls };
         let per = Period::new(w0, d).with_sym(sym_h);
         let mut prob = SPProblem::new(inst.sp(k, per.container_width()))?;
         for (item_idx, dt) in pls {
@@ -81,13 +92,32 @@ impl<'a> Run<'a> {
         let mut sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
     let best = (sep.prob.save(), per);
         let lns_p: f64 = std::env::var("LNSP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5);
-        Ok(Run { inst, k, id: 0, rng, sep, best, feas: false, pool: vec![], step: if init.is_some() { 0.002f32 } else { 0.01 }, sym_h, lns_p, target_w, done: false })
+        Ok(Run { inst, k, id: 0, rng, sep, best, feas: false, pool: vec![], step: if init.is_some() { 0.002f32 } else { 0.01 }, sym_h, lns_p, target_w, done: false, out, w_in })
     }
 
     /// Best block so far (None while the starting layout still overlaps)
     pub fn block(&self) -> Option<Block> {
         let b = &self.best;
         self.feas.then(|| Block { k: self.k, w: b.1.w, pls: b.0.layout_snapshot().placed_items().values().map(|pi| { let (x, y) = pi.d_transf().translation(); (pi.item().idx(), DTransformation::new(pi.d_transf().rotation(), (x - b.1.m, y))) }).collect() })
+    }
+
+    /// The small pieces join a finished layout of the large ones: each pair goes where it overlaps least, the largest first
+    fn insert_small(&mut self) -> Result<()> {
+        let per = self.best.1;
+        let mut pls: Vec<Pl> = self.best.0.layout_snapshot().placed_items().values().map(|p| (p.item().idx(), p.d_transf())).collect();
+        let mut small: Vec<Pl> = vec![];
+        for &i in &self.out { for _ in 0..self.inst.pieces[i].qty * self.k / 2 {
+            let dt = sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(self.rng.random_range(0.0..6.28), (per.m + self.rng.random_range(0.0..per.w), self.rng.random_range(0.0..self.sym_h))), &self.inst.items[i]);
+            let p = crate::global::clamp_y(self.inst, (i, dt)); small.push((i, per.wrap(p.1)));
+        } }
+        pls.extend(small.iter().flat_map(|(i, dt)| [(*i, *dt), (*i, per.wrap(per.image(*dt)))]));
+        let mut prob = SPProblem::new(self.inst.sp(self.k, per.container_width()))?;
+        for (item_idx, d_transf) in pls { prob.place_item(SPPlacement { item_idx, d_transf }); }
+        self.sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(self.rng.random()), self.sep.config, Some(per));
+        small.sort_by(|a, b| self.inst.items[b.0].area().total_cmp(&self.inst.items[a.0].area()));
+        crate::global::settle_sym(self.inst, &mut self.sep, &small);
+        self.out.clear(); self.pool.clear(); self.step = 0.01;
+        Ok(())
     }
 
     pub fn explore(&mut self, start: Instant, expl_end: Instant) -> Result<()> {
@@ -100,7 +130,17 @@ impl<'a> Run<'a> {
             let loss = ct.get_total_loss();
             if loss == 0.0 {
                 let p = self.sep.ct.period.unwrap();
-                self.best = (sol, p); self.feas = true;
+                self.best = (sol, p);
+                if !self.out.is_empty() {
+                    let late = start.elapsed().as_secs_f32() > 0.5 * (expl_end - start).as_secs_f32();
+                    if p.w <= self.w_in * 1.001 || late { self.insert_small()?; } else {
+                        let split = self.rng.random_range(0.0..p.w);
+                        self.pool.clear(); self.sep.change_period((p.w * 0.98).max(self.w_in).max(self.inst.min_w), split)?;
+                        if self.w_in <= self.inst.min_w && p.w <= self.inst.min_w * 1.001 { self.insert_small()?; }
+                    }
+                    continue;
+                }
+                self.feas = true;
                 if p.w <= self.target_w { self.done = true; break; }
                 if !self.pool.is_empty() { self.step = (self.step * 0.5).max(0.001); }
                 self.pool.clear();
@@ -215,8 +255,8 @@ pub fn refine_hop(inst: &Inst, init: &Block, seed: u64, deadline: Instant) -> Re
 /// lo..hi: random extra length before the separation; retry: extra length after a failed separation; swap: share of moves that exchange large pieces;
 /// flip: share of moves that turn one or two pieces by 180 degrees in place
 #[derive(Clone, Copy, Debug)]
-pub struct Hop { pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64, /* tolerance grows by this factor per 100 tries without a better block, up to `tmax` */ pub grow: f32, pub tmax: f32, /* chance to go back to the best block after a rejected move */ pub back: f64 }
-impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5, grow: 0.0, tmax: 0.02, back: 0.05 } } }
+pub struct Hop { /** a try whose first separation leaves more overlap than this many mean piece areas is given up without a second one */ pub lmax: f32, /** a re-placement that begins with more overlap than this many mean piece areas is not tried at all */ pub emax: f32, pub log: bool, pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64, /* tolerance grows by this factor per 100 tries without a better block, up to `tmax` */ pub grow: f32, pub tmax: f32, /* chance to go back to the best block after a rejected move */ pub back: f64 }
+impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5, grow: 0.0, tmax: 0.02, back: 0.05, log: false, lmax: f32::MAX, emax: f32::MAX } } }
 
 pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop) -> Result<Block> {
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
@@ -232,6 +272,7 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     let (mut tries, mut ok, mut up) = ([0; 4], [0; 4], [0; 4]); // per kind of move: reinsertion, exchange, flip, filling
     let sym = h.sym && crate::compact::is_sym(inst, init);
     let sym_h = if sym { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
+    let area = (inst.set_area / inst.pieces.iter().map(|p| p.qty).sum::<usize>() as f64) as f32;
     let mut since = 0u32; // tries since the last better block
     while Instant::now() < deadline {
         since += 1;
@@ -263,7 +304,11 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
                 if sym { sep.move_pair(pk, to); } else { sep.move_item(pk, to); }
             },
         }
+        let l0 = sep.ct.get_total_loss() / area;
+        if mv != 2 && l0 > h.emax { continue; }
         let (mut sol, mut ct) = sep.separate(&term, &mut lst);
+        let (l1, d1) = (ct.get_total_loss() / area, t1.elapsed().as_secs_f32());
+        if l1 > 0.0 && l1 > h.lmax { t_fail += d1; continue; } // hopeless: far from separated
         if ct.get_total_loss() > 0.0 && h.retry > 0.0 && h.deep == 0.0 { // nearly there: give it a little more room, the compaction takes it back
             let split = rng.random_range(0.0..cur.w);
             let w = sep.ct.period.unwrap().w * (1.0 + h.retry);
@@ -271,6 +316,7 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
             (sol, ct) = sep.separate(&term, &mut lst);
         }
         let clean = ct.get_total_loss() == 0.0;
+        if h.log { eprintln!("TRY {mv} l0 {l0:.4} l1 {l1:.5} secs {d1:.3} {:.3} {}", t1.elapsed().as_secs_f32() - d1, clean as u8); }
         if !clean && h.deep == 0.0 { t_fail += t1.elapsed().as_secs_f32(); continue; }
         t_ok += t1.elapsed().as_secs_f32();
         if clean { ok[mv] += 1; }
@@ -292,6 +338,17 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     Ok(best)
 }
 
+/// The same layout up to a shift along the fabric and a half turn: the pieces sit at the same heights with the same turns
+fn same_block(inst: &Inst, a: &Block, b: &Block) -> bool {
+    if a.k != b.k || a.pls.len() != b.pls.len() { return false; }
+    let key = |b: &Block, turn: bool| { let mut v: Vec<(usize, i32)> = b.pls.iter().map(|(i, d)| { let c = inst.items[*i].shape_cd().centroid(); let (s, k) = d.rotation().sin_cos(); let y = c.0 * s + c.1 * k + d.translation().1; (*i, ((if turn { inst.w as f32 - 0.02 - y } else { y }) * 1.0).round() as i32) }).collect(); v.sort(); v };
+    let near = |x: &Vec<(usize, i32)>, y: &Vec<(usize, i32)>| { let bad = x.iter().zip(y).filter(|(p, q)| p.0 != q.0 || (p.1 - q.1).abs() > 2).count(); bad * 8 <= x.len() }; // loose pieces may differ
+    let ka = key(a, false);
+    let (kb, kt) = (key(b, false), key(b, true));
+    if std::env::var("TWIN").is_ok() { let bad = |y: &Vec<(usize, i32)>| ka.iter().zip(y).filter(|(p, q)| p.0 != q.0 || (p.1 - q.1).abs() > 2).count(); eprintln!("TWIN k{} w {:.3} {:.3} differ {} {} of {} | {:?} | {:?}", a.k, a.w, b.w, bad(&kb), bad(&kt), ka.len(), &ka[..ka.len().min(10)], &kb[..kb.len().min(10)]); }
+    near(&ka, &kb) || near(&ka, &kt)
+}
+
 /// Two copies side by side as one block: the same density, but the copies may now develop differently
 pub fn double(b: &Block) -> Block {
     let two = |d: f32| b.pls.iter().map(move |(i, dt)| { let (x, y) = dt.translation(); (*i, DTransformation::new(dt.rotation(), (x + d, y))) });
@@ -303,19 +360,21 @@ pub fn double(b: &Block) -> Block {
 /// After `hop_at` no new starts are made: the leading blocks are improved by hopping (`hop_with`) in short slices, and the number of blocks that
 /// still get slices shrinks until `end`. Work can be paused at any deadline and resumed later.
 pub struct Arena<'a> {
-    inst: &'a Inst, search: &'a Inst, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize, free: f32, /** a block with this many slices without gain makes room for the next one, then for new starts (0: never) */ tired: usize,
+    /** ONCE=1: drop blocks found twice; 2: also leave a block size whose best block was found twice */ once: usize, /** settings of the hopping (HTEMP: tolerance for worse blocks) */ hop: Hop, inst: &'a Inst, search: &'a Inst, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize, free: f32, /** a block with this many slices without gain makes room for the next one, then for new starts (0: never) */ tired: usize,
     st: std::sync::Mutex<ArenaState<'a>>,
 }
 struct Entry<'a> { run: Option<Run<'a>>, dens: f64 }
 #[derive(Default)]
-struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize }
+struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize, /** lines dropped because another start had reached the same block */ same: usize, /** block sizes whose best block was found twice */ solved: Vec<usize> }
 /// A block with the hopping time spent on it and the number of threads working on it now; `id` stays the same while the block is improved
 struct Line { b: Block, secs: f32, busy: usize, id: usize, /** slices since the last real gain */ dry: usize }
 enum Job<'a> { Explore(Run<'a>, usize, f32), Start(usize), Hop(Block, usize, u64) }
 
 impl<'a> Arena<'a> {
     pub fn new(inst: &'a Inst, coarse: Option<&'a Inst>, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize) -> Self {
-        Arena { inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: std::env::var("FREEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0), tired: std::env::var("TIRED").ok().and_then(|v| v.parse().ok()).unwrap_or(0), st: Default::default() }
+        let ev = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+        let d = Hop::default();
+        Arena { once: ev("ONCE", 0.0) as usize, hop: Hop { log: std::env::var("TRYLOG").is_ok(), lmax: ev("LMAX", d.lmax), emax: ev("EMAX", d.emax), temp: ev("HTEMP", d.temp), grow: ev("HGROW", d.grow), ..d }, inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: std::env::var("FREEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0), tired: std::env::var("TIRED").ok().and_then(|v| v.parse().ok()).unwrap_or(0), st: Default::default() }
     }
 
     fn pick(&self) -> Job<'a> {
@@ -327,7 +386,8 @@ impl<'a> Arena<'a> {
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
             let m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
             let tired = if self.tired == 0 || p > 0.9 { usize::MAX } else { self.tired };
-            if let Some(l) = s.blocks.iter_mut().filter(|l| l.dry < tired).take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))) && (tired == usize::MAX || l.busy == 0) {
+            let open = s.blocks.iter().any(|l| !s.solved.contains(&l.b.k)); let solved = if open && p < 0.9 { s.solved.clone() } else { vec![] };
+            if let Some(l) = s.blocks.iter_mut().filter(|l| l.dry < tired && !solved.contains(&l.b.k)).take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))) && (tired == usize::MAX || l.busy == 0) {
                 l.busy += 1; s.refined += 1;
                 return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64);
             }
@@ -357,7 +417,7 @@ impl<'a> Arena<'a> {
                     let t = self.slice(b.k).min(left() - 0.7);
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
-                    let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, ..Hop::default() });
+                    let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, ..self.hop });
                     let mut s = self.st.lock().unwrap();
                     if let Some(l) = s.blocks.iter_mut().find(|l| l.id == id) {
                         l.busy -= 1; l.secs += t; l.dry += 1;
@@ -366,7 +426,7 @@ impl<'a> Arena<'a> {
                     self.sort(&mut s);
                     continue;
                 }
-                Job::Start(i) => { let (k, sym) = self.ks[i % self.ks.len()]; match Run::new(self.search, k, self.seed * 1000 + i as u64, 0.0, None, sym) { Ok(mut r) => { r.id = i; (r, 0, self.probe * (r_scale(self.inst, k))) }, Err(_) => continue } }
+                Job::Start(i) => { let (mut k, sym) = self.ks[i % self.ks.len()]; if sym { let s = self.st.lock().unwrap(); while s.solved.contains(&k) { k += 2; } } match Run::new(self.search, k, self.seed * 1000 + i as u64, 0.0, None, sym) { Ok(mut r) => { r.id = i; (r, 0, self.probe * (r_scale(self.inst, k))) }, Err(_) => continue } }
                 Job::Explore(r, l, t) => { let f = if t == self.probe * (1u32 << l) as f32 { r_scale(self.inst, r.k) } else { 1.0 }; (r, l, t * f) }
             };
             let t0 = Instant::now();
@@ -384,7 +444,20 @@ impl<'a> Arena<'a> {
 
     fn slice(&self, k: usize) -> f32 { 5.0 * r_scale(self.inst, k) }
 
-    fn sort(&self, s: &mut ArenaState<'a>) { s.blocks.sort_by(|x, y| y.b.density(self.inst).total_cmp(&x.b.density(self.inst))); }
+    fn sort(&self, s: &mut ArenaState<'a>) {
+        s.blocks.sort_by(|x, y| y.b.density(self.inst).total_cmp(&x.b.density(self.inst)));
+        if self.once == 0 { return; }
+        // two starts that ended at the same block: one line is enough
+        let mut i = 1;
+        while i < s.blocks.len() {
+            let twin = (0..i).rev().take_while(|j| s.blocks[*j].b.density(self.inst) - s.blocks[i].b.density(self.inst) < 1e-4).find(|j| same_block(self.inst, &s.blocks[*j].b, &s.blocks[i].b));
+            if let Some(j) = twin {
+                let k = s.blocks[i].b.k;
+                if self.once > 1 && !s.blocks[..j].iter().any(|l| l.b.k == k) && s.blocks[i].secs + s.blocks[j].secs > 0.0 && !s.solved.contains(&k) { s.solved.push(k); }
+                s.blocks.remove(i); s.same += 1;
+            } else { i += 1; }
+        }
+    }
 
     /// One line per start: a later, denser block of the same start replaces the earlier one
     fn add(&self, s: &mut ArenaState<'a>, b: Block, id: usize) {
@@ -397,7 +470,7 @@ impl<'a> Arena<'a> {
     }
 
     pub fn blocks(&self) -> Vec<Block> { self.st.lock().unwrap().blocks.iter().map(|b| b.b.clone()).collect() }
-    pub fn stats(&self) -> String { let s = self.st.lock().unwrap(); format!("starts {} levels {:?} hops {} gained {}", s.starts, s.rungs.iter().map(|r| r.len()).collect::<Vec<_>>(), s.refined, s.gained) }
+    pub fn stats(&self) -> String { let s = self.st.lock().unwrap(); format!("starts {} levels {:?} hops {} gained {}{}", s.starts, s.rungs.iter().map(|r| r.len()).collect::<Vec<_>>(), s.refined, s.gained, if s.same > 0 { format!(" same {} solved {:?}", s.same, s.solved) } else { String::new() }) }
 }
 
 /// Larger blocks need longer to show their quality

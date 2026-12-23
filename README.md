@@ -15,15 +15,18 @@ Muốn phát triển tiếp, hãy đọc [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.
 | Sparrow + N+1 | i3-10105F, 8 luồng | 2 phút | 423 | 78,26% |
 | SPaDe vòng loại | i3-10105F, 8 luồng | 2 phút | 442 | 81,67% |
 | **SPaDe v4** | i3-10105F, 8 luồng | 5 phút | 468 | **86,53%** |
+| SPaDe v4, thử mảnh lớn trước | i3-10105F, 8 luồng | 5 phút | 470 | 87,03% (một lượt) |
 | SPaDe v4 | Kaggle, 4 CPU | 5 phút | 464,5 | 85,70% |
 | SPaDe v4 | Kaggle, 4 CPU | 2 phút | 461,5 | 85,26% |
 
-Trên 40 bài, gồm 20 bài này và 20 bài khác, SPaDe v4 đạt **85,55%** trên Kaggle với 5 phút.
+Trên máy bàn 8 luồng, SPaDe v4 đạt **86,57%** trên 40 bài: 20 bài này và [20 bài ngẫu nhiên khác](bench/files20b.txt) (86,60%). Trên Kaggle, bản trước đó đạt **85,55%** trên 40 bài, nhưng 20 bài thêm vào là các bài khác.
 
-- Ba dòng i3-10105F chạy một seed. Hai dòng Kaggle là trung bình hai seed.
-- Ba dòng SPaDe v4 dùng ba bản liền nhau: dòng 86,53% có thêm bước ép nhanh hơn, dòng 85,26% chưa có cách ghép đầu vải mới. Xem [mục 0 của EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).
+**Số nên trích là 86,57%.** Dòng 87,03% là bản thử mới nhất và mới có một lượt đo. Bản này hơn đúng 2 bộ, ở bài 000113 và 000522, 18 bài còn lại giữ nguyên số bộ. Mức tăng 0,49 điểm có sai số chuẩn 0,39 nên chưa đủ để kết luận.
+
+- Các dòng i3-10105F chạy một seed. Hai dòng Kaggle là trung bình hai seed.
+- Các dòng SPaDe v4 dùng các bản liền nhau: dòng 86,53% có thêm bước ép nhanh hơn, dòng 87,03% thêm hai [tùy chọn đang thử](HUONG_PHAT_TRIEN.md#mảnh-lớn-trước-mảnh-nhỏ-sau), dòng 85,26% chưa có cách ghép đầu vải mới. Xem [mục 0 của EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).
 - "2 phút" là 112 giây tìm kiếm và "5 phút" là 292 giây, để chừa thời gian đọc và ghi tệp.
-- Mọi bố cục trong bảng đều hợp lệ theo [bộ kiểm tra của nhóm](bench/validate.py). Nhóm chưa có bộ kiểm tra chính thức của ban tổ chức.
+- Mọi bố cục trong bảng đều hợp lệ theo [bộ kiểm tra của nhóm](bench/validate.py). Các bố cục đo trên máy bàn trong hai lượt 20 bài của SPaDe v4 và lượt 87,03% còn được kiểm lại bằng [bộ kiểm thứ hai](bench/validate2.py), không dùng chung mã. Nhóm chưa có bộ kiểm tra chính thức của ban tổ chức.
 
 Đọc lại bảng từ log gốc, không cần cài Rust:
 
@@ -62,7 +65,19 @@ python bench/validate.py DE_BAI.json KET_QUA.json
 
 Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần giữ đủ các cờ từ `--sym` tới `--ends`, vì thiếu chúng chương trình quay về cách tìm cũ của vòng loại. Có thể thêm `--rows 0.1` để bật [hàng dải riêng](HUONG_PHAT_TRIEN.md#hàng-dải-riêng), đang trong giai đoạn thử.
 
-**Đầu vào** có `L`, `W` và `pieces`. Mỗi mảnh có `id`, `quantity` và danh sách `vertices`, hoặc `radius` nếu là hình tròn. Đơn vị là mm. Có thể thêm trường `rotations` chứa các góc được phép, tính bằng độ. Thiếu trường này hoặc để mảng rỗng nghĩa là xoay tự do.
+Để chạy đúng bản đã đo 87,03%, đặt ba biến môi trường trước lệnh trên. Trong Bash:
+
+~~~sh
+export BIG=0.12,0.78,1 LMAX=1.5 EMAX=4
+~~~
+
+Trong PowerShell:
+
+~~~powershell
+$env:BIG="0.12,0.78,1"; $env:LMAX="1.5"; $env:EMAX="4"
+~~~
+
+**Đầu vào** có `L`, `W` và `pieces`. Thiếu `L`, `W` thì chương trình lấy tấm 6.000 × 1.500, còn `bench/validate.py` vẫn cần hai số này. Mỗi mảnh có `id`, `quantity` và danh sách `vertices`, hoặc `radius` nếu là hình tròn. Đơn vị là mm. Có thể thêm trường `rotations` chứa các góc được phép, tính bằng độ. Thiếu trường này hoặc để mảng rỗng nghĩa là xoay tự do.
 
 **Đầu ra** có `placements`. Mỗi mảnh ghi `set_id`, `piece_id` và tọa độ sau khi đặt.
 

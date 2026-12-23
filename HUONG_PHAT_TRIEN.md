@@ -4,7 +4,7 @@ Dành cho thành viên đội muốn sửa solver. [README](README.md) hướng 
 
 ## Đang ở đâu
 
-Bản hiện tại đạt **86,53%** trên 20 bài với 5 phút và 8 luồng. Mục tiêu gần là 87%. Điểm mất ở ba chỗ:
+Bản hiện tại đạt **86,57%** trên 40 bài với 5 phút và 8 luồng. Bản thử mới nhất đạt 87,03% trên 20 bài nhưng mới có một lượt đo. Mục tiêu gần là giữ được 87% khi đo lại. Điểm mất ở ba chỗ:
 
 1. **Khối lặp chưa đủ chặt.** Khối tốt nhất của mỗi bài thường đạt 86–91%.
 2. **Hai đầu vải.** Khối lặp bị cắt ở hai đầu tấm, nên cần khối chặt hơn mức lý thuyết thì mới thêm được một bộ.
@@ -24,6 +24,20 @@ Các bài sát nút nhất trong lượt 86,53%, tức là thêm được một 
 
 Các tùy chọn này đã có trong mã nhưng **tắt** khi không gọi tới.
 
+### Mảnh lớn trước, mảnh nhỏ sau
+
+Biến môi trường `BIG=0.12,0.78,1` trong [block.rs](solver/src/block.rs) (`Run::new`, `insert_small`). Mảnh nhỏ chiếm 51% số mảnh nhưng chỉ 7,4% diện tích trên 20 bài. Lượt khởi đầu bỏ chúng ra, co khối chỉ với mảnh lớn, rồi mới nhét mảnh nhỏ vào chỗ trống. Ba số lần lượt là:
+
+- Mảnh có diện tích dưới 12% mảnh lớn nhất được coi là nhỏ.
+- Mảnh nhỏ được đưa vào khi chu kỳ ứng với độ chặt 78%.
+- Tỉ lệ lượt khởi đầu dùng cách này, 1 là tất cả. Chỉ áp dụng cho khối đối xứng.
+
+Kết quả:
+
+- **Riêng bước khởi đầu, 60 giây, 2 luồng, Colab, 20 bài × 2 seed:** khối chặt thêm 0,34 điểm, sai số chuẩn 0,11. Ngưỡng 84% làm hỏng 8 trên 40 lượt.
+- **Đủ 5 phút, 8 luồng, 20 bài, kèm cách bỏ sớm:** 87,03% so với 86,53%, chưa đủ để kết luận, xem [EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).
+- **Đang đo:** chỉ riêng cách này với 5 phút, trên Kaggle (36 bài, 2 seed) và trên máy bàn (20 bài ngẫu nhiên khác).
+
 ### Hàng dải riêng
 
 `--rows G` trong [inst.rs](solver/src/inst.rs) (`Rows::plan`). Khối lặp lãng phí vải khi chu kỳ không khớp chiều dài của các dải như cạp quần. Tùy chọn này xếp dải nối đuôi thành hàng ở mép vải, phần còn lại vẫn dùng khối lặp trên tấm hẹp hơn. Chương trình tự ước lượng số bộ được thêm và chỉ dùng cách này khi ước lượng từ `G` trở lên.
@@ -38,11 +52,11 @@ Xem kế hoạch của một bài mà không cần chạy: `rapxep DE_BAI.json -
 
 ### Khối bị kẹt nhường chỗ
 
-Biến môi trường `TIRED=8` trong [block.rs](solver/src/block.rs) (`Arena`). Khối nào qua 8 lát thời gian mà không chặt thêm thì nhường luồng cho khối kế tiếp, rồi tới lượt khởi đầu mới. Đang đo trên Kaggle, chưa có kết quả.
+Biến môi trường `TIRED=8` trong [block.rs](solver/src/block.rs) (`Arena`). Khối nào qua 8 lát thời gian mà không chặt thêm thì nhường luồng cho khối kế tiếp, rồi tới lượt khởi đầu mới. Trên Kaggle với 20 bài và 2 seed: 85,70% so với 85,83% khi tắt, cùng 465 bộ. Chưa thấy lợi.
 
 ### Cho phép khối tạm lỏng hơn
 
-`--mode accept` so các mức chấp nhận khối tạm thời kém hơn khi làm chặt (`temp`, `grow`, `back` của `Hop` trong [block.rs](solver/src/block.rs)). Đây là chế độ thử nghiệm, chưa có kết quả.
+`--mode accept` so các mức chấp nhận khối tạm thời kém hơn khi làm chặt (`temp`, `grow`, `back` của `Hop` trong [block.rs](solver/src/block.rs)). Đặt `HTEMP=0.0005` để siết mức chấp nhận khi chạy thật. Trên Kaggle với 18 bài ít bộ và 2 seed: 241,5 bộ so với 242,5 khi giữ mặc định. Chưa thấy lợi.
 
 ## Đã thử và bỏ
 
@@ -54,6 +68,9 @@ Các số là chênh lệch điểm hoặc độ chặt, ± là sai số chuẩn
 | Chỉ dùng khối 4 bộ | −0,17 ± 0,21 |
 | Chỉ dùng khối 2 bộ cho bài ít bộ | −0,02 ± 0,19 |
 | Nhân đôi khối đã xong rồi tối ưu tiếp | tối đa +0,03 |
+| Bỏ sớm lần thử còn chồng lấn nhiều (`LMAX`, `EMAX`) | −2,5 và −1,5 bộ trên 18 bài, 2 seed |
+| Khối 1 bộ không ép đối xứng (`KS=0,p1`) | 242,0 bộ so với 242,5 trên 18 bài ít bộ, 2 seed |
+| Bỏ khối trùng nhau (`ONCE`) | các khối bằng điểm là khối khác nhau, không có gì để bỏ |
 | Đổi tỉ lệ các kiểu di chuyển (`hole`, `flip`) | không khác biệt trên 80 khối |
 | Đổi lịch loại lượt khởi đầu | khoảng −0,04 trên 6 lượt |
 | Đẩy ngẫu nhiên cả tấm sau khi trượt | chỉ được vài phần mười mm |
