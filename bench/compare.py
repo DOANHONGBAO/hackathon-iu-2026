@@ -15,6 +15,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('logs', nargs='+')
     p.add_argument('--base', default='periodic')
+    p.add_argument('--variants', nargs='+', help='Only these and the base; default all in the logs')
     a = p.parse_args()
     runs = collections.defaultdict(dict)
     for pattern in a.logs:
@@ -26,6 +27,8 @@ def main():
                 for line in f:
                     r = json.loads(line)
                     name, key = r.get('variant', r['mode']), (r['file'], r.get('seed'))
+                    if a.variants and name not in (a.base, *a.variants):
+                        continue
                     if key in runs[name]:
                         p.error(f'{name} {key} appears twice; compare one run of it at a time.')
                     runs[name][key] = r
@@ -33,7 +36,7 @@ def main():
         p.error(f'No runs of base {a.base}; found {sorted(runs)}')
     keys = sorted(set.intersection(*(set(v) for v in runs.values())), key=str)
     if not keys:
-        p.error('The variants share no (file, seed) pair.')
+        p.error('The variants share no (file, seed) pair; choose some with --variants.')
     ok = lambda r: r.get('check', {}).get('valid') is True and r['wall'] <= 120
     n = lambda r: r['check']['n'] if ok(r) else 0
     wa = lambda r: r['check']['WA'] if ok(r) else AREA
