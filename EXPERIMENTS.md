@@ -24,6 +24,22 @@ python bench/summ_v4.py
 python bench/summ_v4.py --ids bench/files20.txt
 ~~~
 
+### Chỉnh tham số SPaDe v4
+
+Chọn 40 bài mà khối tốt nhất gần đủ dày cho thêm một bộ, ngoài 20 bài đo chính và 8 bài phát triển, rồi so từng biến thể với `spade` bằng seed 2 và 3. Không dùng lại seed 1 vì các bài được chọn từ chính log đó.
+
+| Biến thể | Thay đổi | Mặc định |
+|---|---|---|
+| `hop20`, `hop45` | `HOPAT`: phần thời gian tạo khối mới, sau đó chỉ làm chặt khối đã có | 0,3 |
+| `free70` | `FREEAT`: từ 70% giai đoạn làm chặt thì bỏ ràng buộc đối xứng | không bỏ |
+| `sp0` | `SP1`: phần vải dư (%) để tìm hai đầu vải ngay, không đợi cuối giờ | 0,2 |
+| `tend30` | `TEND`: phần thời gian để dành cho lần tìm hai đầu vải cuối | 0,22 |
+
+~~~sh
+python bench/pick.py "kaggle/out/downloads/perinest-v4full-*/results_*.jsonl" --out bench/near40.txt
+python kaggle/push.py run --name tune1 --variants spade hop20 hop45 free70 sp0 tend30 --ids bench/near40.txt --seed 2 3 --shards 5
+~~~
+
 ### Chỉ xoay 0°/180°
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.

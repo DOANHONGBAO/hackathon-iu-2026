@@ -41,13 +41,17 @@ def main():
     n = lambda r: r['check']['n'] if ok(r) else 0
     wa = lambda r: r['check']['WA'] if ok(r) else AREA
 
+    def se(x):
+        m = sum(x) / len(x)
+        return (sum((y - m) ** 2 for y in x) / max(1, len(x) - 1) / len(x)) ** 0.5
+
     def block(r):
         d = re.findall(r'k\d+ ([\d.]+)%', r.get('log', ''))
         return max(map(float, d)) if d else None
 
     base = runs[a.base]
     print(f'{len(keys)} paired runs, base {a.base}')
-    print(f"{'variant':16s} {'sets':>6s} {'util%':>6s} {'W/T/L':>10s} {'waste vs base [95% CI]':>28s} {'block pp':>9s} {'bad':>4s} {'wall max':>8s}")
+    print(f"{'variant':16s} {'sets':>6s} {'util%':>6s} {'W/T/L':>10s} {'waste vs base [95% CI]':>28s} {'block pp+-se':>12s} {'bad':>4s} {'wall max':>8s}")
     for name in sorted(runs, key=lambda v: v != a.base):
         v = runs[name]
         diff = [n(v[k]) - n(base[k]) for k in keys]
@@ -60,7 +64,7 @@ def main():
         waste = '-' if name == a.base else f'{change(pairs):+.2f}% [{boot[50]:+.2f}, {boot[1949]:+.2f}]'
         print(f"{name:16s} {sum(n(v[k]) for k in keys):6d} {100 * (1 - sum(x for x, _ in pairs) / AREA / len(keys)):6.2f} "
               f"{sum(d > 0 for d in diff)}/{sum(d == 0 for d in diff)}/{sum(d < 0 for d in diff):<3d}".ljust(41)
-              + f"{waste:>28s} {f'{sum(blocks) / len(blocks):+.2f}' if blocks else '-':>9s} {sum(not ok(v[k]) for k in keys):4d} {max(v[k]['wall'] for k in keys):8.1f}")
+              + f"{waste:>28s} {f'{sum(blocks) / len(blocks):+.2f}+-{se(blocks):.2f}' if blocks else '-':>12s} {sum(not ok(v[k]) for k in keys):4d} {max(v[k]['wall'] for k in keys):8.1f}")
 
 
 if __name__ == '__main__':
