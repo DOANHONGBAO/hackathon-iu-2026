@@ -26,7 +26,7 @@ for k, i in enumerate(CFG['ids']):
                 if os.path.exists(o): os.remove(o)
                 p = subprocess.run([exe, f, '--mode', v['mode'], '--rot', rot, '--time', str(SEC), '--threads', str(TH), '--seed', str(seed), '--out', o, *v.get('args', [])],
                                    capture_output=True, text=True, timeout=SEC + 60, env={**os.environ, **v.get('env', {})})
-                wall = time.time() - t; r = json.loads(p.stdout)
+                wall = time.time() - t; r = json.loads(p.stdout); r['stderr'] = p.stderr[-300:]
                 r['check'] = json.loads(subprocess.run([sys.executable, val, f, o, '--rot', rot], capture_output=True, text=True).stdout)
             except Exception as e: wall = time.time() - t; r = {'file': os.path.basename(f), 'mode': v['mode'], 'error': repr(e)[:300]}
             r.update(variant=name, rot=rot, seed=seed, wall=round(wall, 2), threads=TH, bundle=bundle); out.write(json.dumps(r) + '\n'); out.flush()

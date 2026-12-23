@@ -303,7 +303,7 @@ fn compact_end(inst: &Inst, c: &mut End, tr: f64, stop: &dyn Fn() -> bool) {
 fn half_turn(inst: &Inst, from: &End, to: &End, n: usize, seed: u64, dl: Instant, hit: &AtomicBool) -> Result<Option<End>> {
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let h = (inst.w - 2.0 * crate::inst::PAD) as f32;
-    let turn = |p: &Pl| { let (x, y) = p.1.translation(); (p.0, DTransformation::new(p.1.rotation() + std::f32::consts::PI, (from.l - x, h - y))) };
+    let turn = |p: &Pl| { let (x, y) = p.1.translation(); (p.0, DTransformation::new(sparrow::quantify::tracker::half_turn(p.1.rotation()), (from.l - x, h - y))) };
     // the fixed pieces of both sides tell how far the pattern has to move along the fabric: median over pairs of equal pieces
     let fr: Vec<Pl> = from.pls[..from.f].iter().map(turn).collect();
     let c: Vec<f32> = fr.iter().flat_map(|a| to.pls[..to.f].iter().filter(|b| b.0 == a.0 && (b.1.translation().1 - a.1.translation().1).abs() < 25.0 && (b.1.rotation() - a.1.rotation()).cos() > 0.985).map(|b| b.1.translation().0 - a.1.translation().0)).collect();
@@ -415,7 +415,7 @@ pub struct Pool { n: usize, blocks: Vec<Block>, sides: Vec<Side>, pairs: Vec<Cou
 
 const FAR: f32 = 3.0; // the two centres of the counts are this many periods behind the wall
 
-fn turn(inst: &Inst, p: &Pl, c2: f32) -> Pl { let (x, y) = p.1.translation(); (p.0, DTransformation::new(p.1.rotation() + std::f32::consts::PI, (c2 - x, (inst.w - 2.0 * crate::inst::PAD) as f32 - y))) }
+fn turn(inst: &Inst, p: &Pl, c2: f32) -> Pl { let (x, y) = p.1.translation(); (p.0, DTransformation::new(sparrow::quantify::tracker::half_turn(p.1.rotation()), (c2 - x, (inst.w - 2.0 * crate::inst::PAD) as f32 - y))) }
 
 impl Pool {
     /** number of sets the ends are made for */ pub fn sets(&self) -> usize { if self.pairs.is_empty() { 0 } else { self.n } }

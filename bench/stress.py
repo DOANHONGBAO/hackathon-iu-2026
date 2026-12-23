@@ -2,7 +2,7 @@
 import glob, json, os, subprocess, sys, time
 from validate import check
 exe, sec, out = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
-rot = sys.argv[4] if len(sys.argv) > 4 else '180'
+rot = sys.argv[4] if len(sys.argv) > 4 else 'file'
 os.makedirs(out)  # must be a new directory, so stale outputs can never be mistaken for results
 for f in sorted(glob.glob('data/stress/*.json')):
     b = os.path.basename(f)[:-5]; o = f'{out}/{b}.json'; t = time.time()

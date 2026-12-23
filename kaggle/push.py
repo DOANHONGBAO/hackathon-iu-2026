@@ -161,9 +161,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('action', choices=['check', 'bundle', 'data', 'smoke', 'run', 'status', 'pull'])
     p.add_argument('--user', help='Kaggle username, default: the signed-in account')
-    p.add_argument('--name', help='Experiment name in the kernel title, default rot<ROT>')
+    p.add_argument('--name', help='Experiment name in the kernel title, default rot-<ROT>')
     p.add_argument('--variants', nargs='+', choices=VARIANTS, default=['spade'])
-    p.add_argument('--rot', default='180', help="Allowed rotation step in degrees, 'free', or 'file' for the input's own. A variant's own rot wins.")
+    p.add_argument('--rot', default='file', help="Allowed rotation step in degrees, 'free', or 'file' for the input's own. A variant's own rot wins.")
     p.add_argument('--ids', type=Path, help='File with train IDs, default all 1000')
     p.add_argument('--seed', type=int, nargs='+', default=[1])
     p.add_argument('--seconds', type=float, default=112)
@@ -174,7 +174,7 @@ def main():
     a = p.parse_args()
     if a.action == 'bundle':
         return bundle()
-    a.name = a.name or f'rot{a.rot}'
+    a.name = a.name or f'rot-{a.rot}'
     if not re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', a.name):
         p.error('--name takes lowercase letters, digits and single dashes.')
     if a.rot not in ('free', 'file') and not (a.rot.isdigit() and int(a.rot) > 0 and 360 % int(a.rot) == 0):

@@ -142,7 +142,10 @@ static BEST: std::sync::Mutex<(usize, String)> = std::sync::Mutex::new((0, Strin
 
 /// Verify a layout in f64 and keep it if it has more sets
 pub fn offer(inst: &Inst, pls: &[Pl]) -> usize {
-    if !inst.rots.is_empty() { for (i, dt) in pls { let d = dt.rotation().to_degrees().rem_euclid(360.0); if inst.rots.iter().all(|a| { let e = (d - a.rem_euclid(360.0)).abs(); e.min(360.0 - e) > 0.01 }) { eprintln!("BADROT piece {i} {d}\n{}", std::backtrace::Backtrace::force_capture()); break; } } }
+    // a piece at an angle that is not allowed never reaches the output
+    let good: Vec<Pl> = pls.iter().filter(|p| inst.angle_ok(p)).copied().collect();
+    if good.len() < pls.len() { eprintln!("BADROT {} pieces dropped", pls.len() - good.len()); }
+    let pls = &good;
     let r = inst.export(&inst.shapes(pls));
     let n = r.0;
     let mut b = BEST.lock().unwrap();

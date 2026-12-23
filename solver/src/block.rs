@@ -48,14 +48,14 @@ impl<'a> Run<'a> {
                 let w = ((inst.set_area * k as f64 / inst.w) as f32 * 1.35).max(min_w);
                 let mut put = |i: usize| (i, sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(rng.random_range(0.0..6.28), (rng.random_range(0.0..w), rng.random_range(0.0..sym_h))), &inst.items[i]));
                 let a: Vec<Pl> = half.into_iter().map(&mut put).map(|p| crate::global::clamp_y(inst, p)).collect();
-                let img: Vec<Pl> = a.iter().map(|(i, dt)| { let (x, y) = dt.translation(); (*i, DTransformation::new(dt.rotation() + std::f32::consts::PI, (-x, sym_h - y))) }).collect();
+                let img: Vec<Pl> = a.iter().map(|(i, dt)| { let (x, y) = dt.translation(); (*i, DTransformation::new(sparrow::quantify::tracker::half_turn(dt.rotation()), (-x, sym_h - y))) }).collect();
                 let o: Vec<Pl> = odd.into_iter().map(&mut put).map(|p| crate::global::clamp_y(inst, p)).collect();
                 (w, [a, img, o].concat())
             }
             None if sym_h > 0.0 => { // half of the sets from LBF, the other half is their image
                 let lbf = LBFBuilder::new(inst.sp(k / 2, (inst.set_area * (k / 2) as f64 / inst.w) as f32), Xoshiro256PlusPlus::seed_from_u64(rng.random()), LBF_SAMPLE_CONFIG)?.construct()?.prob;
                 let half: Vec<Pl> = lbf.layout().placed_items().values().map(|pi| (pi.item().idx(), pi.d_transf())).collect();
-                let img = half.iter().map(|(i, dt)| { let (x, y) = dt.translation(); (*i, DTransformation::new(dt.rotation() + std::f32::consts::PI, (-x, sym_h - y))) }).collect::<Vec<_>>();
+                let img = half.iter().map(|(i, dt)| { let (x, y) = dt.translation(); (*i, DTransformation::new(sparrow::quantify::tracker::half_turn(dt.rotation()), (-x, sym_h - y))) }).collect::<Vec<_>>();
                 ((2.0 * lbf.strip_width()).max(min_w), [half, img].concat())
             }
             Some(b) => (b.w, b.pls.clone()),
@@ -256,7 +256,7 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
                 let c = inst.items[idx].shape_cd().centroid(); // turn about the piece's own centre
                 let (a, (x, y)) = (dt.rotation(), dt.translation());
                 let (gx, gy) = (c.0 * a.cos() - c.1 * a.sin(), c.0 * a.sin() + c.1 * a.cos());
-                let to = DTransformation::new(a + std::f32::consts::PI, (x + 2.0 * gx, y + 2.0 * gy));
+                let to = DTransformation::new(sparrow::quantify::tracker::half_turn(a), (x + 2.0 * gx, y + 2.0 * gy));
                 if sym { sep.move_pair(pk, to); } else { sep.move_item(pk, to); }
             },
         }

@@ -114,7 +114,7 @@ impl Ctx<'_> {
         self.sym = Some(v); self.mirror(s); true
     }
     fn mirror(&self, s: &mut State) {
-        if let Some(v) = &self.sym { for (i, p) in v.iter().enumerate() { if let Some(m) = p.m { s.c[i] = [m * s.w - s.c[p.of][0], self.lo + self.hi - s.c[p.of][1]]; s.th[i] = s.th[p.of] + std::f64::consts::PI; } } }
+        if let Some(v) = &self.sym { for (i, p) in v.iter().enumerate() { if let Some(m) = p.m { s.c[i] = [m * s.w - s.c[p.of][0], self.lo + self.hi - s.c[p.of][1]]; let t = s.th[p.of]; s.th[i] = if t > 0.0 { t - std::f64::consts::PI } else { t + std::f64::consts::PI }; } } }
     }
     fn pairs(&self, s: &State, reach: f64) -> Vec<Pair> {
         let n = self.id.len();

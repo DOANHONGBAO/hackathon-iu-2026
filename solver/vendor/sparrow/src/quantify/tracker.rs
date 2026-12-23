@@ -10,6 +10,9 @@ use jagua_rs::geometry::geo_traits::Transformable;
 use ordered_float::Float;
 use slotmap::SecondaryMap;
 
+/// Angle after a half turn. Goes back and forth instead of always adding PI: a growing f32 angle loses precision with every turn
+pub fn half_turn(a: f32) -> f32 { if a > 0.0 { a - std::f32::consts::PI } else { a + std::f32::consts::PI } }
+
 /// Cylinder topology: the pattern repeats in x with period `w`; canonical centroids lie in [m, m+w).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Period { pub w: f32, pub m: f32, /** largest item diameter */ pub d: f32, /** height of the strip when the block is kept 180-degree symmetric, else 0 */ pub sym_h: f32 }
@@ -26,7 +29,7 @@ impl Period {
     /// Image of a pose under the 180-degree rotation about (u = 0, y = h / 2)
     pub fn image(&self, dt: jagua_rs::geometry::DTransformation) -> jagua_rs::geometry::DTransformation {
         let (x, y) = dt.translation();
-        self.wrap(jagua_rs::geometry::DTransformation::new(dt.rotation() + std::f32::consts::PI, (2.0 * self.m - x, self.sym_h - y)))
+        self.wrap(jagua_rs::geometry::DTransformation::new(half_turn(dt.rotation()), (2.0 * self.m - x, self.sym_h - y)))
     }
     /// How far apart two poses are (mm; angles weighted by the largest diameter)
     pub fn pose_dist(&self, a: jagua_rs::geometry::DTransformation, b: jagua_rs::geometry::DTransformation) -> f32 {

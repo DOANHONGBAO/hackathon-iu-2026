@@ -22,7 +22,7 @@ def main():
     inputs.add_argument('--ids', type=Path, help='File containing whitespace-separated train IDs')
     inputs.add_argument('--input', type=Path, help='Single instance, defaults to data/stress/concave.json')
     p.add_argument('--variants', '--modes', nargs='+', choices=VARIANTS, default=['warm', 'spade'])
-    p.add_argument('--rot', default='180', help="Allowed rotation step in degrees, 'free', or 'file' for the input's own `rotations`. A variant's own rot wins.")
+    p.add_argument('--rot', default='file', help="Allowed rotation step in degrees, 'free', or 'file' for the input's own `rotations`. A variant's own rot wins.")
     p.add_argument('--seconds', type=float, default=112)
     p.add_argument('--threads', type=int, default=8)
     p.add_argument('--seed', type=int, nargs='+', default=[1])

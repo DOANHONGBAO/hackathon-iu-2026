@@ -180,7 +180,7 @@ pub fn flip_free(inst: &Inst, sep: &mut Separator) {
         let c = inst.items[idx].shape_cd().centroid();
         let (a, (x, y)) = (dt.rotation(), dt.translation());
         let (gx, gy) = (c.0 * a.cos() - c.1 * a.sin(), c.0 * a.sin() + c.1 * a.cos());
-        sep.move_item(pk, clamp(inst, (idx, DTransformation::new(a + std::f32::consts::PI, (x + 2.0 * gx, y + 2.0 * gy))), l).1);
+        sep.move_item(pk, clamp(inst, (idx, DTransformation::new(sparrow::quantify::tracker::half_turn(a), (x + 2.0 * gx, y + 2.0 * gy))), l).1);
     }
 }
 

@@ -44,11 +44,15 @@ impl Inst {
             },
         })
     }
+    /// The allowed angle (degrees) that a search angle (radians) stands for, None when it is not allowed
+    fn allowed(&self, a: f64) -> Option<f64> {
+        let d = a.to_degrees();
+        self.rots.iter().map(|r| *r as f64).find(|r| { let e = (d - r).rem_euclid(360.0); e.min(360.0 - e) < 1e-2 })
+    }
+    pub fn angle_ok(&self, p: &Pl) -> bool { self.rots.is_empty() || self.pieces[p.0].radius.is_some() || self.allowed(p.1.rotation() as f64).is_some() }
     /// f64 (sin, cos) of an angle of the search; f32 rounding of an allowed angle is removed, any other angle stays as it is
     fn sin_cos(&self, a: f64) -> (f64, f64) {
-        let d = a.to_degrees();
-        let near = self.rots.iter().map(|r| *r as f64).find(|r| { let e = (d - r).rem_euclid(360.0); e.min(360.0 - e) < 1e-3 });
-        match near.map(|r| (r, r.rem_euclid(360.0))) {
+        match self.allowed(a).map(|r| (r, r.rem_euclid(360.0))) {
             None => a.sin_cos(),
             Some((_, 0.0)) => (0.0, 1.0), Some((_, 90.0)) => (1.0, 0.0), Some((_, 180.0)) => (0.0, -1.0), Some((_, 270.0)) => (-1.0, 0.0),
             Some((r, _)) => r.to_radians().sin_cos(),

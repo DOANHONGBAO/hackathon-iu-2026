@@ -25,12 +25,14 @@ python bench/summ_v4.py --ids bench/files20.txt
 
 ### Chỉ xoay 0°/180°
 
+Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.
+
 Mốc của solver vòng loại trên [20 bài](bench/files20.txt), Kaggle 4 luồng, 112 giây, seed 1, mọi bố cục hợp lệ. Log: [rot180_files20.jsonl](bench/rot180_files20.jsonl).
 
 | Biến thể | Tổng bộ | Điểm TB |
 |---|---:|---:|
-| `warm` | 438 | 81,14% |
-| `periodic` | 434 | 80,31% |
+| `warm-180` | 438 | 81,14% |
+| `periodic-180` | 434 | 80,31% |
 
 Biến thể khai báo trong [variants.json](bench/variants.json) (`mode`, `args`, tuỳ chọn `rot` và `env`), so theo cặp bằng [compare.py](bench/compare.py). Mốc cũ chỉ cần chạy một lần, sau đó đưa log vào `compare.py` cùng log mới.
 
@@ -57,7 +59,7 @@ LNS và BRKGA là các bản rút gọn do nhóm cài đặt. `block` là chế 
 Chạy lại với mã hiện tại, dự trù khoảng 4 giờ 21 phút cộng thời gian kiểm tra. Lệnh thứ hai cần đủ 7 mode cho mỗi bài.
 
 ~~~sh
-python bench/run.py runs/compare --ids bench/files20.txt --modes cold warm multi lns rko rkosep periodic --seconds 112 --threads 8 --seed 1 --rot free
+python bench/run.py runs/compare --ids bench/files20.txt --modes cold warm multi lns rko rkosep periodic --seconds 112 --threads 8 --seed 1
 python bench/summ.py runs/compare/results.jsonl
 ~~~
 
@@ -98,7 +100,7 @@ python bench/compare.py "kaggle/out/downloads/perinest-idea1-*/results_*.jsonl" 
 - Các shard chạy cùng lúc. Khi Kaggle báo hết phiên trống, `run` chờ rồi thử lại mỗi 5 phút (`--retry` tính bằng giây), nên giữ máy bật tới khi mọi shard đã được gửi. Nếu dừng giữa chừng, script in ra các shard chưa gửi để chạy tiếp bằng `--shard N`. Kernel đang chạy không bị gửi đè.
 - Các biến thể trong một lệnh `run` chạy lần lượt trên cùng kernel nên so sánh theo cặp được. Muốn thử hai ý tưởng cùng lúc thì dùng hai `--name`.
 - `--dry-run` chỉ ghi thư mục kernel để xem trước, không gửi gì.
-- Chạy lại thí nghiệm gốc: `run --name goc --rot free --variants warm periodic`. Hai script `analyze.py` và `audit.py` chỉ đọc log gốc trong `kaggle/results/`.
+- Chạy lại thí nghiệm gốc: `run --name goc --variants warm periodic`. Hai script `analyze.py` và `audit.py` chỉ đọc log gốc trong `kaggle/results/`.
 
 ## 3. Cấu hình baseline Sparrow + N+1
 

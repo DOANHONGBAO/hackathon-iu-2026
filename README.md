@@ -66,7 +66,7 @@ Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần g
 
 **Đầu vào** có `L`, `W` và `pieces`. Mỗi mảnh có `id`, `quantity` và danh sách `vertices`, hoặc `radius` nếu là hình tròn. Đơn vị là mm. Có thể thêm trường `rotations` chứa các góc được phép, tính bằng độ. Thiếu trường này hoặc để mảng rỗng nghĩa là xoay tự do.
 
-**Góc xoay** có thể đặt lại bằng `--rot`: `file` (mặc định, theo trường `rotations`), `free` (tự do) hoặc bước góc như `180` (chỉ 0° và 180°). Riêng `bench/run.py`, `bench/stress.py` và `kaggle/push.py` mặc định là `--rot 180`; thêm `--rot free` để đo như các bảng ở trên. Checker cũng nhận `--rot`, mặc định `file`.
+**Góc xoay** có thể đặt lại bằng `--rot`: `file` (mặc định, theo trường `rotations`), `free` (tự do) hoặc bước góc như `180` (chỉ 0° và 180°). Các script đo, `kaggle/push.py` và checker cũng nhận `--rot`, mặc định `file`. Chỉ dùng `--rot 180` khi ban tổ chức yêu cầu giới hạn góc.
 
 **Đầu ra** có `placements`. Mỗi mảnh ghi `set_id`, `piece_id` và tọa độ sau khi đặt.
 
@@ -105,7 +105,7 @@ Hình trên vẽ bản vòng loại, gồm các bước 1, 2 và cách thêm b�
 ~~~sh
 git clone https://github.com/miqua2308/ITHackathon.git data/extracted/ITHackathon-main
 git -C data/extracted/ITHackathon-main checkout --detach 74dc598ba24ae50e4b483cc6d452a932927db66c
-python bench/run.py runs/v4 --ids bench/files20.txt --modes spade --rot free --seconds 292 --threads 8 --seed 1
+python bench/run.py runs/v4 --ids bench/files20.txt --modes spade --seconds 292 --threads 8 --seed 1
 ~~~
 
 Lệnh cuối chạy 20 bài trong khoảng 1 giờ 40 phút.
