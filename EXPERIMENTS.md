@@ -52,6 +52,19 @@ python bench/pick.py "kaggle/out/downloads/perinest-v4full-*/results_*.jsonl" --
 python kaggle/push.py run --name tune1 --variants spade hop20 hop45 free70 sp0 tend30 --ids bench/near40.txt --seed 2 3 --shards 5
 ~~~
 
+Kết quả (40 bài × 2 seed, 480/480 bố cục hợp lệ): **không biến thể nào tốt hơn `spade`**, nên giữ nguyên tham số mặc định.
+
+| Biến thể | Tổng số bộ | Thắng/hòa/thua | Phần vải bỏ đi so với `spade` [khoảng tin cậy 95%] | Mật độ khối (điểm, ± sai số chuẩn) |
+|---|---:|---:|---:|---:|
+| `spade` | 1.814 | | | |
+| `hop20` | 1.812 | 5/68/7 | +0,50% [−1,97; +3,24] | −0,07 ± 0,06 |
+| `hop45` | 1.811 | 7/63/10 | +0,33% [−2,04; +2,84] | −0,09 ± 0,07 |
+| `free70` | 1.812 | 6/66/8 | +0,11% [−2,26; +2,61] | −0,07 ± 0,06 |
+| `sp0` | 1.811 | 5/67/8 | +0,46% [−1,96; +3,03] | −0,03 ± 0,05 |
+| `tend30` | 1.813 | 6/67/7 | +0,15% [−2,21; +2,59] | −0,06 ± 0,06 |
+
+[Log](bench/v4/tune1_near40.jsonl).
+
 ### Chỉ xoay 0°/180°
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.
