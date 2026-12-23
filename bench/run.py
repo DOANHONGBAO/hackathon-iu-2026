@@ -11,7 +11,9 @@ from validate import check
 ROOT = Path(__file__).resolve().parents[1]
 TRAIN = ROOT / 'data/extracted/ITHackathon-main/train'
 EXE = ROOT / 'solver/target/release' / ('rapxep.exe' if os.name == 'nt' else 'rapxep')
-MODES = ('cold', 'warm', 'multi', 'lns', 'rko', 'rkosep', 'periodic')
+MODES = ('cold', 'warm', 'multi', 'lns', 'rko', 'rkosep', 'periodic', 'spade')
+# SPaDe v4 is the periodic mode with all later stages switched on
+SPADE = ['--sym', '--coarse', '0,90,180,270', '--compact', '--fast', '--race', '--ends']
 
 
 def main():
@@ -20,7 +22,7 @@ def main():
     inputs = p.add_mutually_exclusive_group()
     inputs.add_argument('--ids', type=Path, help='File containing whitespace-separated train IDs')
     inputs.add_argument('--input', type=Path, help='Single instance, defaults to data/stress/concave.json')
-    p.add_argument('--modes', nargs='+', choices=MODES, default=['warm', 'periodic'])
+    p.add_argument('--modes', nargs='+', choices=MODES, default=['warm', 'spade'])
     p.add_argument('--seconds', type=float, default=112)
     p.add_argument('--threads', type=int, default=8)
     p.add_argument('--seed', type=int, default=1)
@@ -43,14 +45,14 @@ def main():
             inp = json.loads(f.read_text(encoding='utf-8'))
             for mode in a.modes:
                 dest = a.outdir / f'{mode}_{f.name}'
-                cmd = [str(a.exe.resolve()), str(f), '--mode', mode, '--time', str(a.seconds),
-                       '--threads', str(a.threads), '--seed', str(a.seed), '--out', str(dest)]
+                cmd = [str(a.exe.resolve()), str(f), '--mode', 'periodic' if mode == 'spade' else mode, '--time', str(a.seconds),
+                       '--threads', str(a.threads), '--seed', str(a.seed), '--out', str(dest)] + (SPADE if mode == 'spade' else [])
                 start = time.perf_counter()
                 result = subprocess.run(cmd, capture_output=True, text=True, timeout=a.seconds + 60)
                 wall = time.perf_counter() - start
                 if result.returncode:
                     raise SystemExit(f'{f.name} {mode}: {result.stderr}')
-                row = json.loads(result.stdout)
+                row = json.loads(result.stdout) | {'mode': mode}
                 score = check(inp, json.loads(dest.read_text(encoding='utf-8')))
                 row.update(wall=round(wall, 3), threads=a.threads, seed=a.seed, check=score)
                 if score['mingap'] == float('inf'):

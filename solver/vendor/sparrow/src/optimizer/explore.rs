@@ -149,8 +149,9 @@ pub fn disrupt_solution(sep: &mut Separator, config: &ExplorationConfig) {
 
     // Step 2: Select two 'large' items and 'swap' them.
 
+    let frozen = sep.frozen.clone();
     let large_items = sep.prob.layout().placed_items().iter()
-        .filter(|(_, pi)| pi.shape().surrogate().convex_hull_area >= ch_area_cutoff);
+        .filter(|(k, pi)| pi.shape().surrogate().convex_hull_area >= ch_area_cutoff && !frozen.contains(k));
 
     //Choose a first item with a large enough convex hull
     let (pk1, pi1) = large_items.clone().choose(&mut sep.rng).expect("[DSRP] failed to choose first item");
@@ -166,7 +167,7 @@ pub fn disrupt_solution(sep: &mut Separator, config: &ExplorationConfig) {
         .choose(&mut sep.rng)
         .or_else(|| {
             sep.prob.layout().placed_items().iter()
-                .filter(|(pk, _)| *pk != pk1) // Ensure the second item is not the same as the first
+                .filter(|(pk, _)| *pk != pk1 && !frozen.contains(pk)) // Ensure the second item is not the same as the first
                 .choose(&mut sep.rng)
         }) // As a fallback, choose any item
         .expect("[EXPL] failed to choose second item for disruption");
@@ -195,7 +196,7 @@ pub fn disrupt_solution(sep: &mut Separator, config: &ExplorationConfig) {
         let converting_transformation = dt1_new.compose().inverse()
             .transform(&dt1_old.compose());
 
-        for c1_pk in practically_contained_items(sep.prob.layout(), pk1).into_iter().filter(|c1_pk| *c1_pk != pk2) {
+        for c1_pk in practically_contained_items(sep.prob.layout(), pk1).into_iter().filter(|c1_pk| *c1_pk != pk2 && !frozen.contains(c1_pk)) {
             let c1_pi = &sep.prob.layout().placed_items()[c1_pk];
 
             let new_dt = c1_pi.d_transf()
@@ -214,7 +215,7 @@ pub fn disrupt_solution(sep: &mut Separator, config: &ExplorationConfig) {
         let converting_transformation = dt2_new.compose().inverse()
             .transform(&dt2_old.compose());
 
-        for c2_pk in practically_contained_items(sep.prob.layout(), pk2).into_iter().filter(|c2_pk| *c2_pk != pk1) {
+        for c2_pk in practically_contained_items(sep.prob.layout(), pk2).into_iter().filter(|c2_pk| *c2_pk != pk1 && !frozen.contains(c2_pk)) {
             let c2_pi = &sep.prob.layout().placed_items()[c2_pk];
             let new_dt = c2_pi.d_transf()
                 .compose()

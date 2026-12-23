@@ -1,8 +1,12 @@
 mod block;
+mod compact;
+mod endlp;
+mod ends;
 mod global;
+mod lp;
 mod inst;
 mod rko;
-use block::{Block, solve_block};
+use block::{Block, solve_block, solve_block_sym};
 use global::*;
 use inst::*;
 use jagua_rs::Instant;
@@ -12,7 +16,11 @@ fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let get = |k: &str, d: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone()).unwrap_or(d.to_string());
     let t0 = Instant::now();
+    if a.iter().any(|x| x == "--fast") { sparrow::eval::fast::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let inst = Inst::load(&a[1])?;
+    // --coarse 0,90,180,270: first search with these angles only, then free rotation (free-rotation instances only)
+    let ca = get("--coarse", "");
+    let coarse = if ca.is_empty() || !inst.rots.is_empty() { None } else { Some(Inst::load_rot(&a[1], Some(ca.split(',').map(|x| x.parse().unwrap()).collect()))?) };
     let time: f32 = get("--time", "110").parse()?;
     let th: usize = get("--threads", "8").parse()?;
     let seed: u64 = get("--seed", "1").parse()?;
@@ -38,9 +46,63 @@ fn main() -> anyhow::Result<()> {
     note(format!("shelves n={nb}"));
 
     let (n, pls): (usize, Vec<Pl>) = match mode.as_str() {
+        "info" => { // collision shapes (inflated + simplified) for checking how much area simplification adds
+            println!("{}", serde_json::json!(inst.items.iter().zip(&inst.pieces).map(|(i, p)| serde_json::json!({"qty": p.qty, "orig": p.verts, "cd": i.shape_cd().vertices().iter().map(|v| [v.0, v.1]).collect::<Vec<_>>()})).collect::<Vec<_>>()));
+            return Ok(());
+        }
+        "sheet" => { // dev: squeeze a finished layout (--layout file) with all pieces moving
+            let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(get("--layout", ""))?)?;
+            let pls: Vec<Pl> = j["placements"].as_array().unwrap().iter().map(|p| {
+                let i = inst.pieces.iter().position(|q| q.id == p["piece_id"].as_str().unwrap()).unwrap();
+                let v: Vec<[f64; 2]> = serde_json::from_value(p["vertices"].clone()).unwrap(); let o = &inst.pieces[i].verts;
+                let m = (1..o.len()).max_by(|a, b| (o[*a][0] - o[0][0]).hypot(o[*a][1] - o[0][1]).total_cmp(&(o[*b][0] - o[0][0]).hypot(o[*b][1] - o[0][1]))).unwrap();
+                let a = (v[m][1] - v[0][1]).atan2(v[m][0] - v[0][0]) - (o[m][1] - o[0][1]).atan2(o[m][0] - o[0][0]);
+                let q = inst.place(&(i, jagua_rs::geometry::DTransformation::new(a as f32, (0.0, 0.0)))).0[0];
+                (i, jagua_rs::geometry::DTransformation::new(a as f32, ((v[0][0] - q[0]) as f32, (v[0][1] - q[1]) as f32)))
+            }).collect();
+            let len = pls.iter().map(|p| { let (s, c) = p.1.rotation().sin_cos(); inst.items[p.0].shape_cd().vertices().iter().map(|v| v.0 * c - v.1 * s + p.1.translation().0).fold(f32::MIN, f32::max) }).fold(f32::MIN, f32::max) + inst::SEP / 2.0 + 0.01;
+            let t = Instant::now();
+            let (q, l) = compact::squeeze_sheet(&inst, &pls, len, 0.0, get("--tr", "4").parse()?, get("--exact", "1") == "1", &|| t.elapsed().as_secs_f32() > time);
+            let e = inst.export(&inst.shapes(&q)); std::fs::write(&out, &e.1)?;
+            println!("SHEET pieces {} length {len:.2} -> {l:.2}, shorter by {:.2} mm in {:.1} s, complete sets {}", pls.len(), len - l, t.elapsed().as_secs_f32(), e.0);
+            std::process::exit(0);
+        }
+        "ends" => return ends::dev(&a[1], &get("--blocks", ""), th, seed, time, &get("--method", "old"), &get("--margins", "0.5"), get("--b", "0").parse()?, &out),
         "block" => {
             let k: usize = get("--k", "2").parse()?;
-            let mut r: Vec<f64> = par(th, |i| solve_block(&inst, k, seed * 100 + i as u64, end, 0.0, None, 0.8).unwrap().density(&inst) * 100.0);
+            let mut r: Vec<f64> = par(th, |i| {
+                let b = solve_block_sym(coarse.as_ref().unwrap_or(&inst), k, seed * 100 + i as u64, end, 0.0, None, 0.8, std::env::args().any(|a| a == "--sym")).unwrap();
+                if std::env::var("CKPT").is_ok() {
+                    let c = block::CK.take(); let f = compact::compact(&inst, &b, Instant::now() + Duration::from_secs(5));
+                    let v: Vec<String> = c.iter().map(|x| format!("{:.2}/{:.2}", x.density(&inst) * 100.0, compact::compact(&inst, x, Instant::now() + Duration::from_secs(5)).density(&inst) * 100.0)).collect();
+                    eprintln!("TRACE {} final {:.2}/{:.2}", v.join(" "), b.density(&inst) * 100.0, f.density(&inst) * 100.0);
+                }
+                if let Some(t) = std::env::var("HOPT").ok().and_then(|v| v.parse::<f32>().ok()) { // hopping against a second long search, from the same block
+                    let q = |t: f32| Instant::now() + Duration::from_secs_f32(t);
+                    // the same start as in the arena: symmetric search only, then a compaction that keeps or drops the symmetry
+                    let mut run = block::Run::new(coarse.as_ref().unwrap_or(&inst), k, seed * 100 + i as u64, 0.0, None, true).unwrap();
+                    let t0 = Instant::now(); run.explore(t0, q(8.0)).unwrap();
+                    let raw = run.block().unwrap_or(b.clone());
+                    let (t1, bn) = (Instant::now(), compact::compact(&inst, &raw, q(9.0))); let (t2, bs) = (Instant::now(), compact::compact_with(&inst, &raw, q(9.0), compact::Opt { sym: true, ..Default::default() }));
+                    eprintln!("CMPSYM {:.2} free {:.2} in {:.2}s, symmetric {:.2} in {:.2}s {}", raw.density(&inst) * 100.0, bn.density(&inst) * 100.0, (t2 - t1).as_secs_f32(), bs.density(&inst) * 100.0, t2.elapsed().as_secs_f32(), compact::is_sym(&inst, &bs));
+                    let b = bs;
+                    let d = block::Hop::default();
+                    let v: Vec<String> = [(d, 1.0), (block::Hop { dig: 0.15, ..d }, 1.0), (block::Hop { dig: 0.3, ..d }, 1.0), (block::Hop { dig: 0.3, xch: 0.2, ..d }, 1.0), (block::Hop { hole: 0.5, ..d }, 1.0)].iter().map(|(o, f)| { let m = block::hop_with(&inst, &b, seed * 100 + i as u64, q(t * f), *o).unwrap(); let m = if *f < 1.0 { block::hop_with(&inst, &m, seed * 100 + 50 + i as u64, q(t * (1.0 - f)), d).unwrap() } else { m }; format!("{:.2}", m.density(&inst) * 100.0) }).collect();
+                    eprintln!("HOPT {:.2} {}", b.density(&inst) * 100.0, v.join(" "));
+                }
+                if std::env::var("CMPT").is_ok() { // compare compaction settings on the same block
+                    let v: Vec<String> = [(1.5, 8.0, 0), (1.5, 16.0, 0), (1.5, 32.0, 0), (1.5, 64.0, 0), (1.0, 16.0, 0), (1.0, 32.0, 0), (1.0, 64.0, 0), (2.0, 32.0, 0)].iter().map(|(rf, tr0, jig)| {
+                        let t = Instant::now(); let c = compact::compact_with(&inst, &b, t + Duration::from_secs(60), compact::Opt { rf: *rf, tr0: *tr0, jig: *jig, ..Default::default() });
+                        format!("{:.3}@{:.2}", c.density(&inst) * 100.0, t.elapsed().as_secs_f32()) }).collect();
+                    eprintln!("CMPT {:.3} {}", b.density(&inst) * 100.0, v.join(" "));
+                }
+                let b = if std::env::args().any(|a| a == "--compact") { compact::compact(&inst, &b, end + Duration::from_secs(20)) } else { b };
+                if let Ok(d) = std::env::var("DUMP") { // blocks as polygons, for compaction experiments
+                    let j = serde_json::json!({"w": b.w, "k": k, "W": inst.w, "set_area": inst.set_area, "free": inst.rots.is_empty(), "polys": inst.shapes(&b.pls).iter().map(|s| &s.1).collect::<Vec<_>>()});
+                    std::fs::write(format!("{d}_{i}.json"), j.to_string()).unwrap();
+                }
+                b.density(&inst) * 100.0
+            });
             r.sort_by(f64::total_cmp);
             println!("k={k} UB={ub:.2} w>={:.0} dens {}", inst.min_w, r.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" "));
             return Ok(());
@@ -65,7 +127,7 @@ fn main() -> anyhow::Result<()> {
         }
         "rko" => rko::run(&inst, lbf_max(&inst, seed)?, th, seed, end),
         "rkosep" => { let s = rko::run(&inst, lbf_max(&inst, seed)?, th, seed, at(time * 0.3)); note(format!("rko n={}", s.0)); n_plus_1(&inst, s, th, seed, end, Disrupt::Swap, &mut note)? }
-        "periodic" => periodic(&inst, th, seed, t0, time, &mut note)?,
+        "periodic" => periodic(&inst, coarse.as_ref(), th, seed, t0, time, &mut note)?,
         m => anyhow::bail!("unknown mode {m}"),
     };
     offer(&inst, &pls);
@@ -80,6 +142,7 @@ static BEST: std::sync::Mutex<(usize, String)> = std::sync::Mutex::new((0, Strin
 
 /// Verify a layout in f64 and keep it if it has more sets
 pub fn offer(inst: &Inst, pls: &[Pl]) -> usize {
+    if !inst.rots.is_empty() { for (i, dt) in pls { let d = dt.rotation().to_degrees().rem_euclid(360.0); if inst.rots.iter().all(|a| { let e = (d - a.rem_euclid(360.0)).abs(); e.min(360.0 - e) > 0.01 }) { eprintln!("BADROT piece {i} {d}\n{}", std::backtrace::Backtrace::force_capture()); break; } } }
     let r = inst.export(&inst.shapes(pls));
     let n = r.0;
     let mut b = BEST.lock().unwrap();
@@ -145,7 +208,7 @@ fn n_plus_1(inst: &Inst, mut best: (usize, Vec<Pl>), th: usize, seed: u64, end: 
 }
 
 /// Proposed method: multi-start periodic blocks -> tile -> whole-fabric separation, n+1 search
-fn periodic(inst: &Inst, th: usize, seed: u64, t0: Instant, time: f32, note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
+fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instant, time: f32, note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
     let at = |s: f32| t0 + Duration::from_secs_f32(s);
     let now = || t0.elapsed().as_secs_f32();
     let per_set = inst.pieces.iter().map(|p| p.qty).sum::<usize>();
@@ -156,11 +219,29 @@ fn periodic(inst: &Inst, th: usize, seed: u64, t0: Instant, time: f32, note: &mu
     let n_max = (inst.l * inst.w / inst.set_area) as usize;
     if n_max == 0 { return Ok((0, vec![])); }
     let gap_try: f64 = std::env::var("GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9); // % density the whole-fabric stage can usually add
+    let has = |f: &str| std::env::args().any(|a| a == f);
+    let (sym, loose, tpar, hop) = (has("--sym") && inst.half_turn(), has("--loose"), has("--par"), has("--hop"));
+    let ends = has("--ends");
+    let cmp = hop || has("--compact");
+    // search until shortly before `dl`, then compact all pieces together
+    let with_cmp = |dl: Instant, f: &dyn Fn(Instant) -> anyhow::Result<Block>| -> anyhow::Result<Block> {
+        if !cmp { return f(dl); }
+        let dl = dl.min(at(time - 0.8)); // one compaction step can take a while on a slow machine
+        let b = f(dl - Duration::from_secs_f32((time * 0.02).min(2.5)))?;
+        Ok(compact::compact(inst, &b, dl))
+    };
     // stage 1 (30 % of the time): two short independent starts per thread, k sets per block
     let t1 = time * 0.30;
-    let mut blocks: Vec<Block> = par(th, |i| (0..2u64).filter_map(|r| {
-        solve_block(inst, kmin + (i + r as usize) % 2, seed * 1000 + i as u64 * 10 + r, at(t1 * (r + 1) as f32 / 2.0), 0.0, None, 0.85).ok()
-    }).collect::<Vec<_>>()).into_iter().flatten().collect();
+    let ks: Vec<(usize, bool)> = if sym { let k = 2 * kmin.div_ceil(2); vec![(k, true), (k, true), (k + 2, true), (k, true)] } else { vec![(kmin, false), (kmin + 1, false)] };
+    let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
+    let mut blocks: Vec<Block> = if let Some(a) = &arena {
+        a.advance(th, at(t1));
+        a.blocks()
+    } else { par(th, |i| (0..2u64).filter_map(|r| {
+        let k = kmin + (i + r as usize) % 2;
+        let k = if sym && !(has("--semi") && (i + r as usize) % 2 == 0) { 2 * ((k + 1) / 2).max(1) } else { k };
+        with_cmp(at(t1 * (r + 1) as f32 / 2.0), &|dl| solve_block_sym(coarse.unwrap_or(inst), k, seed * 1000 + i as u64 * 10 + r, dl, 0.0, None, 0.85, sym)).ok()
+    }).collect::<Vec<_>>()).into_iter().flatten().collect() };
     let rank = |b: &mut Vec<Block>| { b.sort_by(|x, y| y.density(inst).total_cmp(&x.density(inst))); b.truncate(24); };
     let show = |b: &[Block]| b.iter().take(3).map(|b| format!("k{} {:.2}%", b.k, b.density(inst) * 100.0)).collect::<Vec<_>>().join(", ");
     rank(&mut blocks);
@@ -175,15 +256,65 @@ fn periodic(inst: &Inst, th: usize, seed: u64, t0: Instant, time: f32, note: &mu
         }
         tile(inst, &[(b, n / b.k)])
     };
-    let go = |blocks: &[Block], n: usize, sd: u64, dl: Instant| -> anyhow::Result<Option<Vec<Pl>>> {
+    let go = |blocks: &[Block], n: usize, sd: u64, dl: Instant, best_n: usize| -> anyhow::Result<Option<Vec<Pl>>> {
         let base = start(blocks, n);
         let fresh: Vec<Pl> = (base.len() / per_set..n).flat_map(|j| extra_set(inst, sd + j as u64)).collect();
+        if tpar && best_n > 0 { // one independent search per thread: different blocks lead the tiling
+            let starts: Vec<_> = (0..th).map(|i| {
+                let mut b = blocks[..blocks.len().min(4)].to_vec(); let m = b.len(); b.rotate_left(i % m);
+                let base = start(&b, n);
+                let fresh: Vec<Pl> = (base.len() / per_set..n).flat_map(|j| extra_set(inst, sd + 100 * i as u64 + j as u64)).collect();
+                (base, fresh)
+            }).collect();
+            return Ok(attempt_par(inst, n, &starts, sd, dl));
+        }
         attempt(inst, n, &base, &fresh, th, sd, dl, Disrupt::Swap)
     };
     const MAX_GLOBAL: usize = 2500; // pair matrix grows quadratically
     let mut best: (usize, Vec<Pl>) = (0, vec![]);
     let mut round = 0u64;
+    let mut plans: (usize, Vec<ends::Plan>) = (0, vec![]);
+    let mut pool = ends::Pool::default(); // ends of symmetric patterns, kept from round to round
+    let mut was_far = false;
+    let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let tend = envf("TEND", 0.22); // share of the time kept for the last end stage
+    let pooled = sym && std::env::var("OLDENDS").is_err();
+    // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
+    let (sp1, sp2) = if pooled { (envf("SP1", 0.2), envf("SP2", -0.15)) } else { (0.2, 0.03) };
     loop {
+        if ends { // same order as below, but the N+1 search works on the two fabric ends only
+            for b in blocks.iter().take(3) { let p = tile_exact(inst, b); let n = offer(inst, &p); if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); } }
+            let mut miss = usize::MAX;
+            loop { // quick wins
+                let fit = (l / (blocks[0].w / blocks[0].k as f32)) as usize;
+                let n = (best.0 + 1).max(fit.min(miss - 1));
+                if n > fit || n >= miss || now() >= time || n * per_set > MAX_GLOBAL { break; }
+                // little room: the end stage does this better, and this search would take its time (all of it near the end of the run)
+                let room = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
+                if arena.is_some() && n == best.0 + 1 && best.0 > 0 && room < 2.0 { break; }
+                match go(&blocks, n, seed + round * 7 + n as u64, at((now() + time * 0.025).min(time)), best.0)? { Some(p) => { offer(inst, &p); best = (n, p); note(format!("n={n}")); } None => miss = n }
+            }
+            let left = time - now();
+            if best.0 >= n_max || left < 1.0 { break; }
+            let n = best.0 + 1;
+            let spare = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0; // % of the fabric the pattern does not need for n sets
+            if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { spare > sp1 || spare > sp2 && left < time * (tend + 0.01) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
+                let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - 0.3));
+                note(format!("ends n={n} spare {spare:.2}%"));
+                // ends that stay far too long (n not a multiple of k, few large pieces): the whole-fabric search gets the next turn
+                let far = if pooled { pool.sets() == n && pool.length() - l > 60.0 && !was_far } else { plans.0 == n && !plans.1.is_empty() && plans.1[0].length() - l > 40.0 };
+                was_far = far;
+                let r = if far { plans.1.clear(); go(&blocks, n, seed * 77 + round, dl, best.0)? } else if spare > sp2 {
+                    if pooled && compact::is_sym(inst, &blocks[0]) { ends::caps_pool(inst, &blocks, n, th, seed * 77 + round, dl, std::env::var("CMPLOG").is_ok(), &mut pool)? } else {
+                    if plans.0 != n { plans = (n, vec![]); }
+                    ends::caps_more(inst, &blocks, n, th, seed * 77 + round, dl, std::env::var("CMPLOG").is_ok(), &mut plans.1)?.map(|x| x.0) }
+                } else { go(&blocks, n, seed * 77 + round, dl, best.0)? };
+                if pooled && pool.sets() == n { note(format!("{:.0} mm too long", pool.length() - l)); }
+                if let Some(p) = r { offer(inst, &p); best = (n, p); note(format!("n={n} (ends)")); continue; }
+                if let (Some(p), true) = (plans.1.first(), plans.0 == n) { note(format!("{:.0} mm too long", p.length() - l)); }
+                if time - now() < 1.0 { break; }
+            }
+        } else {
         for b in blocks.iter().take(3) { let p = tile_exact(inst, b); let n = offer(inst, &p); if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); } }
         // take everything the current best block gives (usually well below a second)
         loop {
@@ -191,28 +322,42 @@ fn periodic(inst: &Inst, th: usize, seed: u64, t0: Instant, time: f32, note: &mu
             let fit = (l / (blocks[0].w / blocks[0].k as f32)) as usize;
             let n = n.max(fit);
             if n > fit || now() >= time || n * per_set > MAX_GLOBAL { break; }
-            match go(&blocks, n, seed + round * 7 + n as u64, at((now() + time * 0.15).min(time)))? {
+            match go(&blocks, n, seed + round * 7 + n as u64, at((now() + time * 0.15).min(time)), best.0)? {
                 Some(p) => { offer(inst, &p); best = (n, p); note(format!("n={n}")); }
-                None => { note(format!("tile n={n} failed")); if best.0 + 1 < n { if let Some(p) = go(&blocks, n - 1, seed, at((now() + time * 0.15).min(time)))? { offer(inst, &p); best = (n - 1, p); note(format!("n={}", n - 1)); } } break; }
+                None => { note(format!("tile n={n} failed")); if best.0 + 1 < n { if let Some(p) = go(&blocks, n - 1, seed, at((now() + time * 0.15).min(time)), best.0)? { offer(inst, &p); best = (n - 1, p); note(format!("n={}", n - 1)); } } break; }
             }
         }
         let left = time - now();
         if best.0 >= n_max || left < 1.0 { break; }
         let gap = (best.0 + 1) as f64 * inst.set_area / (inst.l * inst.w) * 100.0 - blocks[0].density(inst) * 100.0;
         // n+1 is within reach of the whole-fabric search, or this is the last chance for it
-        if best.0 > 0 && (best.0 + 1) * per_set <= MAX_GLOBAL && gap < gap_try && (round >= 1 || gap < gap_try / 2.0) {
+        if best.0 > 0 && std::env::var("NOGLOB").is_err() && (best.0 + 1) * per_set <= MAX_GLOBAL && gap < gap_try && (round >= 1 || gap < gap_try / 2.0) {
             let chunk = if left < time * 0.35 { left } else { time * 0.22 };
             note(format!("global n={} gap {gap:.2}", best.0 + 1));
-            if let Some(p) = go(&blocks, best.0 + 1, seed * 77 + round, at(now() + chunk))? { offer(inst, &p); best = (best.0 + 1, p); note(format!("n={} (global)", best.0)); continue; }
+            if let Some(p) = go(&blocks, best.0 + 1, seed * 77 + round, at(now() + chunk), best.0)? { offer(inst, &p); best = (best.0 + 1, p); note(format!("n={} (global)", best.0)); continue; }
             if time - now() < 1.0 { break; }
+        }
         }
         // keep improving the most promising blocks
         round += 1;
-        let t2 = at((now() + time * 0.16).min(time - 0.3));
-        let top = blocks.len().min((th / 2).max(1));
+        // the last round leaves time for the end stage when one more set is within reach
+        let room = (l / ((best.0 + 1) as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
+        let keep = if room > sp2 { tend } else { 0.15 };
+        let last = if best.0 < n_max && room > sp2 - 0.3 && now() < time * (0.95 - keep) { time * (1.0 - keep) } else { time * 0.97 };
+        let t2 = at(if arena.is_none() { (now() + time * 0.16).min(time - 0.3) } else if last - now() > time * 0.12 { now() + time * 0.08 } else { last });
+        if let (Some(_), true) = (&arena, now() > time * 0.96) { break; }
+        if let Some(a) = &arena { a.advance(th, t2); blocks = a.blocks(); if let Ok(f) = std::env::var("SAVEBLK") { ends::save_blocks(&f, &blocks); if has("--saveall") { ends::save_blocks(&format!("{f}.{round}"), &blocks); } } note(format!("round{round} {} ({})", show(&blocks), a.stats())); continue; }
+        let top = blocks.len().min(std::env::var("TOP").ok().and_then(|v| v.parse().ok()).unwrap_or((th / 2).max(1))); // TOP=1: every refining thread works on the best block
         let fresh = std::env::var("FRESH").ok().and_then(|v| v.parse().ok()).unwrap_or(th / 4);
-        let more = par(th, |i| if i >= th - fresh { solve_block(inst, kmin + (i + round as usize) % 2, seed * 3000 + round * 100 + i as u64, t2, 0.0, None, 0.85).unwrap() } else { solve_block(inst, blocks[i % top].k, seed * 2000 + round * 100 + i as u64, t2, 0.0, Some(&blocks[i % top]), 0.7).unwrap() });
-        blocks.extend(more);
+        // a failed or crashed refinement only loses its own result, never the run
+        let more = par(th, |i| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let sd = round * 100 + i as u64;
+            if i >= th - fresh { with_cmp(t2, &|dl| solve_block(inst, kmin + (i + round as usize) % 2, seed * 3000 + sd, dl, 0.0, None, 0.85)) }
+            else if hop { block::refine_hop(inst, &blocks[i % top], seed * 2000 + sd, t2) }
+            else if loose { with_cmp(t2, &|dl| block::refine_loose(inst, &blocks[i % top], seed * 2000 + sd, dl)) }
+            else { with_cmp(t2, &|dl| solve_block(inst, blocks[i % top].k, seed * 2000 + sd, dl, 0.0, Some(&blocks[i % top]), 0.7)) }.ok()
+        })).ok().flatten());
+        blocks.extend(more.into_iter().flatten());
         rank(&mut blocks);
         note(format!("round{round} {}", show(&blocks)));
     }

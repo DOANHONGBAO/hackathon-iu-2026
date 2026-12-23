@@ -1,5 +1,5 @@
 //! Whole-fabric search: fixed 6000 x 1500 container, try to separate all pieces of `n` sets.
-use crate::block::{Block, until};
+use crate::block::Block;
 use crate::inst::{Inst, Pl};
 use anyhow::Result;
 use jagua_rs::Instant;
@@ -10,11 +10,10 @@ use rand::rngs::Xoshiro256PlusPlus;
 use rand::{RngExt, SeedableRng};
 use sparrow::config::DEFAULT_SPARROW_CONFIG;
 use sparrow::consts::LBF_SAMPLE_CONFIG;
-use sparrow::eval::sep_evaluator::SeparationEvaluator;
 use sparrow::optimizer::explore::disrupt_solution;
 use sparrow::optimizer::lbf::LBFBuilder;
 use sparrow::optimizer::separator::Separator;
-use sparrow::sample::search::search_placement;
+use sparrow::sample::search::search_item;
 use sparrow::util::listener::DummySolListener;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,7 +21,7 @@ pub enum Disrupt { Swap, Lns }
 
 type Rng = Xoshiro256PlusPlus;
 
-fn to_pls(s: &SPSolution) -> Vec<Pl> {
+pub fn to_pls(s: &SPSolution) -> Vec<Pl> {
     s.layout_snapshot().placed_items().values().map(|p| (p.item().idx(), p.d_transf())).collect()
 }
 
@@ -38,6 +37,13 @@ fn clamp(inst: &Inst, (i, dt): Pl, l: f32) -> Pl {
     let h = crate::inst::SEP / 2.0 + 0.01;
     let f = |t: f32, e: (f32, f32), len: f32| t.max(h - e.0).min(len - h - e.1);
     (i, DTransformation::new(dt.rotation(), (f(x, a, l), f(y, b, inst.w as f32 - 0.02))))
+}
+
+/// Clamp in y only (periodic block)
+pub fn clamp_y(inst: &Inst, p: Pl) -> Pl {
+    let x = p.1.translation().0;
+    let q = clamp(inst, (p.0, DTransformation::new(p.1.rotation(), (1e5, p.1.translation().1))), 2e5).1;
+    (p.0, DTransformation::new(q.rotation(), (x, q.translation().1)))
 }
 
 fn separator(inst: &Inst, n: usize, pls: &[Pl], workers: usize, rng: &mut Rng) -> Result<Separator> {
@@ -57,10 +63,9 @@ fn reinsert(inst: &Inst, sep: &mut Separator, mut pks: Vec<PItemKey>) {
     });
     for pk in pks {
         let item = inst.items[sep.prob.layout().placed_items()[pk].item().idx()].clone();
-        let ev = SeparationEvaluator::new(sep.prob.layout(), &item, pk, &sep.ct);
         let mut sc = sep.config.sample_config; sc.n_container_samples = 400; sc.n_focussed_samples = 0;
         let mut r = Rng::seed_from_u64(sep.rng.random());
-        if let (Some((dt, _)), _) = search_placement(sep.prob.layout(), &item, Some(pk), ev, sc, &mut r) { sep.move_item(pk, dt); }
+        if let (Some((dt, _)), _) = search_item(sep.prob.layout(), &item, pk, &sep.ct, sc, &mut r) { sep.move_item(pk, dt); }
     }
 }
 
@@ -71,35 +76,272 @@ pub fn lns(inst: &Inst, sep: &mut Separator) {
     let (cx, cy) = {
         let worst = sep.prob.layout().placed_items().keys().max_by(|a, b| sep.ct.get_loss(*a).total_cmp(&sep.ct.get_loss(*b))).unwrap();
         let rnd = sep.rng.random_range(0..n);
-        let pk = if sep.rng.random_bool(0.5) { worst } else { sep.prob.layout().placed_items().keys().nth(rnd).unwrap() };
+        let pk = if sep.ct.get_loss(worst) > 0.0 && sep.rng.random_bool(0.5) { worst } else { sep.prob.layout().placed_items().keys().nth(rnd).unwrap() };
         sep.prob.layout().placed_items()[pk].d_transf().translation()
     };
-    v = sep.prob.layout().placed_items().iter().map(|(k, p)| { let t = p.d_transf().translation(); ((t.0 - cx).hypot(t.1 - cy), k) }).collect();
+    v = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| { let t = p.d_transf().translation(); ((t.0 - cx).hypot(t.1 - cy), k) }).collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
     let m = ((n as f32 * sep.rng.random_range(0.04..0.15)) as usize).max(2);
-    let l = inst.inner_l();
+    let l = if sep.ct.period.is_some() { inst.inner_l() } else { sep.prob.strip_width() };
     let mut pks = vec![];
     for (_, k) in v.into_iter().take(m) {
-        let pl = (sep.prob.layout().placed_items()[k].item().idx(), DTransformation::new(sep.rng.random_range(0.0..6.28), (sep.rng.random_range(0.0..l), sep.rng.random_range(0.0..1500.0))));
-        pks.push(sep.move_item(k, clamp(inst, pl, l).1));
+        let idx = sep.prob.layout().placed_items()[k].item().idx();
+        // random pose, snapped to the piece's allowed rotations
+        let dt = sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(sep.rng.random_range(0.0..6.28), (sep.rng.random_range(0.0..l), sep.rng.random_range(0.0..inst.w as f32))), &inst.items[idx]);
+        pks.push(sep.move_item(k, clamp(inst, (idx, dt), l).1));
     }
     reinsert(inst, sep, pks);
 }
 
+/// Centre of a large empty circle: the best of `m` random points of the block, with its radius
+fn empty_spot(inst: &Inst, sep: &mut Separator, m: usize) -> Option<((f32, f32), f32)> {
+    let per = sep.ct.period.unwrap();
+    let polys: Vec<(Vec<(f32, f32)>, [f32; 4])> = sep.prob.layout().placed_items().values().map(|p| {
+        let (s, c) = p.d_transf().rotation().sin_cos();
+        let (x, y) = p.d_transf().translation();
+        let v: Vec<(f32, f32)> = inst.items[p.item().idx()].shape_cd().vertices().iter().map(|q| (q.0 * c - q.1 * s + x, q.0 * s + q.1 * c + y)).collect();
+        let b = v.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| [b[0].min(q.0), b[1].min(q.1), b[2].max(q.0), b[3].max(q.1)]);
+        (v, b)
+    }).collect();
+    let mut best: Option<((f32, f32), f32)> = None;
+    'pt: for _ in 0..m {
+        let (x, y) = (per.m + sep.rng.random_range(0.0..per.w), sep.rng.random_range(0.0..inst.w as f32));
+        let mut r = y.min(inst.w as f32 - y);
+        for (v, b) in &polys { for dx in [-per.w, 0.0, per.w] {
+            let q = (x + dx, y);
+            let lim = best.map_or(0.0, |b| b.1);
+            if r <= lim { continue 'pt; }
+            if q.0 < b[0] - r || q.0 > b[2] + r || q.1 < b[1] - r || q.1 > b[3] + r { continue; }
+            let mut inside = false;
+            for i in 0..v.len() {
+                let (a, c) = (v[i], v[(i + 1) % v.len()]);
+                if (a.1 > q.1) != (c.1 > q.1) && q.0 < (c.0 - a.0) * (q.1 - a.1) / (c.1 - a.1) + a.0 { inside = !inside; }
+                let (ex, ey) = (c.0 - a.0, c.1 - a.1);
+                let t = (((q.0 - a.0) * ex + (q.1 - a.1) * ey) / (ex * ex + ey * ey).max(1e-9)).clamp(0.0, 1.0);
+                r = r.min((q.0 - a.0 - t * ex).hypot(q.1 - a.1 - t * ey));
+            }
+            if inside { continue 'pt; }
+        } }
+        if best.is_none_or(|b| r > b.1) { best = Some(((x, y), r)); }
+    }
+    best
+}
+
+/// Centroid and direction of the long axis of a piece in its own frame
+fn axis(inst: &Inst, i: usize) -> ((f32, f32), f32) {
+    let s = inst.items[i].shape_cd(); let c = s.centroid();
+    let (mut xx, mut yy, mut xy) = (0f32, 0f32, 0f32);
+    let v = s.vertices();
+    for k in 0..v.len() { // second moments of the triangles between the centroid and the edges
+        let (a, b) = ((v[k].0 - c.0, v[k].1 - c.1), (v[(k + 1) % v.len()].0 - c.0, v[(k + 1) % v.len()].1 - c.1));
+        let d = a.0 * b.1 - a.1 * b.0;
+        xx += d * (a.0 * a.0 + a.0 * b.0 + b.0 * b.0); yy += d * (a.1 * a.1 + a.1 * b.1 + b.1 * b.1);
+        xy += d * (2.0 * a.0 * a.1 + a.0 * b.1 + b.0 * a.1 + 2.0 * b.0 * b.1) / 2.0;
+    }
+    ((c.0, c.1), 0.5 * (2.0 * xy).atan2(xx - yy))
+}
+
+/// Pose that puts the centre of piece `i` at `at`, turned to `a`
+fn centred(inst: &Inst, i: usize, at: (f32, f32), a: f32, l: f32) -> DTransformation {
+    let c = axis(inst, i).0; let (s, k) = a.sin_cos();
+    clamp(inst, (i, DTransformation::new(a, (at.0 - c.0 * k + c.1 * s, at.1 - c.0 * s - c.1 * k))), l).1
+}
+
+fn centre(inst: &Inst, i: usize, dt: DTransformation) -> (f32, f32) {
+    let c = axis(inst, i).0; let (s, k) = dt.rotation().sin_cos(); let t = dt.translation();
+    (t.0 + c.0 * k - c.1 * s, t.1 + c.0 * s + c.1 * k)
+}
+
+/// Exchange two free pieces of different types and similar size, each centred on the other one's place and turned to its long axis
+pub fn exchange_free(inst: &Inst, sep: &mut Separator) {
+    let l = sep.prob.strip_width();
+    let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
+    for _ in 0..50 {
+        let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
+        let r = inst.items[a.1].area() / inst.items[b.1].area();
+        if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
+        let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
+        let (ta, tb) = (axis(inst, a.1).1 + a.2.rotation(), axis(inst, b.1).1 + b.2.rotation());
+        let half = |s: &mut Separator| if s.rng.random_bool(0.5) { std::f32::consts::PI } else { 0.0 };
+        let (ra, rb) = (tb - axis(inst, a.1).1 + half(sep), ta - axis(inst, b.1).1 + half(sep));
+        sep.move_item(a.0, centred(inst, a.1, pb, ra, l));
+        sep.move_item(b.0, centred(inst, b.1, pa, rb, l));
+        return;
+    }
+}
+
+/// Turn one or two free pieces by 180 degrees in place
+pub fn flip_free(inst: &Inst, sep: &mut Separator) {
+    let l = sep.prob.strip_width();
+    for _ in 0..sep.rng.random_range(1..=2) {
+        let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
+        let (pk, idx, dt) = v[sep.rng.random_range(0..v.len())];
+        let c = inst.items[idx].shape_cd().centroid();
+        let (a, (x, y)) = (dt.rotation(), dt.translation());
+        let (gx, gy) = (c.0 * a.cos() - c.1 * a.sin(), c.0 * a.sin() + c.1 * a.cos());
+        sep.move_item(pk, clamp(inst, (idx, DTransformation::new(a + std::f32::consts::PI, (x + 2.0 * gx, y + 2.0 * gy))), l).1);
+    }
+}
+
+/// Symmetric block: two pieces of different types but similar size (and their images) exchange places
+pub fn exchange_sym(inst: &Inst, sep: &mut Separator) {
+    let l = sep.ct.period.unwrap().container_width();
+    let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
+    for _ in 0..50 {
+        let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
+        let r = inst.items[a.1].area() / inst.items[b.1].area();
+        if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
+        let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
+        let (ta, tb) = (axis(inst, a.1).1 + a.2.rotation(), axis(inst, b.1).1 + b.2.rotation());
+        let half = |s: &mut Separator| if s.rng.random_bool(0.5) { std::f32::consts::PI } else { 0.0 };
+        let (ra, rb) = (tb - axis(inst, a.1).1 + half(sep), ta - axis(inst, b.1).1 + half(sep));
+        sep.move_pair(a.0, centred(inst, a.1, pb, ra, l));
+        sep.move_pair(b.0, centred(inst, b.1, pa, rb, l)); // of another type, so its key is still valid
+        return;
+    }
+}
+
+/// Symmetric block: a small piece (and its image) moves into a large empty spot
+pub fn fill_sym(inst: &Inst, sep: &mut Separator) {
+    let l = sep.ct.period.unwrap().container_width();
+    let Some((c, _)) = empty_spot(inst, sep, 60) else { return };
+    let v: Vec<(PItemKey, usize)> = sep.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx())).collect();
+    let (k, i) = (0..3).map(|_| v[sep.rng.random_range(0..v.len())]).min_by(|a, b| inst.items[a.1].area().total_cmp(&inst.items[b.1].area())).unwrap(); // the smallest of three
+    // the turn that overlaps least of 24
+    let a0 = sep.rng.random_range(0.0..6.28f32);
+    let mut b = (f32::MAX, 0.0); let mut k = k;
+    for j in 0..24 { let a = a0 + j as f32 * 6.2832 / 24.0; k = sep.move_pair(k, centred(inst, i, c, a, l)); let e = sep.ct.get_loss(k); if e < b.0 { b = (e, a); } }
+    sep.move_pair(k, centred(inst, i, c, b.1, l));
+}
+
+/// Half of the smallest width of a piece, measured across its long axis
+fn half_width(inst: &Inst, i: usize) -> f32 {
+    let (c, a) = axis(inst, i); let (s, k) = a.sin_cos();
+    let (lo, hi) = inst.items[i].shape_cd().vertices().iter().map(|v| (v.1 - c.1) * k - (v.0 - c.0) * s).fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+    (hi - lo) / 2.0
+}
+
+/// Symmetric block: push the pieces around an empty spot away from it and put a piece from elsewhere there (all with their images)
+pub fn dig_sym(inst: &Inst, sep: &mut Separator) {
+    let per = sep.ct.period.unwrap(); let l = per.container_width();
+    let m = sep.rng.random_range(6..60); // few points: often another spot than the largest
+    let Some((c, r)) = empty_spot(inst, sep, m) else { return };
+    let v: Vec<(usize, DTransformation, (f32, f32))> = sep.prob.layout().placed_items().values().map(|p| {
+        let q = centre(inst, p.item().idx(), p.d_transf());
+        (p.item().idx(), p.d_transf(), ((q.0 - c.0 + per.w / 2.0).rem_euclid(per.w) - per.w / 2.0, q.1 - c.1))
+    }).collect();
+    let far: Vec<usize> = (0..v.len()).filter(|&j| v[j].2.0.hypot(v[j].2.1) > 150.0).collect();
+    if far.is_empty() { return; }
+    let j = (0..2).map(|_| far[sep.rng.random_range(0..far.len())]).min_by(|a, b| inst.items[v[*a].0].area().total_cmp(&inst.items[v[*b].0].area())).unwrap();
+    let find = |sep: &Separator, i: usize, dt: DTransformation| sep.prob.layout().placed_items().iter().filter(|(_, p)| p.item().idx() == i).map(|(k, p)| (per.pose_dist(dt, p.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let h = half_width(inst, v[j].0);
+    let push = (h - r).max(0.0) * sep.rng.random_range(0.4..1.2);
+    let reach = 3.0 * h + 200.0;
+    let mut done: Vec<(usize, DTransformation)> = vec![(v[j].0, v[j].1)];
+    for (i, dt, d) in v.iter().copied() {
+        let e = d.0.hypot(d.1).max(1.0);
+        if push < 0.5 || e > reach || done.iter().any(|(a, o)| *a == i && (per.pose_dist(*o, dt) < 0.5 || per.pose_dist(per.image(*o), dt) < 0.5)) { continue; }
+        let g = push * (1.0 - e / reach) / e; let (x, y) = dt.translation();
+        let k = find(sep, i, dt);
+        sep.move_pair(k, clamp(inst, (i, DTransformation::new(dt.rotation(), (x + g * d.0, y + g * d.1))), l).1);
+        done.push((i, dt));
+    }
+    let mut k = find(sep, v[j].0, v[j].1); let i = v[j].0;
+    let a0 = sep.rng.random_range(0.0..6.28f32); let mut b = (f32::MAX, 0.0);
+    for q in 0..24 { let a = a0 + q as f32 * 6.2832 / 24.0; k = sep.move_pair(k, centred(inst, i, c, a, l)); let e = sep.ct.get_loss(k); if e < b.0 { b = (e, a); } }
+    sep.move_pair(k, centred(inst, i, c, b.1, l));
+}
+
+pub fn lns_sym(inst: &Inst, sep: &mut Separator) { lns_sym_with(inst, sep, 0.04, 0.15, 0.0) }
+
+/// LNS for a 180-degree symmetric block: pieces are moved together with their partners.
+/// `lo`..`hi`: how many pairs are re-placed, as a share of all pieces
+/// `hole`: how often the re-placed pieces are those around a large empty spot instead of around a random piece
+pub fn lns_sym_with(inst: &Inst, sep: &mut Separator, lo: f32, hi: f32, hole: f64) {
+    let per = sep.ct.period.unwrap();
+    let n = sep.prob.layout().placed_items().len();
+    let rnd = sep.rng.random_range(0..n);
+    let worst = sep.prob.layout().placed_items().keys().max_by(|a, b| sep.ct.get_loss(*a).total_cmp(&sep.ct.get_loss(*b))).unwrap();
+    // without any overlap there is no worst piece (it would always be the same one)
+    let pk = if sep.ct.get_loss(worst) > 0.0 && sep.rng.random_bool(0.5) { worst } else { sep.prob.layout().placed_items().keys().nth(rnd).unwrap() };
+    let mut c = sep.prob.layout().placed_items()[pk].d_transf().translation();
+    if hole > 0.0 && sep.rng.random_bool(hole) { if let Some((p, _)) = empty_spot(inst, sep, 60) { c = p; } }
+    let mut v: Vec<(f32, usize, DTransformation)> = sep.prob.layout().placed_items().values().map(|p| { let t = p.d_transf().translation(); ({ let d = (t.0 - c.0).rem_euclid(per.w); d.min(per.w - d).hypot(t.1 - c.1) }, p.item().idx(), p.d_transf()) }).collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let m = ((n as f32 * sep.rng.random_range(lo..hi)) as usize).max(if lo < 0.04 { 1 } else { 2 });
+    let mut take: Vec<(usize, DTransformation)> = vec![];
+    for (_, i, dt) in v { // one representative per symmetric pair
+        if take.len() >= m { break; }
+        if !take.iter().any(|(j, o)| *j == i && per.pose_dist(per.image(*o), dt) < 0.5) { take.push((i, dt)); }
+    }
+    let find = |sep: &Separator, i: usize, dt: DTransformation| sep.prob.layout().placed_items().iter().filter(|(_, p)| p.item().idx() == i).map(|(k, p)| (per.pose_dist(dt, p.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    for t in take.iter_mut() {
+        let k = find(sep, t.0, t.1);
+        let dt = sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(sep.rng.random_range(0.0..6.28), (per.m + sep.rng.random_range(0.0..per.w), sep.rng.random_range(0.0..inst.w as f32))), &inst.items[t.0]);
+        let k = sep.move_pair(k, clamp(inst, (t.0, dt), per.container_width()).1);
+        t.1 = sep.prob.layout().placed_items()[k].d_transf();
+    }
+    take.sort_by(|a, b| inst.items[b.0].area().total_cmp(&inst.items[a.0].area()));
+    for (i, dt) in take {
+        let k = find(sep, i, dt);
+        let item = inst.items[i].clone();
+        let mut sc = sep.config.sample_config; sc.n_container_samples = 400; sc.n_focussed_samples = 0;
+        let mut r = Rng::seed_from_u64(sep.rng.random());
+        if let (Some((dt, _)), _) = search_item(sep.prob.layout(), &item, k, &sep.ct, sc, &mut r) { sep.move_pair(k, dt); }
+    }
+}
+
+/// N+1 with one independent search per thread, each from its own block and its own cut; the first success stops the others
+pub fn attempt_par(inst: &Inst, n: usize, starts: &[(Vec<Pl>, Vec<Pl>)], seed: u64, deadline: Instant) -> Option<Vec<Pl>> {
+    let hit = std::sync::atomic::AtomicBool::new(false);
+    crate::par(starts.len(), |i| {
+        let r = attempt_hit(inst, n, &starts[i].0, &starts[i].1, 1, seed + 911 * i as u64, deadline, if i % 2 == 0 { Disrupt::Lns } else { Disrupt::Swap }, Some(&hit), None).ok().flatten();
+        if r.is_some() { hit.store(true, std::sync::atomic::Ordering::Relaxed); }
+        r
+    }).into_iter().flatten().next()
+}
+
 /// Separate a (possibly overlapping) layout of `n` sets inside the fabric; keep disrupting until `deadline`.
 pub fn attempt(inst: &Inst, n: usize, pls: &[Pl], fresh: &[Pl], workers: usize, seed: u64, deadline: Instant, dis: Disrupt) -> Result<Option<Vec<Pl>>> {
+    if !std::env::args().any(|a| a == "--lpsep") { return attempt_hit(inst, n, pls, fresh, workers, seed, deadline, dis, None, None); }
+    // one extra thread tries to finish the least overlapping layouts with a joint LP move
+    use std::sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}};
+    let (hit, over, best) = (AtomicBool::new(false), AtomicBool::new(false), Mutex::new(None::<(f32, Vec<Pl>)>));
+    std::thread::scope(|s| {
+        let h = s.spawn(|| {
+            while !over.load(Relaxed) && Instant::now() < deadline {
+                let Some((_, p)) = best.lock().unwrap().take() else { std::thread::sleep(std::time::Duration::from_millis(20)); continue };
+                let r = crate::compact::resolve(inst, &p, &|| over.load(Relaxed) || Instant::now() >= deadline);
+                if r.is_some() { hit.store(true, Relaxed); return r; }
+            }
+            None
+        });
+        let r = attempt_hit(inst, n, pls, fresh, workers, seed, deadline, dis, Some(&hit), Some(&best));
+        over.store(true, Relaxed);
+        let l = h.join().unwrap();
+        Ok(r?.or(l))
+    })
+}
+fn attempt_hit(inst: &Inst, n: usize, pls: &[Pl], fresh: &[Pl], workers: usize, seed: u64, deadline: Instant, dis: Disrupt, hit: Option<&std::sync::atomic::AtomicBool>, share: Option<&std::sync::Mutex<Option<(f32, Vec<Pl>)>>>) -> Result<Option<Vec<Pl>>> {
     let mut rng = Rng::seed_from_u64(seed);
     let mut sep = separator(inst, n, &[pls, fresh].concat(), workers, &mut rng)?;
     if !fresh.is_empty() {
         let pks: Vec<_> = sep.prob.layout().placed_items().keys().skip(pls.len()).collect();
         reinsert(inst, &mut sep, pks);
     }
-    let term = until(deadline);
+    struct Term<'a>(Instant, Option<&'a std::sync::atomic::AtomicBool>);
+    impl sparrow::util::terminator::Terminator for Term<'_> {
+        fn kill(&self) -> bool { Instant::now() > self.0 || self.1.is_some_and(|h| h.load(std::sync::atomic::Ordering::Relaxed)) }
+        fn new_timeout(&mut self, _: std::time::Duration) {}
+        fn timeout_at(&self) -> Option<Instant> { Some(self.0) }
+    }
+    let term = Term(deadline, hit);
     let mut pool: Vec<(SPSolution, f32)> = vec![];
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !hit.is_some_and(|h| h.load(std::sync::atomic::Ordering::Relaxed)) {
         let (sol, ct) = sep.separate(&term, &mut DummySolListener);
         let loss = ct.get_total_loss();
         if loss == 0.0 { return Ok(Some(to_pls(&sol))); }
+        if let Some(m) = share { let mut g = m.lock().unwrap(); if g.as_ref().is_none_or(|x| loss < x.0) { *g = Some((loss, to_pls(&sol))); } }
         let at = pool.partition_point(|(_, o)| *o < loss);
         pool.insert(at, (sol, loss));
         let r: f32 = rng.random::<f32>() * rng.random::<f32>();
@@ -115,7 +357,7 @@ pub fn extra_set(inst: &Inst, seed: u64) -> Vec<Pl> {
     let mut rng = Rng::seed_from_u64(seed);
     let l = inst.inner_l();
     inst.pieces.iter().enumerate().flat_map(|(i, p)| std::iter::repeat_n(i, p.qty)).map(|i|
-        clamp(inst, (i, DTransformation::new(rng.random_range(0.0..6.28), (rng.random_range(0.0..l), rng.random_range(0.0..1500.0)))), l)).collect()
+        clamp(inst, (i, sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(rng.random_range(0.0..6.28), (rng.random_range(0.0..l), rng.random_range(0.0..inst.w as f32))), &inst.items[i])), l)).collect()
 }
 
 /// Stock LBF construction of `n` sets: layout and the strip length it needs

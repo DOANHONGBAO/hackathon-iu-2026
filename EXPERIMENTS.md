@@ -1,6 +1,29 @@
-# Thí nghiệm PeriNest
+# Thí nghiệm SPaDe
 
-[Hướng dẫn build và lấy dữ liệu](README.md) · [Log local](bench/bench1.jsonl) · [Log Kaggle](kaggle/results/) · [Mã kiểm tra](bench/validate.py)
+[Hướng dẫn build và lấy dữ liệu](README.md) · [Log v4](bench/v4/) · [Log vòng loại trên máy nhóm](bench/bench1.jsonl) · [Log vòng loại trên Kaggle](kaggle/results/) · [Mã kiểm tra](bench/validate.py)
+
+## 0. SPaDe v4 (vòng chung kết)
+
+Kaggle, 4 luồng CPU, xoay tự do, các bài lấy từ 1.000 bài của ban tổ chức. Một bố cục không hợp lệ tính 0 điểm, nhưng mọi bố cục dưới đây đều hợp lệ.
+
+| Log | Bản | Giây mỗi bài | Số bài × seed | Tổng bộ (TB theo seed) | Điểm TB |
+|---|---|---:|---:|---:|---:|
+| [v4_5p_chua_ep](bench/v4/v4_5p_chua_ep.jsonl) | Chưa có bước ép cả tấm | 292 | 40 × 2 | 845 | 85,18% |
+| cùng log, chỉ [20 bài](bench/files20.txt) | Chưa có bước ép cả tấm | 292 | 20 × 2 | 463 | 85,44% |
+| [v4_5p_ban_truoc](bench/v4/v4_5p_ban_truoc.jsonl) | Có bước ép cả tấm | 292 | 20 × 2 | 464 | 85,59% |
+| [v4_5p](bench/v4/v4_5p.jsonl), chỉ 20 bài | Mã trong repo, thêm cách ghép đầu vải mới | 292 | 20 × 2 | 464,5 | **85,70%** |
+| cùng log, đủ 40 bài | Mã trong repo | 292 | 40 × 2 | 850 | **85,55%** |
+| [v4_2p_ban_truoc](bench/v4/v4_2p_ban_truoc.jsonl) | Có bước ép cả tấm | 112 | 20 × 2 | 461,5 | 85,26% |
+| [v4_20p](bench/v4/v4_20p.jsonl) | Bản v4 sớm hơn, chạy lâu gấp 4 lần | 1.168 | 20 × 1 | 464 | 85,77% |
+
+So theo từng bài trên 40 bài, mã trong repo hơn bản chưa có bước ép 0,38 điểm với sai số chuẩn 0,20. Trên 20 bài, riêng bước ép thêm 0,15 điểm với sai số chuẩn 0,10, nên chưa đủ để kết luận về từng bước.
+
+~~~sh
+python bench/summ_v4.py
+python bench/summ_v4.py --ids bench/files20.txt
+~~~
+
+Các mục từ 1 tới 4 là thí nghiệm của bản vòng loại, khi đó phương pháp tên là PeriNest. Để có đúng mã đã đo, hãy dùng commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e). Mode `periodic` không kèm cờ trong mã hiện tại vẫn là cách tìm đó, nhưng một số chi tiết đã đổi.
 
 ## 1. So sánh 7 phương pháp trên 20 bài
 

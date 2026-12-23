@@ -20,6 +20,8 @@ pub struct SeparatorWorker {
     pub ct: CollisionTracker,
     pub rng: Xoshiro256PlusPlus,
     pub sample_config: SampleConfig,
+    /// pieces that never move
+    pub frozen: Vec<PItemKey>,
 }
 
 impl SeparatorWorker {
@@ -34,7 +36,7 @@ impl SeparatorWorker {
     pub fn move_items(&mut self) -> SepStats {
         // Collect all colliding items in a random order
         let candidates = self.prob.layout().placed_items().keys()
-            .filter(|pk| self.ct.get_loss(*pk) > 0.0)
+            .filter(|pk| self.ct.get_loss(*pk) > 0.0 && !self.frozen.contains(pk))
             .collect_vec()
             .tap_mut(|v| v.shuffle(&mut self.rng));
 
@@ -43,21 +45,28 @@ impl SeparatorWorker {
 
         // Give each colliding item the opportunity to move to a better (eval) position
         for &pk in candidates.iter() {
+            if !self.prob.layout().placed_items().contains_key(pk) { continue; } // already moved together with its symmetric partner
             // First check if the item is still colliding
             if self.ct.get_loss(pk) > 0.0 {
                 let item = self.prob.layout().placed_items()[pk].item();
 
+                #[cfg(feature = "simd")]
+                if crate::eval::fast::CHECK.load(std::sync::atomic::Ordering::Relaxed) { crate::eval::fast::check(self.prob.layout(), item, pk, &self.ct, &mut self.rng); }
                 // Create an 'evaluator' to perform collision detection and collision quantification of the samples during the search
-                let evaluator = SeparationEvaluator::new(self.prob.layout(), item, pk, &self.ct);
 
                 // Perform the search for a better position for the item
-                let (best_sample, n_evals) =
-                    search::search_placement(self.prob.layout(), item, Some(pk), evaluator, self.sample_config, &mut self.rng);
+                let (best_sample, n_evals) = search::search_item(self.prob.layout(), item, pk, &self.ct, self.sample_config, &mut self.rng);
 
                 let (new_dt, _eval) = best_sample.expect("search_placement should always return a sample");
 
                 // Move the item to the new position
-                self.move_item(pk, new_dt);
+                let t = crate::prof::now();
+                let q = partner(self.prob.layout(), &self.ct, pk);
+                crate::prof::add(10, t);
+                let t = crate::prof::now();
+                let new_pk = self.move_item(pk, new_dt);
+                if let Some(q) = q { let im = self.ct.period.unwrap().image(self.prob.layout().placed_items()[new_pk].d_transf()); self.move_item(q, im); }
+                crate::prof::add(6, t);
                 total_moves += 1;
                 total_evals += n_evals;
             }
@@ -116,4 +125,13 @@ impl AddAssign for SepStats {
         self.total_moves += other.total_moves;
         self.total_evals += other.total_evals;
     }
+}
+
+/// The item that sits on the 180-degree image of `pk` (same piece type, closest pose); None when no symmetry is kept
+pub fn partner(l: &jagua_rs::entities::Layout, ct: &CollisionTracker, pk: PItemKey) -> Option<PItemKey> {
+    let p = ct.period.filter(|p| p.sym_h > 0.0)?;
+    let me = &l.placed_items()[pk];
+    let im = p.image(me.d_transf());
+    l.placed_items().iter().filter(|(k, o)| *k != pk && o.item().idx() == me.item().idx())
+        .map(|(k, o)| (p.pose_dist(im, o.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 < 0.5).map(|x| x.1)
 }

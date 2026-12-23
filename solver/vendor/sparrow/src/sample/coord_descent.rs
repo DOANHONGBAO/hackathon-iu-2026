@@ -45,7 +45,10 @@ pub fn refine_coord_desc(
     // From the CD state, ask for candidate positions to evaluate. If none provided, stop.
     while let Some(c) = cd.ask() {
         // Evaluate the candidates using the evaluator.
-        let c_eval = c.map(|c| evaluator.evaluate_sample(c, Some(cd.eval)));
+        // The second candidate only matters if it beats the first
+        let e0 = evaluator.evaluate_sample(c[0], Some(cd.eval));
+        let e1 = evaluator.evaluate_sample(c[1], Some(e0.min(cd.eval)));
+        let c_eval = [e0, e1];
         
         let best = c.into_iter().zip(c_eval)
             .min_by_key(|(_, eval)| *eval)

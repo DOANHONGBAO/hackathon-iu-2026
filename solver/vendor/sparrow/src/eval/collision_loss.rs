@@ -59,7 +59,10 @@ impl<'a> CollisionLossEvaluator<'a> {
         } else {
             self.loss_bound - self.loss
         };
-        let Some(extra_loss) = self.calc_weighted_loss_bounded(hazard, shape, remaining) else {
+        let t = crate::prof::now();
+        let q = self.calc_weighted_loss_bounded(hazard, shape, remaining);
+        crate::prof::add(5, t);
+        let Some(extra_loss) = q else {
             return true;
         };
         self.loss += extra_loss;

@@ -12,7 +12,7 @@ use slotmap::SecondaryMap;
 
 /// Cylinder topology: the pattern repeats in x with period `w`; canonical centroids lie in [m, m+w).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Period { pub w: f32, pub m: f32, /** largest item diameter */ pub d: f32 }
+pub struct Period { pub w: f32, pub m: f32, /** largest item diameter */ pub d: f32, /** height of the strip when the block is kept 180-degree symmetric, else 0 */ pub sym_h: f32 }
 
 impl Period {
     pub fn wrap(&self, dt: jagua_rs::geometry::DTransformation) -> jagua_rs::geometry::DTransformation {
@@ -21,7 +21,19 @@ impl Period {
         let u = if u >= self.w { 0.0 } else { u };
         jagua_rs::geometry::DTransformation::new(dt.rotation(), (self.m + u, y))
     }
-    pub fn new(w: f32, d: f32) -> Self { Period { w, m: if w > d { w } else { 2.0 * w } + d, d } }
+    pub fn new(w: f32, d: f32) -> Self { Period { w, m: if w > d { w } else { 2.0 * w } + d, d, sym_h: 0.0 } }
+    pub fn with_sym(mut self, h: f32) -> Self { self.sym_h = h; self }
+    /// Image of a pose under the 180-degree rotation about (u = 0, y = h / 2)
+    pub fn image(&self, dt: jagua_rs::geometry::DTransformation) -> jagua_rs::geometry::DTransformation {
+        let (x, y) = dt.translation();
+        self.wrap(jagua_rs::geometry::DTransformation::new(dt.rotation() + std::f32::consts::PI, (2.0 * self.m - x, self.sym_h - y)))
+    }
+    /// How far apart two poses are (mm; angles weighted by the largest diameter)
+    pub fn pose_dist(&self, a: jagua_rs::geometry::DTransformation, b: jagua_rs::geometry::DTransformation) -> f32 {
+        let ((ax, ay), (bx, by)) = (a.translation(), b.translation());
+        let dx = (ax - bx).rem_euclid(self.w);
+        dx.min(self.w - dx) + (ay - by).abs() + (1.0 - (a.rotation() - b.rotation()).cos()).max(0.0).sqrt() * self.d
+    }
     /// Width of the dummy container in which all images stay strictly inside horizontally
     pub fn container_width(&self) -> f32 { 2.0 * self.m + self.w }
     /// Non-zero image offsets that can interact with a canonical item
@@ -49,6 +61,8 @@ pub struct CollisionTracker {
     pub pair_collisions: PairMatrix,
     pub container_collisions: Vec<CTEntry>,
     pub period: Option<Period>,
+    /// pieces that may stick out of the container (fixed pieces at an open side)
+    pub exempt: Vec<PItemKey>,
 }
 
 pub type CTSnapshot = CollisionTracker;
@@ -68,6 +82,7 @@ impl CollisionTracker {
             pair_collisions: PairMatrix::new(size),
             container_collisions: vec![CTEntry { weight: 1.0, loss: 0.0 }; size],
             period,
+            exempt: vec![],
         };
 
         // Recompute the loss for all items
@@ -91,6 +106,13 @@ impl CollisionTracker {
         }
         self.container_collisions[idx].loss = 0.0;
 
+        #[cfg(feature = "simd")]
+        if crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
+            let c = crate::eval::fast::losses(l, pk, self.period, |q, loss| { let j = self.pk_idx_map[q]; self.pair_collisions[(idx, j)].loss = loss; });
+            self.container_collisions[idx].loss = c;
+            return;
+        }
+
         // Compute which hazards are currently colliding with the item
         let mut collector = BasicHazardCollector::with_capacity(l.placed_items().len() + 1);
         l.cde().collect_poly_collisions(shape, &NoFilter, &mut collector);
@@ -108,6 +130,7 @@ impl CollisionTracker {
                     assert!(loss > 0.0, "loss for a collision should be > 0.0");
                     self.pair_collisions[(idx, idx_other)].loss = loss;
                 }
+                BasicHazardEntity::Exterior if self.exempt.contains(&pk) => {}
                 BasicHazardEntity::Exterior => {
                     let loss = quantify_collision_poly_container(shape, l.container().outer_cd().bbox());
                     assert!(loss > 0.0, "loss for a collision should be > 0.0");
