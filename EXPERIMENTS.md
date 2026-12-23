@@ -27,12 +27,15 @@ python bench/summ_v4.py --ids bench/files20.txt
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.
 
-Mốc của solver vòng loại trên [20 bài](bench/files20.txt), Kaggle 4 luồng, 112 giây, seed 1, mọi bố cục hợp lệ. Log: [rot180_files20.jsonl](bench/rot180_files20.jsonl).
+Mốc của solver vòng loại trên [20 bài](bench/files20.txt), Kaggle 4 luồng, 112 giây, mọi bố cục hợp lệ. Log: [rot180_files20.jsonl](bench/rot180_files20.jsonl).
 
-| Biến thể | Tổng bộ | Điểm TB |
-|---|---:|---:|
-| `warm-180` | 438 | 81,14% |
-| `periodic-180` | 434 | 80,31% |
+| Biến thể | Seed 1 | Seed 2 | Seed 3 |
+|---|---:|---:|---:|
+| `warm-180` | 438 | 434 | 437 |
+| `periodic-180` | 434 | 431 | 432 |
+| `cut-180` | — | 435 | 435 |
+
+`cut` là cách ghép thử nghiệm trên solver cũ, ở nhánh `exp/rot180-kaggle`: giảm 4,48% vải thừa so với `periodic` [KTC 95% 1,07–7,97]. SPaDe v4 có cách tìm hai đầu vải riêng nên không dùng nó.
 
 Biến thể khai báo trong [variants.json](bench/variants.json) (`mode`, `args`, tuỳ chọn `rot` và `env`), so theo cặp bằng [compare.py](bench/compare.py). Mốc cũ chỉ cần chạy một lần, sau đó đưa log vào `compare.py` cùng log mới.
 
