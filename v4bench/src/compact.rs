@@ -1,0 +1,344 @@
+//! Simultaneous compaction of a periodic block: all pieces and the period move together (after Li & Milenkovic 1995, extended with
+//! rotation). Sequential LP; every pair of nearby convex parts keeps a separating line whose angle and offset are variables too.
+use crate::block::Block;
+use crate::inst::{Inst, SEP};
+use clarabel::algebra::CscMatrix;
+use clarabel::solver::{DefaultSettings, DefaultSolver, IPSolver, SolverStatus, SupportedConeT::NonnegativeConeT};
+use jagua_rs::Instant;
+use jagua_rs::geometry::DTransformation;
+
+type P2 = [f64; 2];
+/// The collision shapes already contain the required gap; this only absorbs f32 rounding
+const GAP: f64 = 0.01;
+
+fn cross(o: P2, a: P2, b: P2) -> f64 { (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) }
+fn dot(a: P2, b: P2) -> f64 { a[0] * b[0] + a[1] * b[1] }
+
+/// Convex parts of a simple polygon: ear clipping, then greedy removal of unnecessary diagonals
+fn convex_parts(v: &[P2]) -> Vec<Vec<P2>> {
+    let area: f64 = (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - b[0] * a[1] }).sum();
+    let mut idx: Vec<usize> = if area > 0.0 { (0..v.len()).collect() } else { (0..v.len()).rev().collect() };
+    let mut parts: Vec<Vec<usize>> = vec![];
+    while idx.len() > 3 {
+        let n = idx.len();
+        let ear = (0..n).filter(|&i| {
+            let (a, b, c) = (idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]);
+            cross(v[a], v[b], v[c]) > 0.0 && idx.iter().all(|&p| p == a || p == b || p == c || !(cross(v[a], v[b], v[p]) >= 0.0 && cross(v[b], v[c], v[p]) >= 0.0 && cross(v[c], v[a], v[p]) >= 0.0))
+        }).max_by(|&i, &j| { // prefer fat ears
+            let q = |i: usize| { let (a, b, c) = (v[idx[(i + n - 1) % n]], v[idx[i]], v[idx[(i + 1) % n]]); cross(a, b, c) / (a[0] - c[0]).hypot(a[1] - c[1]).powi(2).max(1e-9) };
+            q(i).total_cmp(&q(j))
+        });
+        let i = ear.unwrap_or_else(|| (0..n).min_by(|&i, &j| { let q = |i: usize| cross(v[idx[(i + n - 1) % n]], v[idx[i]], v[idx[(i + 1) % n]]).abs(); q(i).total_cmp(&q(j)) }).unwrap());
+        parts.push(vec![idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]]);
+        idx.remove(i);
+    }
+    parts.push(idx);
+    'merge: loop {
+        for a in 0..parts.len() { for b in 0..parts.len() { if a != b {
+            let (p, q) = (&parts[a], &parts[b]);
+            for i in 0..p.len() {
+                let (s, t) = (p[i], p[(i + 1) % p.len()]);
+                let Some(j) = (0..q.len()).find(|&j| q[j] == t && q[(j + 1) % q.len()] == s) else { continue };
+                let mut m: Vec<usize> = (0..p.len()).map(|x| p[(i + 1 + x) % p.len()]).collect(); // t ... s
+                m.extend((2..q.len()).map(|x| q[(j + x) % q.len()]));                              // after s ... before t
+                let k = m.len();
+                if (0..k).all(|x| cross(v[m[x]], v[m[(x + 1) % k]], v[m[(x + 2) % k]]) >= -1e-9) {
+                    parts[a] = m; parts.remove(b); continue 'merge;
+                }
+            }
+        } } }
+        break;
+    }
+    parts.into_iter().map(|p| p.into_iter().map(|i| v[i]).collect()).collect()
+}
+
+/// Distance of two convex polygons (negative: penetration), unit normal from a to b and a point between them
+fn sep(a: &[P2], b: &[P2]) -> (f64, P2, P2) {
+    let mut best = (f64::MIN, [1.0, 0.0], [0.0, 0.0]);
+    for (x, y, sg) in [(a, b, 1.0), (b, a, -1.0)] {
+        for i in 0..x.len() {
+            let (p, q) = (x[i], x[(i + 1) % x.len()]);
+            let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if l < 1e-9 { continue; }
+            let n = [(q[1] - p[1]) / l, -(q[0] - p[0]) / l];
+            let (g, c) = y.iter().map(|&w| (dot([w[0] - p[0], w[1] - p[1]], n), w)).min_by(|s, t| s.0.total_cmp(&t.0)).unwrap();
+            if g > best.0 { best = (g, [n[0] * sg, n[1] * sg], c); }
+        }
+    }
+    if best.0 <= 0.0 { return best; }
+    let mut d = (f64::MAX, [0.0; 2], [0.0; 2]);
+    for (x, y, sg) in [(a, b, 1.0), (b, a, -1.0)] { // vertex of x against edge of y
+        for &p in x { for i in 0..y.len() {
+            let (s, t) = (y[i], y[(i + 1) % y.len()]);
+            let e = [t[0] - s[0], t[1] - s[1]];
+            let u = (dot([p[0] - s[0], p[1] - s[1]], e) / dot(e, e).max(1e-18)).clamp(0.0, 1.0);
+            let c = [s[0] + u * e[0], s[1] + u * e[1]];
+            let r = [c[0] - p[0], c[1] - p[1]];
+            let l = r[0].hypot(r[1]);
+            if l < d.0 { d = (l, [r[0] / l.max(1e-12) * sg, r[1] / l.max(1e-12) * sg], [(p[0] + c[0]) / 2.0, (p[1] + c[1]) / 2.0]); }
+        } }
+    }
+    if d.0 < 1e-6 { best } else { d }
+}
+
+struct Shape { hull: Vec<P2>, parts: Vec<Vec<P2>>, r: f64 }
+#[derive(Clone)]
+struct State { c: Vec<P2>, th: Vec<f64>, w: f64 }
+struct Pair { i: usize, j: usize, k: f64, a: Vec<P2>, b: Vec<P2>, d: f64, n: P2, o: P2 }
+
+/// `len`: Some(x limits) for the finite fabric, None for a periodic block
+/// rf: pairs within rf * trust region + 1 mm are considered; tr0: first trust region; jig: rounds of random pushes at fixed length; seed
+#[derive(Clone, Copy)]
+pub struct Opt { pub rf: f64, pub tr0: f64, pub jig: usize, pub seed: u64, /* give up when the period will clearly stay above this */ pub goal: f64, /* last trust region */ pub tr1: f64, /* first remove overlaps up to this depth (mm); the period may grow */ pub deep: f64, /* keep a 180-degree symmetric block symmetric: half of the variables */ pub sym: bool }
+impl Default for Opt { fn default() -> Self { Opt { rf: 1.5, tr0: 8.0, jig: 0, seed: 1, goal: f64::MAX, tr1: 0.004, deep: 0.0, sym: false } } }
+/// Piece x of a 180-degree symmetric block: representative number `r` itself (`m` None) or its image at (m * w - x, H - y)
+#[derive(Clone, Copy)]
+struct Half { r: usize, of: usize, m: Option<f64> }
+struct Ctx<'a> { sym: Option<Vec<Half>>, o: Opt, inst: &'a Inst, id: Vec<usize>, sh: Vec<Shape>, lo: f64, hi: f64, len: Option<(f64, f64)> }
+
+fn pose(v: &[P2], c: P2, th: f64) -> Vec<P2> { let (s, k) = th.sin_cos(); v.iter().map(|p| [p[0] * k - p[1] * s + c[0], p[0] * s + p[1] * k + c[1]]).collect() }
+fn bbox(v: &[P2]) -> [f64; 4] { v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]) }
+fn far(a: &[f64; 4], b: &[f64; 4], dx: f64, r: f64) -> bool { a[0] > b[2] + dx + r || b[0] + dx > a[2] + r || a[1] > b[3] + r || b[1] > a[3] + r }
+
+impl Ctx<'_> {
+    /// Finds the partners of a 180-degree symmetric block and makes the symmetry exact; false if a piece has no partner
+    fn find_sym(&mut self, s: &mut State) -> bool {
+        let (n, h, pi) = (self.id.len(), self.lo + self.hi, std::f64::consts::PI);
+        let mut v = vec![Half { r: usize::MAX, of: 0, m: None }; n]; let mut nr = 0;
+        for i in 0..n { if v[i].r == usize::MAX {
+            let d = |j: usize| { let x = s.c[i][0] + s.c[j][0]; let a = s.th[i] + pi - s.th[j]; (x - (x / s.w).round() * s.w).abs() + (h - s.c[i][1] - s.c[j][1]).abs() + a.sin().hypot(1.0 - a.cos()) * self.sh[self.id[i]].r };
+            let Some(j) = (i + 1..n).filter(|&j| v[j].r == usize::MAX && self.id[j] == self.id[i]).min_by(|a, b| d(*a).total_cmp(&d(*b))) else { return false };
+            if d(j) > 0.5 { return false; }
+            v[i] = Half { r: nr, of: i, m: None }; v[j] = Half { r: nr, of: i, m: Some(((s.c[i][0] + s.c[j][0]) / s.w).round()) }; nr += 1;
+        } }
+        self.sym = Some(v); self.mirror(s); true
+    }
+    fn mirror(&self, s: &mut State) {
+        if let Some(v) = &self.sym { for (i, p) in v.iter().enumerate() { if let Some(m) = p.m { s.c[i] = [m * s.w - s.c[p.of][0], self.lo + self.hi - s.c[p.of][1]]; s.th[i] = s.th[p.of] + std::f64::consts::PI; } } }
+    }
+    fn pairs(&self, s: &State, reach: f64) -> Vec<Pair> {
+        let n = self.id.len();
+        let q: Vec<Vec<(Vec<P2>, [f64; 4])>> = (0..n).map(|i| self.sh[self.id[i]].parts.iter().map(|p| { let v = pose(p, s.c[i], s.th[i]); let b = bbox(&v); (v, b) }).collect()).collect();
+        let bb: Vec<[f64; 4]> = q.iter().map(|p| p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, (_, x)| [b[0].min(x[0]), b[1].min(x[1]), b[2].max(x[2]), b[3].max(x[3])])).collect();
+        let mut out = vec![];
+        for i in 0..n { for j in i..n {
+            let k0 = ((bb[i][0] - reach - bb[j][2]) / s.w).ceil() as i64;
+            let k1 = ((bb[i][2] + reach - bb[j][0]) / s.w).floor() as i64;
+            let (k0, k1) = if self.len.is_some() { if i == j { continue } else { (0, 0) } } else { (k0, k1) };
+            if let Some(v) = &self.sym { // the image of this pair is the same constraint
+                let (a, b) = (v[i], v[j]);
+                if (if a.r <= b.r { a.m } else { b.m }).is_some() && (a.r != b.r || i == j) { continue; }
+            }
+            for k in k0..=k1 {
+                if i == j && k <= 0 { continue; }
+                let dx = k as f64 * s.w;
+                if far(&bb[i], &bb[j], dx, reach) { continue; }
+                for (a, ba) in &q[i] { for (b, bx) in &q[j] {
+                    if far(ba, bx, dx, reach) { continue; }
+                    let b: Vec<P2> = b.iter().map(|p| [p[0] + dx, p[1]]).collect();
+                    let (d, nn, o) = sep(a, &b);
+                    if d <= reach { out.push(Pair { i, j, k: k as f64, a: a.clone(), b, d, n: nn, o }); }
+                } }
+            }
+        } }
+        out
+    }
+    fn viol(&self, s: &State) -> f64 {
+        let p = self.pairs(s, 0.5).iter().map(|p| GAP - p.d).fold(0.0, f64::max);
+        (0..self.id.len()).map(|i| { let b = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i])); (self.lo - b[1]).max(b[3] - self.hi).max(self.len.map_or(f64::MIN, |l| (l.0 - b[0]).max(b[2] - l.1))) }).fold(p, f64::max)
+    }
+    /// One LP step inside a trust region of `tr` mm
+    fn step(&self, s: &State, tr: f64, shrink: bool) -> Option<State> { self.step_dir(s, tr, shrink, None) }
+    /// `dir`: push every piece in the given direction (x, y, turn) instead of only shortening the period
+    fn step_dir(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
+        let n = self.id.len();
+        let t0 = Instant::now();
+        let reach = self.o.rf * tr + 1.0;
+        let pairs = self.pairs(s, reach);
+        let free = self.inst.rots.is_empty();
+        let (vw, sl) = (3 * n, 3 * n + 1);
+        let nv = 3 * n + 2 + 2 * pairs.len();
+        let (mut ri, mut ci, mut va, mut b) = (vec![], vec![], vec![], vec![]);
+        let old = std::env::var("CLARABEL").is_ok();
+        let mut rows: Vec<crate::lp::Row> = Vec::with_capacity(16 * pairs.len() + 20 * n);
+        let mut add = |co: &[(usize, f64)], rhs: f64, slack: bool| {
+            let mut img = None;
+            let mut r = crate::lp::Row { i: crate::lp::NONE, p: crate::lp::NONE, g: [0.0; 3], w: 0.0, s: if slack { -1.0 } else { 0.0 }, l: [0.0; 2], b: rhs };
+            for &(c, v) in co {
+                if c < 3 * n { let x = c / 3; r.g[c % 3] = v; r.i = match &self.sym { Some(h) => { img = h[x].m; h[x].r as u32 } None => x as u32 }; } else if c == vw { r.w = v; } else if c == sl { r.s = v; } else { r.p = ((c - 3 * n - 2) / 2) as u32; r.l[(c - 3 * n) % 2] = v; }
+            }
+            if let Some(m) = img { r.w += m * r.g[0]; r.g[0] = -r.g[0]; r.g[1] = -r.g[1]; } // an image moves opposite to its representative
+            rows.push(r);
+            if !old { return; }
+            for &(c, v) in co { if v != 0.0 { ri.push(b.len()); ci.push(c); va.push(v); } }
+            if slack { ri.push(b.len()); ci.push(sl); va.push(-1.0); }
+            b.push(rhs);
+        };
+        for (x, p) in pairs.iter().enumerate() {
+            let (ph, f0) = (3 * n + 2 + 2 * x, 3 * n + 3 + 2 * x);
+            let (m, t) = (p.n, [-p.n[1], p.n[0]]);
+            let ha = p.a.iter().map(|v| dot(*v, m)).fold(f64::MIN, f64::max);
+            let hb = p.b.iter().map(|v| dot(*v, m)).fold(f64::MAX, f64::min);
+            let (ra, rb) = (self.sh[self.id[p.i]].r, self.sh[self.id[p.j]].r);
+            for v in p.a.iter().filter(|v| dot(**v, m) > ha - reach) {
+                let u = [v[0] - s.c[p.i][0], v[1] - s.c[p.i][1]]; let o = [v[0] - p.o[0], v[1] - p.o[1]];
+                add(&[(3 * p.i, m[0]), (3 * p.i + 1, m[1]), (3 * p.i + 2, dot(m, [-u[1], u[0]]) / ra), (ph, dot(o, t) / 100.0), (f0, -1.0)], -GAP / 2.0 - dot(o, m), true);
+            }
+            for v in p.b.iter().filter(|v| dot(**v, m) < hb + reach) {
+                let u = [v[0] - p.k * s.w - s.c[p.j][0], v[1] - s.c[p.j][1]]; let o = [v[0] - p.o[0], v[1] - p.o[1]];
+                add(&[(3 * p.j, -m[0]), (3 * p.j + 1, -m[1]), (3 * p.j + 2, -dot(m, [-u[1], u[0]]) / rb), (vw, -p.k * m[0]), (ph, -dot(o, t) / 100.0), (f0, 1.0)], dot(o, m) - GAP / 2.0, true);
+            }
+            add(&[(ph, 1.0)], 10.0, false); add(&[(ph, -1.0)], 10.0, false);
+        }
+        for i in 0..n {
+            if self.sym.as_ref().is_some_and(|h| h[i].m.is_some()) { continue; }
+            let r = self.sh[self.id[i]].r;
+            for v in pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i]) {
+                let ux = v[0] - s.c[i][0];
+                if let Some((x0, x1)) = self.len {
+                    let uy = v[1] - s.c[i][1];
+                    if v[0] < x0 + reach { add(&[(3 * i, -1.0), (3 * i + 2, uy / r)], v[0] - x0, true); }
+                    if v[0] > x1 - reach { add(&[(3 * i, 1.0), (3 * i + 2, -uy / r)], x1 - v[0], true); }
+                }
+                if v[1] < self.lo + reach { add(&[(3 * i + 1, -1.0), (3 * i + 2, -ux / r)], v[1] - self.lo, true); }
+                if v[1] > self.hi - reach { add(&[(3 * i + 1, 1.0), (3 * i + 2, ux / r)], self.hi - v[1], true); }
+            }
+            for c in 0..3 { let t = if c == 2 && !free { 0.0 } else { tr }; add(&[(3 * i + c, 1.0)], t, false); add(&[(3 * i + c, -1.0)], t, false); }
+        }
+        let fixed = self.len.is_some();
+        add(&[(vw, 1.0)], if shrink || fixed { 0.0 } else { 4.0 * tr }, false);
+        add(&[(vw, -1.0)], if fixed { 0.0 } else { (4.0 * tr).min((s.w - self.inst.min_w as f64).max(0.0)) }, false);
+        add(&[(sl, -1.0)], 0.0, false);
+        let log = std::env::var("CMPLOG").is_ok_and(|v| v == "3");
+        let t1 = Instant::now();
+        let nr = if self.sym.is_some() { n / 2 } else { n };
+        let mut g = vec![0.0; 3 * nr + 2]; g[3 * nr] = 1.0; g[3 * nr + 1] = 1000.0;
+        if let (Some(d), None) = (dir, &self.sym) { for (i, v) in d.iter().enumerate() { g[i] = *v; } }
+        let ix = |i: usize| self.sym.as_ref().map_or(i, |h| h[i].r) as u32;
+        let lp = crate::lp::Lp { n: nr, pairs: pairs.iter().map(|p| (ix(p.i), ix(p.j))).collect(), rows, q: g };
+        let y = lp.solve((1e-3 * tr).clamp(1e-5, 1e-3));
+        let ms = t1.elapsed().as_secs_f32() * 1e3;
+        if log { eprintln!("OWN pieces {n} part pairs {} rows {} tr {tr:.2} | build {:.0} solve {ms:.1} ms, {:?}", pairs.len(), lp.rows.len(), (t1 - t0).as_secs_f32() * 1e3, y.as_ref().map(|y| (y.1, y.0[3 * nr], y.0[3 * nr + 1]))); }
+        if !old {
+            let x = y?.0;
+            let at = |i: usize| 3 * ix(i) as usize; // images are set by `mirror`
+            let mut t = State {
+                c: (0..n).map(|i| [s.c[i][0] + x[at(i)], s.c[i][1] + x[at(i) + 1]]).collect(),
+                th: (0..n).map(|i| if free { s.th[i] + x[at(i) + 2] / self.sh[self.id[i]].r } else { s.th[i] }).collect(),
+                w: s.w + x[3 * nr],
+            };
+            self.mirror(&mut t);
+            return Some(t);
+        }
+        let m = b.len();
+        let a = CscMatrix::new_from_triplets(m, nv, ri, ci, va);
+        let mut q = vec![0.0; nv]; q[vw] = 1.0; q[sl] = 1000.0;
+        if let Some(d) = dir { for (i, v) in d.iter().enumerate() { q[i] = *v; } }
+        let set = DefaultSettings { verbose: false, max_iter: 60, tol_gap_abs: 1e-5, tol_gap_rel: 1e-5, tol_feas: 1e-7, ..Default::default() };
+        let t1 = Instant::now();
+        let mut lp = DefaultSolver::new(&CscMatrix::zeros((nv, nv)), &q, &a, &b, &[NonnegativeConeT(m)], set).ok()?;
+        let t2 = Instant::now();
+        lp.solve();
+        if std::env::var("CMPLOG").is_ok_and(|v| v == "3") { eprintln!("LP pieces {n} part pairs {} vars {nv} rows {m} nnz {} tr {tr:.2} | build {:.0} setup {:.0} solve {:.0} ms, {} iterations {:?} w {:.5} slack {:.6}", pairs.len(), a.nzval.len(), (t1 - t0).as_secs_f32() * 1e3, (t2 - t1).as_secs_f32() * 1e3, t2.elapsed().as_secs_f32() * 1e3, lp.solution.iterations, lp.solution.status, lp.solution.x[vw], lp.solution.x[sl]); }
+        if !matches!(lp.solution.status, SolverStatus::Solved | SolverStatus::AlmostSolved) { return None; }
+        let x = &lp.solution.x;
+        Some(State {
+            c: (0..n).map(|i| [s.c[i][0] + x[3 * i], s.c[i][1] + x[3 * i + 1]]).collect(),
+            th: (0..n).map(|i| if free { s.th[i] + x[3 * i + 2] / self.sh[self.id[i]].r } else { s.th[i] }).collect(),
+            w: s.w + x[vw],
+        })
+    }
+}
+
+fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f64)>) -> (Ctx<'a>, State) {
+    let sh: Vec<Shape> = inst.items.iter().map(|it| {
+        let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
+        Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
+    }).collect();
+    let h = SEP as f64 / 2.0 + 0.01;
+    let s = State { c: pls.iter().map(|p| { let t = p.1.translation(); [t.0 as f64, t.1 as f64] }).collect(), th: pls.iter().map(|p| p.1.rotation() as f64).collect(), w: w as f64 };
+    (Ctx { sym: None, o: Opt::default(), inst, id: pls.iter().map(|p| p.0).collect(), sh, lo: h, hi: inst.w - 0.02 - h, len }, s)
+}
+
+/// Try to remove the remaining small overlaps of a whole-fabric layout by moving all pieces together (linear programme minimising the
+/// largest penetration). `stop` is polled between steps.
+pub fn resolve(inst: &Inst, pls: &[crate::inst::Pl], stop: &dyn Fn() -> bool) -> Option<Vec<crate::inst::Pl>> {
+    let h = SEP as f64 / 2.0 + 0.01;
+    let (ctx, mut s) = ctx(inst, pls, 1e7, Some((h, inst.inner_l() as f64 - h)));
+    let (v0, t0) = (ctx.viol(&s), Instant::now());
+    let (mut v, mut tr, mut it) = (v0, 6.0f64, 0);
+    while v >= 2e-3 && tr > 0.02 && it < 40 && !stop() {
+        it += 1;
+        let Some(c) = ctx.step(&s, tr, true) else { tr /= 3.0; continue };
+        let nv = ctx.viol(&c);
+        if nv < v * 0.98 { s = c; if nv > v * 0.7 { tr /= 1.5; } v = nv; } else { tr /= 3.0; }
+    }
+    if std::env::var("CMPLOG").is_ok() { eprintln!("RESOLVE pieces {} penetration {v0:.3} -> {v:.4} mm in {it} steps {:.2}s", pls.len(), t0.elapsed().as_secs_f32()); }
+    (v < 2e-3).then(|| ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)))).collect())
+}
+
+/// Never returns a longer block than `b`
+pub fn compact(inst: &Inst, b: &Block, deadline: Instant) -> Block { compact_with(inst, b, deadline, Opt::default()) }
+
+pub fn compact_with(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block {
+    let (mut ctx, mut s) = ctx(inst, &b.pls, b.w, None);
+    ctx.o = o;
+    if o.sym && std::env::var("CLARABEL").is_err() { ctx.find_sym(&mut s); }
+    let (w0, t0) = (s.w, Instant::now());
+    let v0 = ctx.viol(&s);
+    let log = std::env::var("CMPLOG").is_ok_and(|v| v == "2");
+    let mut rng = o.seed.wrapping_mul(0x9E3779B97F4A7C15) | 1;
+    let mut rnd = move || { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; (rng >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0 };
+    let fix = |mut c: State| { // repair linearisation errors with small moves of everything
+        let mut v = ctx.viol(&c);
+        for _ in 0..3 {
+            if v < 2e-3 { break; }
+            let Some(c2) = ctx.step(&c, (2.0 * v).max(0.02), false) else { break };
+            c = c2; v = ctx.viol(&c);
+        }
+        (v < 2e-3).then_some(c)
+    };
+    let shrink = |s: &mut State, tr0: f64, tr1: f64| {
+        let mut tr = tr0;
+        while Instant::now() < deadline && tr > tr1 {
+            if log { eprintln!("  STEP {:.2}s tr {tr:.3} dens {:.3}", t0.elapsed().as_secs_f32(), b.density(inst) * 100.0 * w0 / s.w); }
+            match ctx.step(s, tr, true).and_then(&fix) {
+                Some(c) if c.w < s.w - 1e-4 => {
+                    let gain = s.w - c.w;
+                    if gain < 0.1 * tr { tr /= 2.0; } *s = c;
+                    if s.w - 3.0 * gain > o.goal { return; } // the gains shrink from step to step
+                }
+                _ => tr /= 3.0,
+            }
+        }
+    };
+    if o.deep > 0.0 && v0 > 0.02 {
+        let (mut v, mut tr, mut it) = (v0, 6.0f64, 0);
+        if v0 > o.deep { return b.clone(); }
+        while v >= 2e-3 && it < 8 && tr > 0.02 {
+            it += 1;
+            let Some(c) = ctx.step(&s, tr, false) else { tr /= 3.0; continue };
+            let nv = ctx.viol(&c);
+            if nv < v * 0.9 { s = c; v = nv; if v < tr / 4.0 { tr = (v * 2.0).max(0.02); } } else { tr /= 2.5; }
+        }
+        if v >= 2e-3 || s.w > w0 * 1.03 { return b.clone(); }
+    }
+    shrink(&mut s, o.tr0, if o.jig > 0 { 0.2 } else { o.tr1 });
+    for r in 0..o.jig {
+        if Instant::now() >= deadline { break; }
+        // random push at (nearly) constant length, then shorten again; keep only improvements
+        let d: Vec<f64> = (0..3 * ctx.id.len()).map(|_| 0.05 * rnd()).collect();
+        let tr = [4.0, 2.0, 8.0][r % 3];
+        let Some(mut c) = ctx.step_dir(&s, tr, true, Some(&d)).and_then(&fix) else { continue };
+        shrink(&mut c, 4.0, 0.2);
+        if c.w < s.w + 1e-3 { s = c; }
+    }
+    if o.jig > 0 { shrink(&mut s, 0.2, 0.004); }
+    if std::env::var("CMPLOG").is_ok() { eprintln!("COMPACT sym {} k{} parts {} start viol {v0:.4} density {:.3} -> {:.3} in {:.2}s", ctx.sym.is_some(), b.k, ctx.id.iter().map(|i| ctx.sh[*i].parts.len()).sum::<usize>(), b.density(inst) * 100.0, b.density(inst) * 100.0 * w0 / s.w, t0.elapsed().as_secs_f32()); }
+    if s.w >= w0 - 1e-4 && o.deep == 0.0 { return b.clone(); }
+    let w = s.w as f32;
+    Block { k: b.k, w, pls: ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, ((s.c[x][0] as f32).rem_euclid(w), s.c[x][1] as f32)))).collect() }
+}
+
+/// Every piece has a partner under a half turn of the block
+pub fn is_sym(inst: &Inst, b: &Block) -> bool { let (mut c, mut s) = ctx(inst, &b.pls, b.w, None); c.find_sym(&mut s) }
