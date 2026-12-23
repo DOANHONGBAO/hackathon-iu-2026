@@ -23,6 +23,7 @@ pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub
 
 pub struct Inst {
     pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
+    /** no more sets than this (room in the strip rows) */ pub cap: usize, /** strips laid in rows beside this narrower fabric */ pub rows: Option<Arc<Rows>>,
     pub items: Vec<Arc<Item>>, base: Strip, /** allowed rotations, degrees; empty = free */ pub rots: Vec<f32>,
 }
 
@@ -32,13 +33,80 @@ pub type Pl = (usize, DTransformation);
 /// (piece type, vertices, centre) on the fabric
 pub type Shape = (usize, Vec<[f64; 2]>, [f64; 2]);
 
+/// Long straight pieces laid end to end in full rows along the upper fabric edge, outside the repeating pattern
+pub struct Rows { pub full: Inst, /** piece types laid in rows */ pub ids: Vec<usize>, /** types of the narrower fabric -> types of the file */ pub map: Vec<usize>, /** width left for the other pieces */ pub w: f64, pub cap: usize, pub fixed: Vec<Shape>, /** expected extra sets */ pub gain: f64 }
+
+/// Piece turned so that its smallest bounding rectangle lies along x with a corner at the origin: (vertices, length, height)
+fn flat(v: &[[f64; 2]]) -> (Vec<[f64; 2]>, f64, f64) {
+    let mut best = (f64::MAX, vec![], 0.0, 0.0);
+    for i in 0..v.len() {
+        let (a, b) = (v[i], v[(i + 1) % v.len()]); let d = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if d < 1e-9 { continue; }
+        let (c, s) = ((b[0] - a[0]) / d, (b[1] - a[1]) / d);
+        for (c, s) in [(c, -s), (-s, -c)] { // the edge along x, or along y
+            let p: Vec<[f64; 2]> = v.iter().map(|q| [c * q[0] - s * q[1], s * q[0] + c * q[1]]).collect();
+            let b = p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
+            let (l, h) = (b[2] - b[0], b[3] - b[1]);
+            if l >= h && l * h < best.0 { best = (l * h, p.iter().map(|q| [q[0] - b[0], q[1] - b[1]]).collect(), l, h); }
+        }
+    }
+    (best.1, best.2, best.3)
+}
+
+impl Rows {
+    /// Best choice of strip types and rows for this file, if it promises more sets (free rotation only).
+    /// `loss`: density the other pieces lose without the strips
+    pub fn plan(path: &str, loss: f64) -> Result<Option<Rows>> {
+        const G: f64 = 1.01;
+        let full = Inst::load(path)?;
+        if !full.rots.is_empty() { return Ok(None); }
+        let (l, w) = (full.l - 0.01, full.w - 0.005);
+        let mut st: Vec<(usize, Vec<[f64; 2]>, f64, f64, f64)> = full.pieces.iter().enumerate().filter(|(_, p)| p.radius.is_none() && p.qty > 0).filter_map(|(i, p)| {
+            let (v, a, h) = flat(&p.verts); let ar = area(&p.verts);
+            (a > 100.0 && a < l && ar / (a * h) > 0.93).then_some((i, v, a, h, ar * p.qty as f64))
+        }).collect();
+        st.sort_by(|a, b| b.4.total_cmp(&a.4)); st.truncate(6);
+        // densities the pattern may reach, all equally likely
+        let rho: Vec<f64> = (0..=16).map(|i| 0.865 + 0.0025 * i as f64).collect();
+        let mean = |f: &dyn Fn(f64) -> f64| rho.iter().map(|r| f(*r)).sum::<f64>() / rho.len() as f64;
+        let usual = mean(&|r| (r * full.l * full.w / full.set_area).floor());
+        let top = (full.l * full.w / full.set_area) as usize;
+        let mut best: Option<(f64, usize, Vec<usize>, f64, Vec<Shape>)> = None; // gain, sets, types, free width, strips
+        for m in 1usize..1 << st.len() {
+            let s: Vec<_> = st.iter().enumerate().filter(|(j, _)| m >> j & 1 == 1).map(|x| x.1).collect();
+            if s.len() == full.pieces.len() { continue; }
+            let rest = full.set_area - s.iter().map(|t| t.4).sum::<f64>();
+            for n in ((top as f64 * 0.8) as usize).max(1)..=top { // rows with exactly the strips of n sets, first fit, high strips first
+                let mut it: Vec<_> = s.iter().flat_map(|t| std::iter::repeat_n(*t, full.pieces[t.0].qty * n)).collect();
+                it.sort_by(|a, b| b.3.total_cmp(&a.3).then(b.2.total_cmp(&a.2)));
+                let mut rows: Vec<(f64, f64, Vec<(usize, &Vec<[f64; 2]>, f64)>)> = vec![]; // (used length, height, strips and their x)
+                for t in it {
+                    match rows.iter_mut().find(|r| r.0 + t.2 <= l) { Some(r) => { r.2.push((t.0, &t.1, r.0)); r.0 += t.2 + G; } None => rows.push((0.005 + t.2 + G, t.3, vec![(t.0, &t.1, 0.005)])) }
+                }
+                let free = full.w - rows.iter().map(|r| r.1 + G).sum::<f64>();
+                if free < full.w * 0.4 { break; }
+                let gain = mean(&|r| ((r - loss) * full.l * free / rest).floor().min(n as f64)) - usual;
+                if best.as_ref().is_some_and(|b| gain <= b.0 + 1e-9) { continue; }
+                let (mut y, mut fixed) = (w, vec![]);
+                for r in &rows { y -= r.1; for (i, v, x) in &r.2 { fixed.push((*i, v.iter().map(|p| [p[0] + x, p[1] + y]).collect(), [0.0, 0.0])); } y -= G; }
+                let ids: Vec<usize> = s.iter().map(|t| t.0).collect();
+                best = Some((gain, n, ids, free, fixed));
+            }
+        }
+        Ok(best.map(|(gain, cap, ids, w, fixed)| Rows { map: (0..full.pieces.len()).filter(|i| !ids.contains(i)).collect(), ids, w, cap, fixed, gain, full }))
+    }
+}
+
 impl Inst {
     pub fn load(path: &str) -> Result<Inst> { Self::load_rot(path, None) }
     /// True when turning any allowed pose by 180 degrees is allowed too
     pub fn half_turn(&self) -> bool { self.rots.iter().all(|a| self.rots.iter().any(|b| { let e = (a + 180.0 - b).rem_euclid(360.0); e.min(360.0 - e) < 1e-3 })) }
     /// `rots`: overrides the allowed rotations of the file
-    pub fn load_rot(path: &str, rots: Option<Vec<f64>>) -> Result<Inst> {
+    pub fn load_rot(path: &str, rots: Option<Vec<f64>>) -> Result<Inst> { Self::load_part(path, rots, None) }
+    /// `rows`: only the pieces that are not laid in rows, on the fabric left beside the rows
+    pub fn load_part(path: &str, rots: Option<Vec<f64>>, rows: Option<Arc<Rows>>) -> Result<Inst> {
         let mut raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        if let Some(r) = &rows { raw.w = r.w; let mut i = 0; raw.pieces.retain(|_| { i += 1; !r.ids.contains(&(i - 1)) }); }
         if let Some(r) = rots { raw.rotations = r; }
         let mut pieces = vec![];
         let mut set_area = 0.0;
@@ -76,7 +144,7 @@ impl Inst {
             hi - lo
         }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
         let rots = if raw.rotations.is_empty() { vec![] } else { angs.clone() };
-        Ok(Inst { rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+        Ok(Inst { cap: rows.as_ref().map_or(usize::MAX, |r| r.cap), rows, rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
     }
 
     pub fn inner_l(&self) -> f32 { (self.l - 2.0 * PAD) as f32 }
@@ -147,6 +215,7 @@ impl Inst {
 
     /// Number of sets that are valid in exact f64 geometry plus the output JSON. Offending pieces are dropped.
     pub fn export(&self, shapes: &[Shape]) -> (usize, String) {
+        if let Some(r) = &self.rows { return r.full.export(&shapes.iter().map(|s| (r.map[s.0], s.1.clone(), s.2)).chain(r.fixed.iter().cloned()).collect::<Vec<_>>()); }
         let g = 1.0 + 1e-5;
         let bb: Vec<[f64; 4]> = shapes.iter().map(|(i, v, c)| match self.pieces[*i].radius {
             Some(r) => [c[0] - r, c[1] - r, c[0] + r, c[1] + r],

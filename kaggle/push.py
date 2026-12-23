@@ -48,17 +48,17 @@ def main():
         return
     if not a.user or not re.fullmatch(r'[A-Za-z0-9_-]+', a.user):
         p.error('Supply --user with your Kaggle username.')
-    dataset = f'{a.user}/perinest-bench'
+    dataset = f'{a.user}/spade-bench'
     if a.action == 'data':
         dest = bundle()
-        write_json(dest / 'dataset-metadata.json', dict(title='perinest-bench',
+        write_json(dest / 'dataset-metadata.json', dict(title='spade-bench',
                    id=dataset, licenses=[dict(name='other')]))
         kg('datasets', 'create', '-p', dest, '--dir-mode', 'zip')
         return
     if a.action == 'run' and a.shard is None:
         p.error('Supply --shard 0..5 for run.')
     smoke = a.shard is None or a.action == 'smoke'
-    name = 'perinest-smoke' if smoke else f'perinest-shard-{a.shard}'
+    name = 'spade-smoke' if smoke else f'spade-shard-{a.shard}'
     kernel = f'{a.user}/{name}'
     if a.action == 'status':
         kg('kernels', 'status', kernel)

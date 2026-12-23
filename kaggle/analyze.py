@@ -1,7 +1,7 @@
 import json,glob,random,collections,re
 T={4,10,20,30,40,50,60,70}
 d=collections.defaultdict(dict); err=[]
-for p in sorted(glob.glob('kaggle/results/perinest-shard-*/results_*.jsonl')):
+for p in sorted(glob.glob('kaggle/results/spade-shard-*/results_*.jsonl')):
     for l in open(p,encoding='utf-8'):
         r=json.loads(l)
         if 'error' in r: err.append((r['file'],r['mode'],r['error'][:150]))

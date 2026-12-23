@@ -56,20 +56,29 @@ impl Packed {
 impl Lp {
     /// Returns the piece variables, the period and the slack; None if it does not converge
     pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize)> {
+        let nn = 3 * self.n + 2;
+        let band = 3 * (self.pairs.iter().map(|(i, j)| i.abs_diff(*j) as usize).max().unwrap_or(0) + 1);
+        if band + 40 < nn { self.solve_as::<true>(tol, band) } else { self.solve_as::<false>(tol, band) }
+    }
+    /// BAND: only the `band` columns from the diagonal on are stored for every row, and the last two columns apart
+    fn solve_as<const BAND: bool>(&self, tol: f64, band: usize) -> Option<(Vec<f64>, usize)> {
         let (m, np, nn) = (self.rows.len(), self.pairs.len(), 3 * self.n + 2);
+        let st = if BAND { band + 3 } else { nn }; // distance of two diagonal elements - 1 (band), or of two rows
+        let edge = (nn - 2) * (band + 4); // start of the last two columns
+        let at = |r: usize, c: usize| if BAND && c >= nn - 2 { edge + 2 * r + c + 2 - nn } else { r * st + c };
         let mut x = V { g: vec![0.0; nn], l: vec![[0.0; 2]; np] };
         // start inside the feasible region (slack > 0) with multipliers that already balance the large price of the slack
         let sl0 = self.rows.iter().filter(|r| r.s != 0.0).map(|r| -r.b).fold(0.0, f64::max) + 0.1;
         x.g[nn - 1] = sl0;
-        let mut s: Vec<f64> = self.rows.iter().map(|r| (r.b - r.s * sl0).max(0.05)).collect();
+        let l1 = if BAND { 0.5 } else { 0.05 };
+        let mut s: Vec<f64> = self.rows.iter().map(|r| (r.b - r.s * sl0).max(l1)).collect();
         let mu0 = self.q[nn - 1] / self.rows.iter().zip(&s).map(|(r, s)| -r.s / s).sum::<f64>().max(1e-9);
         let mut z: Vec<f64> = s.iter().map(|s| mu0 / s).collect();
         let pk = Packed::new(self);
         let rhs: Vec<f64> = self.rows.iter().map(|r| r.b).collect();
         let (mut ax, mut adx) = (vec![0.0; m], vec![0.0; m]);
         let (mut tm, mut d, mut rp, mut ds, mut dz, mut rc) = (vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m]);
-        let mut h = vec![0.0f64; nn * nn];
-        let band = 3 * (self.pairs.iter().map(|(i, j)| i.abs_diff(*j) as usize).max().unwrap_or(0) + 1);
+        let mut h = vec![0.0f64; if BAND { edge + 2 * nn } else { nn * nn }];
         let mut gl: Vec<[[f64; 2]; 8]> = vec![[[0.0; 2]; 8]; np]; // rows: piece i (3), piece j (3), period, slack
         let mut ll: Vec<[f64; 3]> = vec![[0.0; 3]; np];
         for it in 0..50 {
@@ -90,10 +99,10 @@ impl Lp {
             for k in 0..m { d[k] = z[k] / s[k]; }
             for b in &pk.bl {
                 let e = pk.gram(b, &d);
-                h[iw * nn + iw] += e[3][3]; h[iw * nn + is] += e[4][3]; h[is * nn + is] += e[4][4];
+                h[at(iw, iw)] += e[3][3]; h[at(iw, is)] += e[4][3]; h[at(is, is)] += e[4][4];
                 if b.i != NONE {
                     let c = 3 * b.i as usize;
-                    for u in 0..3 { let r = &mut h[(c + u) * nn..(c + u + 1) * nn]; for v in u..3 { r[c + v] += e[u][v]; } r[iw] += e[3][u]; r[is] += e[4][u]; }
+                    for u in 0..3 { for v in u..3 { h[at(c + u, c + v)] += e[u][v]; } h[at(c + u, iw)] += e[3][u]; h[at(c + u, is)] += e[4][u]; }
                 }
                 if b.p != NONE {
                     let p = b.p as usize;
@@ -110,16 +119,15 @@ impl Lp {
                 let ix = id(p);
                 for u in 0..8 {
                     let f = [gl[p][u][0] * inv[0] + gl[p][u][1] * inv[1], gl[p][u][0] * inv[1] + gl[p][u][1] * inv[2]];
-                    let r = &mut h[ix[u] * nn..(ix[u] + 1) * nn];
-                    for v in 0..8 { if ix[v] >= ix[u] { r[ix[v]] -= f[0] * gl[p][v][0] + f[1] * gl[p][v][1]; } }
+                    for v in 0..8 { if ix[v] >= ix[u] { h[at(ix[u], ix[v])] -= f[0] * gl[p][v][0] + f[1] * gl[p][v][1]; } }
                 }
             }
-            if !(if band + 40 < nn { cholesky_band(&mut h, nn, band) } else { cholesky(&mut h, nn) }) { return None; }
+            if !(if BAND { cholesky_band(&mut h, nn, band) } else { cholesky(&mut h, nn) }) { return None; }
             let solve = |r: &V| -> V {
                 let mut g = r.g.clone();
                 let u: Vec<[f64; 2]> = (0..np).map(|p| { let i = ll[p]; let v = r.l[p]; [i[0] * v[0] + i[1] * v[1], i[1] * v[0] + i[2] * v[1]] }).collect();
                 for p in 0..np { let ix = id(p); for c in 0..8 { g[ix[c]] -= gl[p][c][0] * u[p][0] + gl[p][c][1] * u[p][1]; } }
-                back(&h, nn, &mut g);
+                if BAND { back_band(&h, nn, band, &mut g) } else { back(&h, nn, &mut g) }
                 let l = (0..np).map(|p| { let ix = id(p); let mut v = [0.0; 2]; for c in 0..8 { v[0] += gl[p][c][0] * g[ix[c]]; v[1] += gl[p][c][1] * g[ix[c]]; }
                     let i = ll[p]; [u[p][0] - i[0] * v[0] - i[1] * v[1], u[p][1] - i[1] * v[0] - i[2] * v[1]] }).collect();
                 V { g, l }
@@ -207,38 +215,72 @@ fn cholesky(h: &mut [f64], n: usize) -> bool {
     }
     true
 }
-/// The same for a matrix whose rows end `band` columns after the diagonal, apart from the last two columns
+/// The same for a matrix whose rows end `band` columns after the diagonal, apart from the last two columns. Row k is stored from
+/// k * (band + 4) on (three zeros of padding, so that four neighbouring rows can be used together), the last two columns behind all rows.
 fn cholesky_band(h: &mut [f64], n: usize, band: usize) -> bool {
-    let m = n - 2;
+    let (m, st) = (n - 2, band + 4);
+    let (h, eb) = h.split_at_mut(m * st);
     let mut k0 = 0;
     while k0 < m {
         let k1 = (k0 + 4).min(m);
-        let e = (k1 + band).min(m);
         for k in k0..k1 {
-            let (up, row) = h.split_at_mut(k * n);
-            let row = &mut row[..n];
-            row[k] = row[k] * (1.0 + 1e-13) + 1e-12;
-            for p in k0..k { let u = &up[p * n..p * n + n]; let f = -u[k]; for (y, x) in row[k..e].iter_mut().zip(&u[k..e]) { *y = f.mul_add(*x, *y); } for c in m..n { row[c] += f * u[c]; } }
-            if !(row[k] > 0.0) { return false; }
-            let i = 1.0 / row[k].sqrt();
-            for y in row[k..e].iter_mut() { *y *= i; }
-            for c in m..n { row[c] *= i; }
+            let (up, row) = h.split_at_mut(k * st);
+            let w = band.min(m - k);
+            for p in k0..k {
+                let u = &up[p * st..p * st + st]; let d = k - p; let f = -u[d];
+                for (y, x) in row[..w].iter_mut().zip(&u[d..]) { *y = f.mul_add(*x, *y); }
+                for c in 0..2 { eb[2 * k + c] += f * eb[2 * p + c]; }
+            }
+            let d = row[0] * (1.0 + 1e-13) + 1e-12;
+            if !(d > 0.0) { return false; }
+            let i = 1.0 / d.sqrt();
+            row[0] = d;
+            for y in row[..w].iter_mut() { *y *= i; }
+            for c in 0..2 { eb[2 * k + c] *= i; }
         }
-        let (up, rest) = h.split_at_mut(k1 * n);
-        if k1 - k0 == 4 {
-            let u: [&[f64]; 4] = std::array::from_fn(|p| &up[(k0 + p) * n..(k0 + p + 1) * n]);
-            for i in k1..e { let r = &mut rest[(i - k1) * n..(i - k1 + 1) * n]; sub4(&mut r[i..e], u.map(|r| r[i]), u.map(|r| &r[i..e])); for c in m..n { for q in u { r[c] -= q[i] * q[c]; } } }
-        } else { for i in k1..e { for q in k0..k1 { let u = &up[q * n..q * n + n]; let r = &mut rest[(i - k1) * n..(i - k1 + 1) * n]; for c in (i..e).chain(m..n) { r[c] -= u[i] * u[c]; } } } }
-        for i in m..n { for q in k0..k1 { let u = &up[q * n..q * n + n]; let r = &mut rest[(i - k1) * n..(i - k1 + 1) * n]; for c in i..n { r[c] -= u[i] * u[c]; } } }
+        let (up, rest) = h.split_at_mut(k1 * st);
+        for i in k1..(k1 - 1 + band).min(m) {
+            let r = &mut rest[(i - k1) * st..(i - k1 + 1) * st];
+            let e = (k1 - 1 + band).min(m) - i; // columns i .. i + e
+            if k1 - k0 == 4 {
+                let u: [&[f64]; 4] = std::array::from_fn(|p| { let q = k0 + p; &up[q * st + i - q..q * st + i - q + e] });
+                sub4(&mut r[..e], u.map(|r| r[0]), u);
+            }
+            for q in k0..k1 {
+                let f = up[q * st + i - q];
+                if k1 - k0 < 4 { for (y, x) in r[..e].iter_mut().zip(&up[q * st + i - q..q * st + i - q + e]) { *y -= f * x; } }
+                for c in 0..2 { eb[2 * i + c] -= f * eb[2 * q + c]; }
+            }
+        }
         k0 = k1;
     }
-    for k in m..n {
-        for p in m..k { let f = h[p * n + k]; for c in k..n { h[k * n + c] -= f * h[p * n + c]; } }
-        h[k * n + k] = h[k * n + k] * (1.0 + 1e-13) + 1e-12;
-        if !(h[k * n + k] > 0.0) { return false; }
-        let i = 1.0 / h[k * n + k].sqrt(); for c in k..n { h[k * n + c] *= i; }
-    }
+    let (b, last) = eb.split_at_mut(2 * m);
+    for r in b.chunks_exact(2) { last[0] -= r[0] * r[0]; last[1] -= r[0] * r[1]; last[3] -= r[1] * r[1]; }
+    let d = last[0] * (1.0 + 1e-13) + 1e-12;
+    if !(d > 0.0) { return false; }
+    last[0] = d.sqrt(); last[1] /= last[0];
+    last[3] -= last[1] * last[1];
+    let d = last[3] * (1.0 + 1e-13) + 1e-12;
+    if !(d > 0.0) { return false; }
+    last[3] = d.sqrt();
     true
+}
+fn back_band(h: &[f64], n: usize, band: usize, g: &mut [f64]) {
+    let (m, st) = (n - 2, band + 4);
+    let (h, eb) = h.split_at(m * st);
+    for i in 0..m {
+        let u = &h[i * st..i * st + band.min(m - i)];
+        g[i] /= u[0]; let f = -g[i];
+        for (y, x) in g[i + 1..m].iter_mut().zip(&u[1..]) { *y = f.mul_add(*x, *y); }
+        g[m] += f * eb[2 * i]; g[m + 1] += f * eb[2 * i + 1];
+    }
+    let l = &eb[2 * m..];
+    g[m] /= l[0]; g[m + 1] = (g[m + 1] - l[1] * g[m]) / l[3];
+    g[m + 1] /= l[3]; g[m] = (g[m] - l[1] * g[m + 1]) / l[0];
+    for i in (0..m).rev() {
+        let u = &h[i * st..i * st + band.min(m - i)];
+        g[i] = (g[i] - dot(&u[1..], &g[i + 1..i + u.len()]) - eb[2 * i] * g[m] - eb[2 * i + 1] * g[m + 1]) / u[0];
+    }
 }
 fn back(h: &[f64], n: usize, g: &mut [f64]) {
     for i in 0..n { let u = &h[i * n + i..i * n + n]; g[i] /= u[0]; let f = -g[i]; for (y, x) in g[i + 1..n].iter_mut().zip(&u[1..]) { *y = f.mul_add(*x, *y); } }

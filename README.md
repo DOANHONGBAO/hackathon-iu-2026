@@ -2,24 +2,26 @@
 
 SPaDe tìm cách cắt được nhiều **bộ rập hoàn chỉnh** nhất trên tấm vải 6.000 × 1.500 mm. Mảnh rập được xoay tự do, không được lật và phải cách nhau ít nhất 1 mm. Bộ thiếu mảnh không được tính.
 
-Đây là mã của đội **UIT.BTTN.SPaDe** cho vòng chung kết, viết bằng Rust và chỉ dùng CPU. Bản nộp vòng loại mang tên cũ là PeriNest, xem lại ở commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e).
+Đây là mã của đội **UIT.BTTN.SPaDe** cho vòng chung kết, viết bằng Rust và chỉ dùng CPU. Mã của bản nộp vòng loại nằm ở commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e).
+
+Muốn phát triển tiếp, hãy đọc [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.md): những gì đã thử, kết quả đo và các hướng còn mở.
 
 ## Kết quả
 
 Điểm là phần diện tích tấm vải nằm trong các bộ hoàn chỉnh. Bảng dưới đo trên cùng [20 bài](bench/files20.txt) của ban tổ chức.
 
-| Phương pháp | Thời gian mỗi bài | Tổng số bộ | Điểm trung bình |
-|---|---:|---:|---:|
-| Sparrow + N+1 | 2 phút | 423 | 78,26% |
-| Bản vòng loại (PeriNest) | 2 phút | 442 | 81,67% |
-| **SPaDe v4** | 2 phút | 461,5 | **85,26%** ¹ |
-| **SPaDe v4** | 5 phút | 464,5 | **85,70%** |
+| Phương pháp | Máy | Thời gian mỗi bài | Tổng số bộ | Điểm trung bình |
+|---|---|---:|---:|---:|
+| Sparrow + N+1 | i3-10105F, 8 luồng | 2 phút | 423 | 78,26% |
+| SPaDe vòng loại | i3-10105F, 8 luồng | 2 phút | 442 | 81,67% |
+| **SPaDe v4** | i3-10105F, 8 luồng | 5 phút | 468 | **86,53%** |
+| SPaDe v4 | Kaggle, 4 CPU | 5 phút | 464,5 | 85,70% |
+| SPaDe v4 | Kaggle, 4 CPU | 2 phút | 461,5 | 85,26% |
 
-¹ Đo trên bản v4 ngay trước khi có cách ghép đầu vải mới.
+Trên 40 bài, gồm 20 bài này và 20 bài khác, SPaDe v4 đạt **85,55%** trên Kaggle với 5 phút.
 
-Trên 40 bài, gồm 20 bài này và 20 bài khác, SPaDe v4 đạt **85,55%** với 5 phút.
-
-- Hai dòng đầu chạy một seed trên Intel i3-10105F với 8 luồng. Hai dòng SPaDe v4 là trung bình hai seed trên Kaggle với 4 CPU, nên khác biệt giữa hai nhóm có lẫn phần do máy.
+- Ba dòng i3-10105F chạy một seed. Hai dòng Kaggle là trung bình hai seed.
+- Ba dòng SPaDe v4 dùng ba bản liền nhau: dòng 86,53% có thêm bước ép nhanh hơn, dòng 85,26% chưa có cách ghép đầu vải mới. Xem [mục 0 của EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).
 - "2 phút" là 112 giây tìm kiếm và "5 phút" là 292 giây, để chừa thời gian đọc và ghi tệp.
 - Mọi bố cục trong bảng đều hợp lệ theo [bộ kiểm tra của nhóm](bench/validate.py). Nhóm chưa có bộ kiểm tra chính thức của ban tổ chức.
 
@@ -28,6 +30,8 @@ Trên 40 bài, gồm 20 bài này và 20 bài khác, SPaDe v4 đạt **85,55%** 
 ~~~sh
 python bench/summ_v4.py --ids bench/files20.txt
 ~~~
+
+![Bố cục của Sparrow + N+1 và SPaDe v4 trên bài 000913](reports/so_sanh_bo_cuc_000913.png)
 
 [EXPERIMENTS.md](EXPERIMENTS.md) ghi đủ cấu hình, kết quả trên 40 bài và thí nghiệm lớn trên 992 bài của vòng loại.
 
@@ -56,7 +60,7 @@ solver/target/release/rapxep DE_BAI.json --mode periodic --sym --coarse 0,90,180
 python bench/validate.py DE_BAI.json KET_QUA.json
 ~~~
 
-Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần giữ đủ các cờ từ `--sym` tới `--ends`, vì thiếu chúng chương trình quay về cách tìm cũ của vòng loại.
+Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần giữ đủ các cờ từ `--sym` tới `--ends`, vì thiếu chúng chương trình quay về cách tìm cũ của vòng loại. Có thể thêm `--rows 0.1` để bật [hàng dải riêng](HUONG_PHAT_TRIEN.md#hàng-dải-riêng), đang trong giai đoạn thử.
 
 **Đầu vào** có `L`, `W` và `pieces`. Mỗi mảnh có `id`, `quantity` và danh sách `vertices`, hoặc `radius` nếu là hình tròn. Đơn vị là mm. Có thể thêm trường `rotations` chứa các góc được phép, tính bằng độ. Thiếu trường này hoặc để mảng rỗng nghĩa là xoay tự do.
 

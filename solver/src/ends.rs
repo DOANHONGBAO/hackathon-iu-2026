@@ -411,7 +411,8 @@ impl Side { fn wall(&self) -> f32 { self.x0 + self.l0 - self.e.l } }
 struct Couple { i: usize, j: usize, base: f32 }
 
 #[derive(Default)]
-pub struct Pool { n: usize, blocks: Vec<Block>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, mm too long at its last start, start when at most this much too long, best gain */ sheet: (bool, f32, f32, f32) }
+pub struct Pool { n: usize, blocks: Vec<Block>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, unused, start when at most this much too long, best gain */ sheet: (usize, f32, f32, f32),
+    /** squeezed pairs of ends and how much too long they were before */ tried: Vec<(usize, usize, f32)>, /** longest squeeze so far, s */ sqsec: f32 }
 
 const FAR: f32 = 3.0; // the two centres of the counts are this many periods behind the wall
 
@@ -596,7 +597,8 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     if pool.pairs.is_empty() { return Ok(None); }
     for s in pool.sides.iter_mut() { s.busy = 0; s.dry = 0; }
     pool.tested = f32::MAX;
-    pool.sheet = (false, f32::MAX, if pool.sheet.2 > 0.0 { pool.sheet.2 } else { env("SQ", 30.0) }, pool.sheet.3);
+    pool.tried.clear(); let total = (dl - Instant::now()).as_secs_f32();
+    pool.sheet = (0, f32::MAX, if pool.sheet.2 > 0.0 { pool.sheet.2 } else { env("SQ", 30.0) }, pool.sheet.3);
     if log { eprintln!("  {} ends, {} pairs ({} with the same end twice), shortest over {:.1}", pool.sides.len(), pool.pairs.len(), pool.pairs.iter().filter(|c| c.i == c.j).count(), pool.length() - l); }
     let lock = std::sync::Mutex::new(std::mem::take(pool));
     let hit = AtomicBool::new(false);
@@ -622,15 +624,33 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
             if log { eprintln!("  {:.1}s CARRY end {x} to block {b}: {msg} -> over {:.1}", t0.elapsed().as_secs_f32(), g.length() - l); }
         }
         while Instant::now() < dl && !hit.load(Relaxed) {
-            // all pieces of the shortest fabric and its wall move together, on the original outlines
-            let job = { let mut g = lock.lock().unwrap(); let over = g.length() - l;
-                if !g.sheet.0 && over > 0.0 && over < g.sheet.1 - 0.7 && over < g.sheet.2 + 1.0 { g.sheet.0 = true; g.sheet.1 = over; let c = g.pairs.iter().min_by(|a, b| g.len(a).total_cmp(&g.len(b))).unwrap(); Some((g.layout(inst, c), over)) } else { None } };
+            // all pieces of a short fabric and its wall move together, on the original outlines: the shortest one first; other pairs of ends
+            // that are nearly as short in the last part, and with all threads when there is time for one squeeze only
+            let job = { let mut g = lock.lock().unwrap(); let left = (dl - Instant::now()).as_secs_f32();
+                let (best, last) = (g.length() - l, left < 1.6 * g.sqsec);
+                if best > 0.0 && best < g.sheet.2 + 1.0 && g.sheet.0 < if last { th } else { (th / 3).max(1) } && left > 0.3 * g.sqsec {
+                    let mut c: Vec<(f32, usize)> = g.pairs.iter().enumerate().map(|(x, c)| (g.len(c) - l, x)).filter(|c| c.0 < best + if left < 0.4 * total { 6.0 } else { 0.01 } && c.0 < g.sheet.2 + 1.0).collect();
+                    c.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let c = c.into_iter().find(|(o, x)| { let c = &g.pairs[*x]; g.tried.iter().all(|t| (t.0, t.1) != (c.i.min(c.j), c.i.max(c.j)) || *o < t.2 - 0.7) });
+                    c.map(|(over, x)| { let c = &g.pairs[x]; let (t, q) = ((c.i.min(c.j), c.i.max(c.j), over), g.layout(inst, c)); g.sheet.0 += 1; g.tried.push(t); (q, over) })
+                } else { None } };
             if let Some((q, over)) = job {
+                if let Ok(f) = std::env::var("SQDUMP") { // dev: the shortest fabrics of this moment
+                    let g = lock.lock().unwrap();
+                    let mut c: Vec<&Couple> = g.pairs.iter().collect(); c.sort_by(|a, b| g.len(a).total_cmp(&g.len(b)));
+                    let v: Vec<_> = c.iter().take(8).map(|c| serde_json::json!({"over": g.len(c) - l, "i": c.i, "j": c.j, "pls": g.layout(inst, c).iter().map(|(i, d)| (*i, d.rotation(), d.translation().0, d.translation().1)).collect::<Vec<_>>()})).collect();
+                    let _ = std::fs::write(&f, serde_json::json!({"n": n, "l": l, "sheets": v}).to_string());
+                }
                 let t = Instant::now();
-                let (p, w) = crate::compact::squeeze_sheet(inst, &q, l + over, l, 4.0, true, &|| hit.load(Relaxed) || Instant::now() >= dl);
+                let stop = || hit.load(Relaxed) || Instant::now() >= dl;
+                let mut sh = crate::compact::Sheet::new(inst, &q, l + over, true, 0.1, seed + round, 0.02);
+                sh.shrink(l, 8.0, 0.1, &stop);
+                let sec = t.elapsed().as_secs_f32();
+                if sh.len() - l < 0.8 { for _ in 0..8 { if stop() || sh.len() <= l { break; } sh.jig(l, 4.0, 0.1, &stop); } } // random pushes give a few tenths of a millimetre
+                let (p, w) = (sh.layout(&q), sh.len());
                 let done = Instant::now() < dl && !hit.load(Relaxed);
                 let mut g = lock.lock().unwrap();
-                g.sheet.0 = false;
+                g.sheet.0 -= 1; if done { g.sqsec = g.sqsec.max(sec); }
                 if done && w > l { g.sheet.3 = g.sheet.3.max(l + over - w); g.sheet.2 = (1.5 * g.sheet.3).max(8.0); } // not worth another try before the ends are about this close
                 drop(g);
                 let ok = w <= l && inst.export(&inst.shapes(&p)).0 >= n;
@@ -701,4 +721,28 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     }
     if log { let c = pool.pairs.iter().min_by(|a, b| pool.len(a).total_cmp(&pool.len(b))).unwrap(); let s = &pool.sides[c.i]; let b = &pool.blocks[s.blk]; eprintln!("  COST {:.1} pair {} {}", pool.len(c) - n as f32 * b.w / b.k as f32, c.i, c.j); }
     Ok(r.into_iter().flatten().next())
+}
+
+/// Dev mode: whole-sheet squeeze of recorded layouts. SQV: variants "tolerance:first trust region:last trust region:random pushes:push size:which sheet:corner filling"
+pub fn dev_sq(file: &str, dump: &str, time: f32, seed: u64, th: usize) -> Result<()> {
+    #[derive(serde::Deserialize)] struct S { over: f32, pls: Vec<(usize, f32, f32, f32)> }
+    #[derive(serde::Deserialize)] struct D { n: usize, l: f32, sheets: Vec<S> }
+    let inst = Inst::load(file)?;
+    let d: D = serde_json::from_str(&std::fs::read_to_string(dump)?)?;
+    let v = std::env::var("SQV").unwrap_or("1e-3:4:.03:0:2:0".into());
+    let v: Vec<Vec<f64>> = v.split(',').map(|x| x.split(':').map(|x| x.parse().unwrap()).collect()).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    crate::par(th, |_| while let Some(v) = v.get(next.fetch_add(1, Relaxed)) {
+        let Some(s) = d.sheets.get(v[5] as usize) else { continue };
+        let pls: Vec<Pl> = s.pls.iter().map(|(i, r, x, y)| (*i, DTransformation::new(*r, (*x, *y)))).collect();
+        let t = Instant::now(); let stop = || t.elapsed().as_secs_f32() > time;
+        let mut q = crate::compact::Sheet::new(&inst, &pls, d.l + s.over, true, v[0], seed, *v.get(6).unwrap_or(&0.0));
+        q.shrink(0.0, v[1], v[2], &stop);
+        let (a, ta, la) = (q.len(), t.elapsed().as_secs_f32(), q.lps);
+        let (mut up, mut hist) = (0, vec![]);
+        for r in 0..v[3] as usize { if stop() { break; } if q.jig(0.0, v[4], v[2], &stop) { up += 1; } if (r + 1) % 4 == 0 { hist.push(format!("{:.1}@{:.0}s", d.l + s.over - q.len(), t.elapsed().as_secs_f32())); } }
+        let n = inst.export(&inst.shapes(&q.layout(&pls))).0;
+        println!("SQ {} v {v:?} pieces {} over {:.1} gain {:.2} in {ta:.2}s ({la} programmes); pushes {up} better, gain {:.2} after {:.1}s {} -> over {:.2} sets {n}/{}", dump.rsplit(['/', '\\']).next().unwrap(), pls.len(), s.over, d.l + s.over - a, d.l + s.over - q.len(), t.elapsed().as_secs_f32(), hist.join(" "), q.len() - d.l, d.n);
+    });
+    std::process::exit(0)
 }

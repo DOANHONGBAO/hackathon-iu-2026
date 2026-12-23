@@ -217,7 +217,7 @@ impl Ctx<'_> {
         if let (Some(d), None) = (dir, &self.sym) { for (i, v) in d.iter().enumerate() { g[i] = *v; } }
         let ix = |i: usize| self.sym.as_ref().map_or(i, |h| h[i].r) as u32;
         let lp = crate::lp::Lp { n: nr, pairs: pairs.iter().map(|p| (ix(p.i), ix(p.j))).collect(), rows, q: g };
-        let y = lp.solve((self.o.ltol * tr).clamp(1e-5, self.o.ltol));
+        let y = lp.solve((self.o.ltol * tr).clamp(1e-5, if self.sheet { 1.0 } else { self.o.ltol }));
         let ms = t1.elapsed().as_secs_f32() * 1e3;
         if log { eprintln!("OWN pieces {n} part pairs {} rows {} tr {tr:.2} | build {:.0} solve {ms:.1} ms, {:?}", pairs.len(), lp.rows.len(), (t1 - t0).as_secs_f32() * 1e3, y.as_ref().map(|y| (y.1, y.0[3 * nr], y.0[3 * nr + 1]))); }
         if !old {
@@ -278,44 +278,101 @@ pub fn resolve(inst: &Inst, pls: &[crate::inst::Pl], stop: &dyn Fn() -> bool) ->
     (v < 2e-3).then(|| ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)))).collect())
 }
 
-/// Shortens a finished layout of the whole fabric (`len` long, no overlaps) by moving all its pieces and the right wall together.
-/// Stops early at `goal`. Returns the pieces in the same order and the new length.
+/// The outline with concave corners filled in by at most `eps` mm: contains the original, with far fewer convex parts
+fn fill_corners(v: &[P2], eps: f64) -> Vec<P2> {
+    let n = v.len();
+    let mut k: Vec<usize> = (0..n).collect();
+    let cost = |a: usize, c: usize| { // depth of the filled corner between the vertices a and c; None when the outline would be cut
+        let l = (v[c][0] - v[a][0]).hypot(v[c][1] - v[a][1]);
+        let (mut i, mut d) = ((a + 1) % n, 0.0f64);
+        while i != c { let h = cross(v[a], v[c], v[i]) / l.max(1e-9); if h < -1e-9 { return None; } d = d.max(h); i = (i + 1) % n; }
+        (d <= eps && l > 1e-6).then_some(d)
+    };
+    while k.len() > 4 {
+        let m = k.len();
+        let Some((_, i)) = (0..m).filter_map(|i| cost(k[(i + m - 1) % m], k[(i + 1) % m]).map(|d| (d, i))).min_by(|a, b| a.0.total_cmp(&b.0)) else { break };
+        k.remove(i);
+    }
+    k.into_iter().map(|i| v[i]).collect()
+}
+
+/// A finished layout of the whole fabric (`len` long, no overlaps) whose pieces and right wall move together
+pub struct Sheet<'a> { ctx: Ctx<'a>, /** shapes for the programme (a little larger) while `ctx` has the exact ones */ rough: Vec<Shape>, s: State, ord: Vec<usize>, h: f64, v0: f64, rnd: u64, /** programmes solved */ pub lps: usize, log: bool }
+impl<'a> Sheet<'a> {
+    /// exact: the original outlines instead of the simplified and inflated collision shapes
+    pub fn new(inst: &'a Inst, pls: &[crate::inst::Pl], len: f32, exact: bool, ltol: f64, seed: u64, eps: f64) -> Self {
+        let h = SEP as f64 / 2.0 + 0.01;
+        let mut ord: Vec<usize> = (0..pls.len()).collect(); // from left to right: neighbours get close numbers, which keeps the equations narrow
+        ord.sort_by(|a, b| pls[*a].1.translation().0.total_cmp(&pls[*b].1.translation().0));
+        let v: Vec<crate::inst::Pl> = ord.iter().map(|i| pls[*i]).collect();
+        let (mut ctx, mut s) = ctx(inst, &v, len - h as f32, Some((h, 0.0)));
+        ctx.sheet = true; ctx.o.ltol = ltol;
+        if exact {
+            let (e, p) = (0.0025, crate::inst::PAD);
+            ctx.gap = 1.0 + e; ctx.lo = e - p; ctx.hi = inst.w - p - e; ctx.len = Some((e - p, 0.0)); s.w += h - p - e;
+            ctx.sh = inst.items.iter().zip(&inst.pieces).map(|(it, q)| {
+                let t = it.shape_orig().pre_transform.translation();
+                let mut v: Vec<P2> = q.verts.iter().map(|x| [x[0] + t.0 as f64, x[1] + t.1 as f64]).collect();
+                v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+                if (0..v.len()).map(|i| cross([0.0; 2], v[i], v[(i + 1) % v.len()])).sum::<f64>() < 0.0 { v.reverse(); }
+                Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
+            }).collect();
+        }
+        let v0 = ctx.viol(&s);
+        let rough: Vec<Shape> = ctx.sh.iter().map(|q| { let v = if eps > 0.0 { fill_corners(&q.hull, eps) } else { q.hull.clone() }; Shape { r: q.r, parts: convex_parts(&v), hull: v } }).collect();
+        if std::env::var("CMPLOG").is_ok_and(|v| v == "2") { eprintln!("  SHEET parts {} -> {}, corners {} -> {}", ctx.sh.iter().map(|s| s.parts.len()).sum::<usize>(), rough.iter().map(|s| s.parts.len()).sum::<usize>(), ctx.sh.iter().map(|s| s.hull.len()).sum::<usize>(), rough.iter().map(|s| s.hull.len()).sum::<usize>()); }
+        Sheet { rough, h: if exact { crate::inst::PAD + 0.0025 } else { h }, ctx, s, ord, v0, rnd: seed.wrapping_mul(0x9E3779B97F4A7C15) | 1, lps: 0, log: std::env::var("CMPLOG").is_ok_and(|v| v == "2") }
+    }
+    pub fn len(&self) -> f32 { (self.s.w + self.h) as f32 }
+    fn step(&mut self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
+        self.lps += 1;
+        std::mem::swap(&mut self.ctx.sh, &mut self.rough);
+        let r = self.ctx.step_dir(s, tr, shrink, dir);
+        std::mem::swap(&mut self.ctx.sh, &mut self.rough);
+        r
+    }
+    fn ok(&self, v: f64) -> bool { v < self.v0.max(2e-3) + 1e-6 }
+    /// Small moves of everything against linearisation errors
+    fn fix(&mut self, mut c: State, stop: &dyn Fn() -> bool) -> Option<State> {
+        let mut v = self.ctx.viol(&c);
+        for _ in 0..3 { if self.ok(v) || stop() { break; } c = self.step(&c, (2.0 * v).max(0.02), false, None)?; v = self.ctx.viol(&c); }
+        self.ok(v).then_some(c)
+    }
+    /// Shorter and shorter until the length is `goal` or the steps bring nothing any more
+    pub fn shrink(&mut self, goal: f32, tr0: f64, tr1: f64, stop: &dyn Fn() -> bool) {
+        let (t0, w0, mut tr) = (Instant::now(), self.s.w, tr0);
+        while tr > tr1 && self.len() > goal && !stop() {
+            let s = self.s.clone();
+            let c = self.step(&s, tr, true, None).and_then(|c| self.fix(c, stop));
+            match c { Some(c) if c.w < self.s.w - 1e-3 => { let g = self.s.w - c.w; if g < tr { tr /= 2.0; } self.s = c; } _ => tr /= 3.0 }
+            if self.log { eprintln!("  SHEET {:.2}s tr {tr:.2} shorter by {:.2}, {} programmes", t0.elapsed().as_secs_f32(), w0 - self.s.w, self.lps); }
+        }
+    }
+    /// Pushes all pieces at random by up to `tr` mm at the same length and shortens again; keeps the result when it is not longer
+    pub fn jig(&mut self, goal: f32, tr: f64, tr1: f64, stop: &dyn Fn() -> bool) -> bool {
+        let mut r = self.rnd;
+        let d: Vec<f64> = (0..3 * self.ctx.id.len()).map(|_| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; 0.05 * ((r >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0) }).collect();
+        self.rnd = r;
+        let old = self.s.clone();
+        let Some(c) = self.step(&old, tr, true, Some(&d)).and_then(|c| self.fix(c, stop)) else { return false };
+        self.s = c;
+        self.shrink(goal, tr, tr1, stop);
+        if self.s.w < old.w - 1e-3 { true } else { self.s = old; false }
+    }
+    /// The pieces in the order of `pls`
+    pub fn layout(&self, pls: &[crate::inst::Pl]) -> Vec<crate::inst::Pl> {
+        let mut out = pls.to_vec();
+        for (x, i) in self.ord.iter().enumerate() { out[*i].1 = DTransformation::new(self.s.th[x] as f32, (self.s.c[x][0] as f32, self.s.c[x][1] as f32)); }
+        out
+    }
+}
+
+/// Shortens a finished layout of the whole fabric by moving all its pieces and the right wall together. Stops early at `goal`.
+/// Returns the pieces in the same order and the new length.
 pub fn squeeze_sheet(inst: &Inst, pls: &[crate::inst::Pl], len: f32, goal: f32, tr0: f64, exact: bool, stop: &dyn Fn() -> bool) -> (Vec<crate::inst::Pl>, f32) {
-    let h = SEP as f64 / 2.0 + 0.01;
-    let mut ord: Vec<usize> = (0..pls.len()).collect(); // from left to right: neighbours get close numbers, which keeps the equations narrow
-    ord.sort_by(|a, b| pls[*a].1.translation().0.total_cmp(&pls[*b].1.translation().0));
-    let v: Vec<crate::inst::Pl> = ord.iter().map(|i| pls[*i]).collect();
-    let (mut ctx, mut s) = ctx(inst, &v, len - h as f32, Some((h, 0.0)));
-    ctx.sheet = true;
-    // the original outlines instead of the simplified and inflated collision shapes: about 0.01 mm to spare instead of a multiple of it
-    if exact {
-        let (e, p) = (0.0025, crate::inst::PAD);
-        ctx.gap = 1.0 + e; ctx.lo = e - p; ctx.hi = inst.w - p - e; ctx.len = Some((e - p, 0.0)); s.w += h - p - e;
-        ctx.sh = inst.items.iter().zip(&inst.pieces).map(|(it, q)| {
-            let t = it.shape_orig().pre_transform.translation();
-            let mut v: Vec<P2> = q.verts.iter().map(|x| [x[0] + t.0 as f64, x[1] + t.1 as f64]).collect();
-            v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
-            if (0..v.len()).map(|i| cross([0.0; 2], v[i], v[(i + 1) % v.len()])).sum::<f64>() < 0.0 { v.reverse(); }
-            Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
-        }).collect();
-    }
-    let h = if exact { crate::inst::PAD + 0.0025 } else { h };
-    let (t0, w0, v0) = (Instant::now(), s.w, ctx.viol(&s));
-    let (mut tr, mut it) = (tr0, 0);
-    let ok = |v: f64| v < v0.max(2e-3) + 1e-6;
-    while tr > 0.03 && s.w + h > goal as f64 && !stop() {
-        it += 1;
-        let c = ctx.step(&s, tr, true).and_then(|mut c| {
-            let mut v = ctx.viol(&c);
-            for _ in 0..3 { if ok(v) || stop() { break; } c = ctx.step(&c, (2.0 * v).max(0.02), false)?; v = ctx.viol(&c); }
-            ok(v).then_some(c)
-        });
-        match c { Some(c) if c.w < s.w - 1e-3 => { let g = s.w - c.w; if g < tr { tr /= 2.0; } s = c; } _ => tr /= 3.0 }
-        if std::env::var("CMPLOG").is_ok() { eprintln!("  SHEET {:.1}s step {it} tr {tr:.2} shorter by {:.2}", t0.elapsed().as_secs_f32(), w0 - s.w); }
-    }
-    let mut out = pls.to_vec();
-    for (x, i) in ord.iter().enumerate() { out[*i].1 = DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)); }
-    (out, (s.w + h) as f32)
+    let mut s = Sheet::new(inst, pls, len, exact, 1e-3, 1, 0.0);
+    s.shrink(goal, tr0, 0.03, stop);
+    (s.layout(pls), s.len())
 }
 
 /// Never returns a longer block than `b`
