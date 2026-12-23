@@ -14,7 +14,7 @@ Kaggle, 4 luồng CPU, xoay tự do, các bài lấy từ 1.000 bài của ban t
 | [v4_5p](bench/v4/v4_5p.jsonl), chỉ 20 bài | Mã trong repo, thêm cách ghép đầu vải mới | 292 | 20 × 2 | 464,5 | **85,70%** |
 | cùng log, đủ 40 bài | Mã trong repo | 292 | 40 × 2 | 850 | **85,55%** |
 | [v4_2p_ban_truoc](bench/v4/v4_2p_ban_truoc.jsonl) | Có bước ép cả tấm | 112 | 20 × 2 | 461,5 | 85,26% |
-| [v4_2p_seed123](bench/v4/v4_2p_seed123.jsonl), biến thể `spade` | Mã trong repo, góc giữ chính xác | 112 | 20 × 3 | 463 | 85,52% |
+| [v4_2p_seed123](bench/v4/v4_2p_seed123.jsonl) | Mã trong repo, góc giữ chính xác | 112 | 20 × 3 | 463 | 85,52% |
 | [v4_20p](bench/v4/v4_20p.jsonl) | Bản v4 sớm hơn, chạy lâu gấp 4 lần | 1.168 | 20 × 1 | 464 | 85,77% |
 
 So theo từng bài trên 40 bài, mã trong repo hơn bản chưa có bước ép 0,38 điểm với sai số chuẩn 0,20. Trên 20 bài, riêng bước ép thêm 0,15 điểm với sai số chuẩn 0,10, nên chưa đủ để kết luận về từng bước.
@@ -28,7 +28,7 @@ python bench/summ_v4.py --ids bench/files20.txt
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.
 
-Kết quả trên [20 bài](bench/files20.txt), Kaggle 4 luồng, 112 giây, mọi bố cục hợp lệ. Log: [rot180_files20.jsonl](bench/rot180_files20.jsonl), riêng SPaDe v4 ở [v4_2p_seed123.jsonl](bench/v4/v4_2p_seed123.jsonl). So với xoay tự do, SPaDe v4 mất trung bình 24 bộ trên 20 bài.
+Kết quả trên [20 bài](bench/files20.txt), Kaggle 4 luồng, 112 giây, mọi bố cục hợp lệ. Log: [rot180_files20.jsonl](bench/rot180_files20.jsonl). So với xoay tự do, SPaDe v4 mất trung bình 24 bộ trên 20 bài.
 
 | Biến thể | Seed 1 | Seed 2 | Seed 3 |
 |---|---:|---:|---:|
