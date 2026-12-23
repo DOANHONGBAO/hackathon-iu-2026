@@ -10,18 +10,20 @@ use sparrow::config::DEFAULT_SPARROW_CONFIG;
 use std::sync::Arc;
 
 pub const SEP: f32 = 1.005; // knife gap 1 mm + margin for f32 rounding
+pub fn arg(k: &str) -> Option<String> { let mut a = std::env::args().skip_while(|x| x != k); a.next(); a.next() }
+
 pub const PAD: f64 = 0.01; // keep this far from the fabric edge, then shift back
 
 #[derive(Deserialize)]
 struct RawPiece { id: String, quantity: usize, vertices: Option<Vec<[f64; 2]>>, radius: Option<f64> }
 #[derive(Deserialize)]
-struct Raw { #[serde(rename = "L")] l: f64, #[serde(rename = "W")] w: f64, pieces: Vec<RawPiece> }
+struct Raw { #[serde(rename = "L")] l: f64, #[serde(rename = "W")] w: f64, pieces: Vec<RawPiece>, #[serde(default)] rotations: Vec<f64> }
 
 pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub radius: Option<f64> }
 
 pub struct Inst {
     pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
-    pub items: Vec<Arc<Item>>, base: Strip,
+    pub items: Vec<Arc<Item>>, base: Strip, /** allowed rotations, degrees; empty = free */ pub rots: Vec<f32>,
 }
 
 /// (piece type, pose) with the pose relative to the centred shape
@@ -31,8 +33,13 @@ pub type Pl = (usize, DTransformation);
 pub type Shape = (usize, Vec<[f64; 2]>, [f64; 2]);
 
 impl Inst {
-    pub fn load(path: &str) -> Result<Inst> {
-        let raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    pub fn load(path: &str) -> Result<Inst> { Self::load_rot(path, None) }
+    /// True when turning any allowed pose by 180 degrees is allowed too
+    pub fn half_turn(&self) -> bool { self.rots.iter().all(|a| self.rots.iter().any(|b| { let e = (a + 180.0 - b).rem_euclid(360.0); e.min(360.0 - e) < 1e-3 })) }
+    /// `rots`: overrides the allowed rotations of the file
+    pub fn load_rot(path: &str, rots: Option<Vec<f64>>) -> Result<Inst> {
+        let mut raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        if let Some(r) = rots { raw.rotations = r; }
         let mut pieces = vec![];
         let mut set_area = 0.0;
         for p in raw.pieces {
@@ -47,23 +54,29 @@ impl Inst {
             };
             pieces.push(Piece { id: p.id, qty: p.quantity, verts, radius: p.radius });
         }
+        // allowed rotations in degrees; empty = free rotation
+        let rot = if raw.rotations.is_empty() { serde_json::json!({"mode": "continuous"}) } else { serde_json::json!({"mode": "discrete", "angles": raw.rotations}) };
+        let angs: Vec<f32> = if raw.rotations.is_empty() { (0..90).map(|a| a as f32 * 2.0).collect() } else { raw.rotations.iter().map(|a| *a as f32).collect() };
         let ext = serde_json::json!({"name": "x", "min_item_separation": SEP, "strip_height": raw.w - 2.0 * PAD,
             "items": pieces.iter().enumerate().map(|(i, p)| serde_json::json!({"id": i, "demand": p.qty.max(1),
-                "orientation": {"rotation": {"mode": "continuous"}},
+                "orientation": {"rotation": rot},
                 "shape": {"type": "simple_polygon", "data": p.verts}})).collect::<Vec<_>>()});
         let ext: ExtSPInstance = serde_json::from_value(ext)?;
-        let c = DEFAULT_SPARROW_CONFIG;
+        let mut c = DEFAULT_SPARROW_CONFIG;
+        // --poles a,b,c: at most a circles per piece in the overlap measure, b from 80 % coverage on, c from 90 % (--fast: 20,10,8)
+        if let Some(p) = arg("--poles").or(std::env::args().any(|a| a == "--fast").then(|| "20,10,8".into())) { let p: Vec<usize> = p.split(',').map(|x| x.parse().unwrap()).collect(); c.cde_config.item_surrogate_config.n_pole_limits = [(p[0], 0.0), (p[1], 0.8), (p[2], 0.9)]; }
         let imp = Importer::new(c.cde_config, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
         let sp = jagua_rs::probs::spp::io::import_instance(&imp, &ext)?;
         let items: Vec<_> = sp.items.iter().map(|(i, _)| i.clone()).collect();
         let dmax = items.iter().map(|i| i.shape_cd().diameter()).fold(0.0, f32::max);
         // every piece must fit on the cylinder in some rotation, with room to spare
-        let min_w = items.iter().map(|i| (0..90).map(|a| {
-            let (s, c) = (a as f32 * std::f32::consts::PI / 90.0).sin_cos();
+        let min_w = items.iter().map(|i| angs.iter().map(|a| {
+            let (s, c) = a.to_radians().sin_cos();
             let (lo, hi) = i.shape_cd().vertices().iter().map(|p| p.0 * c - p.1 * s).fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
             hi - lo
         }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
-        Ok(Inst { min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+        let rots = if raw.rotations.is_empty() { vec![] } else { angs.clone() };
+        Ok(Inst { rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
     }
 
     pub fn inner_l(&self) -> f32 { (self.l - 2.0 * PAD) as f32 }
@@ -102,7 +115,8 @@ impl Inst {
         let mut best: (usize, Vec<Shape>) = (0, vec![]);
         for tall in [true, false] { // pieces upright (columns along the fabric) or lying down
             let ps: Vec<_> = self.pieces.iter().map(|p| {
-                let (a, b) = (pose(p, false), pose(p, true));
+                let quarter = self.rots.is_empty() || self.rots.iter().any(|r| (r.rem_euclid(180.0) - 90.0).abs() < 1e-3);
+                let (a, b) = (pose(p, false), if quarter { pose(p, true) } else { pose(p, false) });
                 let fits = |q: &(Vec<[f64; 2]>, [f64; 2], f64, f64)| q.2 <= self.l && q.3 <= self.w;
                 let a_first = (a.3 >= a.2) == tall;
                 let (x, y) = if a_first { (a, b) } else { (b, a) };

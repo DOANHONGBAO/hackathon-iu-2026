@@ -36,6 +36,7 @@ test-case = "3.3"
 live_svg = []
 only_final_svg = []
 simd = []
+prof = []
 
 [profile.dev]
 overflow-checks = true

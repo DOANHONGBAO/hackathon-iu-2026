@@ -50,6 +50,13 @@ impl<'a> SeparationEvaluator<'a> {
 impl<'a> SeparationEvaluator<'a> {
     /// Same as `evaluate_sample`, summed over the images of the item shifted by -w, 0 and +w.
     fn evaluate_periodic(&mut self, p: crate::quantify::tracker::Period, dt: DTransformation, upper_bound: Option<SampleEval>) -> SampleEval {
+        let _t = crate::prof::now();
+        let r = self.evaluate_periodic_(p, dt, upper_bound);
+        crate::prof::add(1, _t);
+        r
+    }
+    #[inline(always)]
+    fn evaluate_periodic_(&mut self, p: crate::quantify::tracker::Period, dt: DTransformation, upper_bound: Option<SampleEval>) -> SampleEval {
         self.n_evals += 1;
         let cde = self.layout.cde();
         let loss_bound = match upper_bound {
@@ -62,7 +69,9 @@ impl<'a> SeparationEvaluator<'a> {
         let mut any = false;
         for (i, dx) in std::iter::once(0.0).chain(p.offsets()).enumerate() {
             let img = DTransformation::new(dt.rotation(), (x + dx, y));
+            let t = crate::prof::now();
             let shape = self.shape_buff.transform_from(self.item.shape_cd().as_ref(), &img.compose());
+            crate::prof::add(2, t);
             self.collector.clear();
             self.collector.insert(self.current_hazard.0, self.current_hazard.1);
             if i == 0 {
@@ -75,10 +84,14 @@ impl<'a> SeparationEvaluator<'a> {
                 any = true;
                 self.loss_evaluator.add(hazard, shape)
             };
-            if cde.collect_surrogate_collisions_until(shape, &NoFilter, &mut self.collector, &mut should_stop)
-                || cde.collect_poly_collisions_until(shape, &NoFilter, &mut self.collector, &mut should_stop) {
-                return SampleEval::Invalid;
-            }
+            let t = crate::prof::now();
+            let stop = cde.collect_surrogate_collisions_until(shape, &NoFilter, &mut self.collector, &mut should_stop);
+            crate::prof::add(3, t);
+            if stop { return SampleEval::Invalid; }
+            let t = crate::prof::now();
+            let stop = cde.collect_poly_collisions_until(shape, &NoFilter, &mut self.collector, &mut should_stop);
+            crate::prof::add(4, t);
+            if stop { return SampleEval::Invalid; }
         }
         if any { SampleEval::Collision { loss: self.loss_evaluator.loss() } } else { SampleEval::Clear { loss: 0.0 } }
     }

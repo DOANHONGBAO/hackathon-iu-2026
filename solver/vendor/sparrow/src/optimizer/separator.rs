@@ -35,6 +35,8 @@ pub struct Separator {
     pub workers: Vec<SeparatorWorker>,
     pub config: SeparatorConfig,
     pub thread_pool: Option<ThreadPool>,
+    /// pieces that never move; the keys stay valid as long as the strip width is not changed
+    pub frozen: Vec<PItemKey>,
 }
 
 impl Separator {
@@ -50,6 +52,7 @@ impl Separator {
                 ct: ct.clone(),
                 rng: Xoshiro256PlusPlus::seed_from_u64(rng.random()),
                 sample_config: config.sample_config,
+                frozen: vec![],
             }).collect();
 
         let pool = if cfg!(target_arch = "wasm32") || config.n_workers == 1 {
@@ -68,11 +71,24 @@ impl Separator {
             workers,
             config,
             thread_pool: pool,
+            frozen: vec![],
         }
+    }
+
+    pub fn freeze(&mut self, keys: Vec<PItemKey>) {
+        for w in self.workers.iter_mut() { w.frozen = keys.clone(); }
+        self.exempt(&keys);
+        self.frozen = keys;
+    }
+
+    fn exempt(&mut self, keys: &[PItemKey]) {
+        for k in keys { let i = self.ct.pk_idx_map[*k]; self.ct.container_collisions[i].loss = 0.0; }
+        self.ct.exempt = keys.to_vec();
     }
 
     /// Algorithm 9 from https://doi.org/10.48550/arXiv.2509.13329
     pub fn separate(&mut self, term: &impl Terminator, sol_listener: &mut impl SolutionListener) -> (SPSolution, CTSnapshot) {
+        let t_tot = crate::prof::now();
         let mut min_loss_sol = (self.prob.save(), self.ct.save());
         let mut min_loss = self.ct.get_total_loss();
         let strip_width = self.prob.strip_width();
@@ -124,7 +140,9 @@ impl Separator {
 
                 sol_listener.report_separation_progress(progress(n_iter + 1, min_loss));
                 // Update the GLS weights
+                let t = crate::prof::now();
                 self.ct.update_weights();
+                crate::prof::add(9, t);
                 n_iter += 1;
             }
 
@@ -137,6 +155,7 @@ impl Separator {
             }
             self.rollback(&min_loss_sol.0, Some(&min_loss_sol.1));
         }
+        crate::prof::add(0, t_tot);
         let secs = start.elapsed().as_secs_f32();
         self.total_evals += sep_stats.total_evals;
         log!(self.config.log_level, "[SEP] finished, evals/s: {} K, evals/move: {}, moves/s: {}, iter/s: {}, #workers: {}, total {:.3}s",
@@ -161,15 +180,27 @@ impl Separator {
 
     /// Algorithm 10 from https://doi.org/10.48550/arXiv.2509.13329
     fn move_items_multi(&mut self) -> SepStats {
+        #[cfg(feature = "simd")]
+        if self.workers.len() == 1 && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) { // work in place: no copies
+            let w = &mut self.workers[0];
+            std::mem::swap(&mut self.prob, &mut w.prob); std::mem::swap(&mut self.ct, &mut w.ct);
+            let st = w.move_items();
+            std::mem::swap(&mut self.prob, &mut w.prob); std::mem::swap(&mut self.ct, &mut w.ct);
+            return st;
+        }
+        let t = crate::prof::now();
         let master_sol = self.prob.save();
 
         // Define the parallel execution closure
         if self.workers.len() == 1 {
             let w = &mut self.workers[0];
             w.load(&master_sol, &self.ct);
+            crate::prof::add(7, t);
             let st = w.move_items();
+            let t = crate::prof::now();
             self.prob.restore(&w.prob.save());
             self.ct = w.ct.clone();
+            crate::prof::add(7, t);
             return st;
         }
         let mut separate_multi = || -> SepStats {
@@ -214,8 +245,17 @@ impl Separator {
             None => {
                 //otherwise, rebuild it
                 self.ct = CollisionTracker::new_periodic(self.prob.layout(), self.ct.period);
+                let f = self.frozen.clone(); self.exempt(&f);
             }
         }
+    }
+
+    /// Moves an item and, in a symmetric block, its 180-degree partner with it
+    pub fn move_pair(&mut self, pk: PItemKey, d_transf: DTransformation) -> PItemKey {
+        let partner = crate::optimizer::worker::partner(self.prob.layout(), &self.ct, pk);
+        let new_pk = self.move_item(pk, d_transf);
+        if let Some(q) = partner { let im = self.ct.period.unwrap().image(self.prob.layout().placed_items()[new_pk].d_transf()); self.move_item(q, im); }
+        new_pk
     }
 
     pub fn move_item(&mut self, pk: PItemKey, d_transf: DTransformation) -> PItemKey {
@@ -248,19 +288,24 @@ impl Separator {
 
     /// Periodic counterpart of `change_strip_width`: changes the period.
     pub fn change_period(&mut self, new_w: f32, split_u: f32) -> anyhow::Result<()> {
+        let t = crate::prof::now();
         let old = self.ct.period.expect("not periodic");
-        let new = Period::new(new_w, old.d);
+        let new = Period::new(new_w, old.d).with_sym(old.sym_h);
         let delta = new.w - old.w;
         let all = self.prob.layout().placed_items().iter().map(|(k, pi)| (k, pi.d_transf())).collect_vec();
         self.prob.change_strip_width(new.container_width())?;
         for (pk, dt) in all {
             let (x, y) = dt.translation();
             let u = x - old.m;
-            let u = if u > split_u { u + delta } else { u };
+            let u = if old.sym_h > 0.0 { // two mirrored cuts keep the 180-degree symmetry
+                let s = split_u.min(old.w - split_u);
+                if u > old.w - s { u + delta } else if u > s { u + delta / 2.0 } else { u }
+            } else if u > split_u { u + delta } else { u };
             let pl = self.prob.remove_item(pk);
             self.prob.place_item(SPPlacement { item_idx: pl.item_idx, d_transf: new.wrap(DTransformation::new(dt.rotation(), (new.m + u, y))) });
         }
         self.reset(Some(new));
+        crate::prof::add(8, t);
         Ok(())
     }
 
@@ -273,6 +318,7 @@ impl Separator {
                 ct: self.ct.clone(),
                 rng: Xoshiro256PlusPlus::seed_from_u64(self.rng.random()),
                 sample_config: self.config.sample_config,
+                frozen: vec![],
             };
         }
     }
@@ -312,6 +358,7 @@ impl Separator {
                 ct: self.ct.clone(),
                 rng: Xoshiro256PlusPlus::seed_from_u64(self.rng.random()),
                 sample_config: self.config.sample_config,
+                frozen: vec![],
             };
         });
         debug!("[SEP] changed strip width to {:.3}", new_width);

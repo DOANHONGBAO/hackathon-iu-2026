@@ -16,6 +16,15 @@ pub struct SampleConfig {
     pub n_coord_descents: usize,
 }
 
+/// Best position for the placed item `pk`, with the evaluator that is switched on
+pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::tracker::CollisionTracker, sc: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
+    #[cfg(feature = "simd")]
+    if crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
+        return search_placement(l, item, Some(pk), crate::eval::fast::FastEvaluator::new(l, item, pk, ct), sc, rng);
+    }
+    search_placement(l, item, Some(pk), crate::eval::sep_evaluator::SeparationEvaluator::new(l, item, pk, ct), sc, rng)
+}
+
 /// Algorithm 6 and Figure 7 from https://doi.org/10.48550/arXiv.2509.13329
 pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
     let item_min_dim = f32::min(item.shape_cd().bbox().width(), item.shape_cd().bbox().height());
