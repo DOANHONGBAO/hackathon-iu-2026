@@ -23,6 +23,17 @@ python bench/summ_v4.py
 python bench/summ_v4.py --ids bench/files20.txt
 ~~~
 
+### Chỉ xoay 0°/180°
+
+Mốc của solver vòng loại trên [20 bài](bench/files20.txt), Kaggle 4 luồng, 112 giây, seed 1, mọi bố cục hợp lệ. Log: [rot180_files20.jsonl](bench/rot180_files20.jsonl).
+
+| Biến thể | Tổng bộ | Điểm TB |
+|---|---:|---:|
+| `warm` | 438 | 81,14% |
+| `periodic` | 434 | 80,31% |
+
+Biến thể khai báo trong [variants.json](bench/variants.json) (`mode`, `args`, tuỳ chọn `rot` và `env`), so theo cặp bằng [compare.py](bench/compare.py). Mốc cũ chỉ cần chạy một lần, sau đó đưa log vào `compare.py` cùng log mới.
+
 Các mục từ 1 tới 4 là thí nghiệm của bản vòng loại, khi đó phương pháp tên là PeriNest. Để có đúng mã đã đo, hãy dùng commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e). Mode `periodic` không kèm cờ trong mã hiện tại vẫn là cách tìm đó, nhưng một số chi tiết đã đổi.
 
 ## 1. So sánh 7 phương pháp trên 20 bài
@@ -46,7 +57,7 @@ LNS và BRKGA là các bản rút gọn do nhóm cài đặt. `block` là chế 
 Chạy lại với mã hiện tại, dự trù khoảng 4 giờ 21 phút cộng thời gian kiểm tra. Lệnh thứ hai cần đủ 7 mode cho mỗi bài.
 
 ~~~sh
-python bench/run.py runs/compare --ids bench/files20.txt --modes cold warm multi lns rko rkosep periodic --seconds 112 --threads 8 --seed 1
+python bench/run.py runs/compare --ids bench/files20.txt --modes cold warm multi lns rko rkosep periodic --seconds 112 --threads 8 --seed 1 --rot free
 python bench/summ.py runs/compare/results.jsonl
 ~~~
 
@@ -67,22 +78,27 @@ PeriNest thắng 650 bài, hòa 342 và thua 0. Tổng vải thừa giảm 15,1%
 
 **Cách đọc log.** `check.n` là số bộ hoàn chỉnh. `check.WA` tính bằng mm², bằng diện tích tấm trừ số bộ nhân diện tích một bộ. `check.util` là tỷ lệ diện tích sử dụng. `wall` đo giây chạy solver. Phân tích Kaggle tính 0 bộ và toàn bộ tấm là vải thừa nếu checker báo lỗi hoặc thời gian vượt 120 giây. [Audit](kaggle/audit.py) đối chiếu các đại lượng lưu trong log. Checker chính thức của ban tổ chức chưa được dùng. Một seed chưa đo được độ biến thiên giữa các lần chạy.
 
-### Chạy lại trên Kaggle
+### Chạy trên Kaggle qua API
 
-Dùng Kaggle CLI đã đăng nhập bằng tài khoản của bạn. `python kaggle/push.py bundle` chỉ tạo thư mục cục bộ `kaggle/dataset`. Lệnh `data` cũng tạo thư mục này trước khi tải lên, nên chọn **một** trong hai khi thư mục chưa tồn tại. Bản đóng gói lấy solver, checker và 1.000 file train.
-
-Các lệnh sau tạo dataset và chạy kernel trên tài khoản Kaggle, có sử dụng hạn mức CPU. Thay `USERNAME` bằng tên tài khoản. Thử `smoke` trên 2 bài trước khi chạy từng phần từ 0 tới 5.
+Đăng nhập một lần bằng `kaggle auth login` (mở trình duyệt). Cách khác: tạo token ở [kaggle.com/settings/api](https://www.kaggle.com/settings/api), lưu vào thư mục `.kaggle` trong thư mục người dùng: token `KGAT_...` lưu thành file `access_token` không đuôi, hoặc dùng `kaggle.json` kiểu cũ. Không đặt token trong repo. Kernel cần internet để cài Rust nên tài khoản phải xác minh số điện thoại.
 
 ~~~sh
-python kaggle/push.py data --user USERNAME
-python kaggle/push.py smoke --user USERNAME
-python kaggle/push.py status --user USERNAME
-python kaggle/push.py run --user USERNAME --shard 0
-python kaggle/push.py status --user USERNAME --shard 0
-python kaggle/push.py pull --user USERNAME --shard 0
+python kaggle/push.py check
+python kaggle/push.py data
+python kaggle/push.py smoke --name idea1 --variants spade warm
+python kaggle/push.py status --name idea1-smoke
+python kaggle/push.py run --name idea1 --variants spade warm --ids bench/files20.txt --shards 1
+python kaggle/push.py status --name idea1 --shards 1
+python kaggle/push.py pull --name idea1 --shards 1
+python bench/compare.py "kaggle/out/downloads/perinest-idea1-*/results_*.jsonl" --base warm
 ~~~
 
-Kết quả tải về nằm trong `kaggle/out/downloads/` để bảo toàn log gốc. Hai script phân tích mặc định đọc `kaggle/results/`. Kernel ghi lại số luồng thực tế theo CPU Kaggle cấp và dùng Rust `nightly-2026-12-16`. Kiểm tra tài nguyên và phiên bản toolchain khi đối chiếu các lần chạy.
+- `data` tải solver, checker và 1.000 bài lên một dataset riêng tư. Phải chạy lại sau mỗi lần sửa solver; `run` từ chối nếu mã đã đổi, và kernel tự dừng nếu dataset không đúng phiên bản.
+- `run` không có `--ids` chạy cả 1.000 bài. Với 2 biến thể và 6 shard, mỗi kernel mất khoảng 10,5 giờ và dùng hạn mức CPU của bạn.
+- Các shard chạy cùng lúc. Khi Kaggle báo hết phiên trống, `run` chờ rồi thử lại mỗi 5 phút (`--retry` tính bằng giây), nên giữ máy bật tới khi mọi shard đã được gửi. Nếu dừng giữa chừng, script in ra các shard chưa gửi để chạy tiếp bằng `--shard N`. Kernel đang chạy không bị gửi đè.
+- Các biến thể trong một lệnh `run` chạy lần lượt trên cùng kernel nên so sánh theo cặp được. Muốn thử hai ý tưởng cùng lúc thì dùng hai `--name`.
+- `--dry-run` chỉ ghi thư mục kernel để xem trước, không gửi gì.
+- Chạy lại thí nghiệm gốc: `run --name goc --rot free --variants warm periodic`. Hai script `analyze.py` và `audit.py` chỉ đọc log gốc trong `kaggle/results/`.
 
 ## 3. Cấu hình baseline Sparrow + N+1
 

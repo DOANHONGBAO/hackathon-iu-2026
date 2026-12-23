@@ -45,7 +45,13 @@ cargo +nightly-2026-12-16 build --release --locked --features simd --manifest-pa
 python bench/run.py runs/demo --seconds 10 --threads 4
 ~~~
 
-Lệnh cuối chạy Sparrow + N+1 (`warm`) và SPaDe v4 (`spade`) trên một [mẫu nhỏ có sẵn](data/stress/concave.json), kiểm tra bố cục rồi ghi vào `runs/demo/`. Mỗi lần chạy cần một thư mục mới.
+Có [uv](https://docs.astral.sh/uv/) thì một lệnh lo hết phần trên: tạo `.venv`, cài gói, tải 1.000 bài, build và chạy test. Trên Windows chưa có Rust, script tự cài một bản riêng vào `tools/`.
+
+~~~sh
+uv run --no-project setup_env.py
+~~~
+
+Lệnh `bench/run.py` chạy Sparrow + N+1 (`warm`) và SPaDe v4 (`spade`) trên một [mẫu nhỏ có sẵn](data/stress/concave.json), kiểm tra bố cục rồi ghi vào `runs/demo/`. Mỗi lần chạy cần một thư mục mới.
 
 Để đạt tốc độ như lúc đo, hãy bật tập lệnh của CPU đang dùng: `bash solver/build.sh` trên Linux hoặc Git Bash, hoặc đặt `$env:RUSTFLAGS="-C target-cpu=native"` trong PowerShell trước lệnh cargo.
 
@@ -59,6 +65,8 @@ python bench/validate.py DE_BAI.json KET_QUA.json
 Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần giữ đủ các cờ từ `--sym` tới `--ends`, vì thiếu chúng chương trình quay về cách tìm cũ của vòng loại.
 
 **Đầu vào** có `L`, `W` và `pieces`. Mỗi mảnh có `id`, `quantity` và danh sách `vertices`, hoặc `radius` nếu là hình tròn. Đơn vị là mm. Có thể thêm trường `rotations` chứa các góc được phép, tính bằng độ. Thiếu trường này hoặc để mảng rỗng nghĩa là xoay tự do.
+
+**Góc xoay** có thể đặt lại bằng `--rot`: `file` (mặc định, theo trường `rotations`), `free` (tự do) hoặc bước góc như `180` (chỉ 0° và 180°). Riêng `bench/run.py`, `bench/stress.py` và `kaggle/push.py` mặc định là `--rot 180`; thêm `--rot free` để đo như các bảng ở trên. Checker cũng nhận `--rot`, mặc định `file`.
 
 **Đầu ra** có `placements`. Mỗi mảnh ghi `set_id`, `piece_id` và tọa độ sau khi đặt.
 
@@ -97,7 +105,7 @@ Hình trên vẽ bản vòng loại, gồm các bước 1, 2 và cách thêm b�
 ~~~sh
 git clone https://github.com/miqua2308/ITHackathon.git data/extracted/ITHackathon-main
 git -C data/extracted/ITHackathon-main checkout --detach 74dc598ba24ae50e4b483cc6d452a932927db66c
-python bench/run.py runs/v4 --ids bench/files20.txt --modes spade --seconds 292 --threads 8 --seed 1
+python bench/run.py runs/v4 --ids bench/files20.txt --modes spade --rot free --seconds 292 --threads 8 --seed 1
 ~~~
 
 Lệnh cuối chạy 20 bài trong khoảng 1 giờ 40 phút.

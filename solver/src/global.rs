@@ -141,8 +141,9 @@ fn axis(inst: &Inst, i: usize) -> ((f32, f32), f32) {
     ((c.0, c.1), 0.5 * (2.0 * xy).atan2(xx - yy))
 }
 
-/// Pose that puts the centre of piece `i` at `at`, turned to `a`
+/// Pose that puts the centre of piece `i` at `at`, turned to `a` or the nearest allowed angle
 fn centred(inst: &Inst, i: usize, at: (f32, f32), a: f32, l: f32) -> DTransformation {
+    let a = sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(a, (0.0, 0.0)), &inst.items[i]).rotation();
     let c = axis(inst, i).0; let (s, k) = a.sin_cos();
     clamp(inst, (i, DTransformation::new(a, (at.0 - c.0 * k + c.1 * s, at.1 - c.0 * s - c.1 * k))), l).1
 }

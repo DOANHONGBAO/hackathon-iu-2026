@@ -1,12 +1,22 @@
 """Independent checker, written from the contest statement only (no code shared with the solver).
-usage: validate.py input.json output.json  -> JSON line {valid, n, WA, util, errors}"""
+usage: validate.py input.json output.json [--rot file|free|180]  -> JSON line {valid, n, WA, util, errors}
+Allowed angles: the `rotations` of the input (file, the default), any (free) or multiples of a step in degrees."""
 import json, math, sys
 import numpy as np
 from shapely import STRtree
 from shapely.geometry import Point, Polygon
 EPS, GAP = 1e-6, 1.0
 
-def check(inp, out):
+def angles(rot, inp):
+    """Allowed angles in degrees, [] for any"""
+    if rot == 'file': return inp.get('rotations') or []
+    if rot == 'free': return []
+    d = int(rot)
+    if d <= 0 or 360 % d: raise ValueError(f"rot must be 'file', 'free' or divide 360, got {rot}")
+    return list(range(0, 360, d))
+
+def check(inp, out, rot='file'):
+    rots = angles(rot, inp)
     L, W = inp['L'], inp['W']
     types = {p['id']: p for p in inp['pieces']}
     area = lambda p: math.pi*p['radius']**2 if 'radius' in p else Polygon(p['vertices']).area
@@ -25,7 +35,6 @@ def check(inp, out):
             p0, q0 = P.mean(), Q.mean(); z = np.sum((Q-q0)*np.conj(P-p0)); z /= abs(z)
             F = q0 + z*(P-p0)
             if np.abs(F-Q).max() > EPS: errs.append(f'#{k} not a rigid copy ({np.abs(F-Q).max():.2e})'); bad.add(s)
-            rots = inp.get('rotations') or []
             if rots:
                 ang = math.degrees(math.atan2(z.imag, z.real)) % 360
                 if min(min(abs(ang-a % 360), 360-abs(ang-a % 360)) for a in rots) > 1e-3: errs.append(f'#{k} rotation {ang:.4f} not allowed'); bad.add(s)
@@ -47,4 +56,8 @@ def check(inp, out):
     return dict(valid=not errs, n=n, WA=L*W-n*A, util=n*A/(L*W), ub=L*W/A, mingap=mingap, errors=errs[:5])
 
 if __name__ == '__main__':
-    print(json.dumps(check(json.load(open(sys.argv[1])), json.load(open(sys.argv[2])))))
+    a = sys.argv[1:]; rot = 'file'
+    if '--rot' in a: i = a.index('--rot'); rot = a[i+1]; del a[i:i+2]
+    r = check(json.load(open(a[0], encoding='utf-8')), json.load(open(a[1], encoding='utf-8')), rot)
+    if r['mingap'] == math.inf: r['mingap'] = None
+    print(json.dumps(r))

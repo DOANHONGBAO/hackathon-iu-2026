@@ -33,7 +33,27 @@ pub type Pl = (usize, DTransformation);
 pub type Shape = (usize, Vec<[f64; 2]>, [f64; 2]);
 
 impl Inst {
-    pub fn load(path: &str) -> Result<Inst> { Self::load_rot(path, None) }
+    /// --rot 180: only multiples of 180 degrees (any step that divides 360); free: any angle; default: the `rotations` of the file
+    pub fn load(path: &str) -> Result<Inst> {
+        Self::load_rot(path, match arg("--rot").as_deref() {
+            None | Some("file") => None,
+            Some("free") => Some(vec![]),
+            Some(s) => match s.parse::<u32>() {
+                Ok(d) if d > 0 && 360 % d == 0 => Some((0..360 / d).map(|k| (k * d) as f64).collect()),
+                _ => anyhow::bail!("--rot must be 'file', 'free' or a whole number of degrees dividing 360, got {s}"),
+            },
+        })
+    }
+    /// f64 (sin, cos) of an angle of the search; f32 rounding of an allowed angle is removed, any other angle stays as it is
+    fn sin_cos(&self, a: f64) -> (f64, f64) {
+        let d = a.to_degrees();
+        let near = self.rots.iter().map(|r| *r as f64).find(|r| { let e = (d - r).rem_euclid(360.0); e.min(360.0 - e) < 1e-3 });
+        match near.map(|r| (r, r.rem_euclid(360.0))) {
+            None => a.sin_cos(),
+            Some((_, 0.0)) => (0.0, 1.0), Some((_, 90.0)) => (1.0, 0.0), Some((_, 180.0)) => (0.0, -1.0), Some((_, 270.0)) => (-1.0, 0.0),
+            Some((r, _)) => r.to_radians().sin_cos(),
+        }
+    }
     /// True when turning any allowed pose by 180 degrees is allowed too
     pub fn half_turn(&self) -> bool { self.rots.iter().all(|a| self.rots.iter().any(|b| { let e = (a + 180.0 - b).rem_euclid(360.0); e.min(360.0 - e) < 1e-3 })) }
     /// `rots`: overrides the allowed rotations of the file
@@ -89,7 +109,7 @@ impl Inst {
     /// Exact f64 positions of the original polygon for a pose
     pub fn place(&self, (idx, dt): &Pl) -> (Vec<[f64; 2]>, [f64; 2]) {
         let pre = self.items[*idx].shape_orig().pre_transform.translation();
-        let (s, c) = (dt.rotation() as f64).sin_cos();
+        let (s, c) = self.sin_cos(dt.rotation() as f64);
         let (tx, ty) = dt.translation();
         let f = |x: f64, y: f64| {
             let (x, y) = (x + pre.0 as f64, y + pre.1 as f64);

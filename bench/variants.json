@@ -1,0 +1,12 @@
+{
+  "spade": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"]},
+  "spade-free": {"mode": "periodic", "rot": "free", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"]},
+  "periodic": {"mode": "periodic"},
+  "warm": {"mode": "warm"},
+  "cold": {"mode": "cold"},
+  "multi": {"mode": "multi"},
+  "lns": {"mode": "lns"},
+  "rko": {"mode": "rko"},
+  "rkosep": {"mode": "rkosep"},
+  "periodic-free": {"mode": "periodic", "rot": "free"}
+}
