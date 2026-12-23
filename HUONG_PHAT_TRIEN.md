@@ -4,7 +4,7 @@ Dành cho thành viên đội muốn sửa solver. [README](README.md) hướng 
 
 ## Đang ở đâu
 
-Bản hiện tại đạt **86,57%** trên 40 bài với 5 phút và 8 luồng. Bản thử mới nhất đạt 87,03% trên 20 bài nhưng mới có một lượt đo. Mục tiêu gần là giữ được 87% khi đo lại. Điểm mất ở ba chỗ:
+Bản hiện tại đạt **86,57%** trên 40 bài với 5 phút và 8 luồng. Một lượt thử đạt 87,03% trên 20 bài nhưng đo lại thì không giữ được. Mục tiêu gần là 87% trên cả 40 bài. Điểm mất ở ba chỗ:
 
 1. **Khối lặp chưa đủ chặt.** Khối tốt nhất của mỗi bài thường đạt 86–91%.
 2. **Hai đầu vải.** Khối lặp bị cắt ở hai đầu tấm, nên cần khối chặt hơn mức lý thuyết thì mới thêm được một bộ.
@@ -35,8 +35,9 @@ Biến môi trường `BIG=0.12,0.78,1` trong [block.rs](solver/src/block.rs) (`
 Kết quả:
 
 - **Riêng bước khởi đầu, 60 giây, 2 luồng, Colab, 20 bài × 2 seed:** khối chặt thêm 0,34 điểm, sai số chuẩn 0,11. Ngưỡng 84% làm hỏng 8 trên 40 lượt.
-- **Đủ 5 phút, 8 luồng, 20 bài, kèm cách bỏ sớm:** 87,03% so với 86,53%, chưa đủ để kết luận, xem [EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).
-- **Đang đo:** chỉ riêng cách này với 5 phút, trên Kaggle (36 bài, 2 seed) và trên máy bàn (20 bài ngẫu nhiên khác).
+- **Đo lại bước khởi đầu với 2 seed khác:** chỉ còn +0,08, sai số chuẩn 0,12.
+- **Đủ 5 phút, 8 luồng, 40 bài:** 86,51% so với 86,57% của bản cũ. Kaggle, 36 bài × 2 seed: +0,09 ± 0,17. Xem [EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).
+- **Kết luận:** không có lợi, để tắt.
 
 ### Hàng dải riêng
 

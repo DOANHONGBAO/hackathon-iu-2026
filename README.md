@@ -15,13 +15,13 @@ Muốn phát triển tiếp, hãy đọc [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.
 | Sparrow + N+1 | i3-10105F, 8 luồng | 2 phút | 423 | 78,26% |
 | SPaDe vòng loại | i3-10105F, 8 luồng | 2 phút | 442 | 81,67% |
 | **SPaDe v4** | i3-10105F, 8 luồng | 5 phút | 468 | **86,53%** |
-| SPaDe v4, thử mảnh lớn trước | i3-10105F, 8 luồng | 5 phút | 470 | 87,03% (một lượt) |
+| SPaDe v4, thử mảnh lớn trước | i3-10105F, 8 luồng | 5 phút | 470 | 87,03% (không lặp lại được) |
 | SPaDe v4 | Kaggle, 4 CPU | 5 phút | 464,5 | 85,70% |
 | SPaDe v4 | Kaggle, 4 CPU | 2 phút | 461,5 | 85,26% |
 
 Trên máy bàn 8 luồng, SPaDe v4 đạt **86,57%** trên 40 bài: 20 bài này và [20 bài ngẫu nhiên khác](bench/files20b.txt) (86,60%). Trên Kaggle, bản trước đó đạt **85,55%** trên 40 bài, nhưng 20 bài thêm vào là các bài khác.
 
-**Số nên trích là 86,57%.** Dòng 87,03% là bản thử mới nhất và mới có một lượt đo. Bản này hơn đúng 2 bộ, ở bài 000113 và 000522, 18 bài còn lại giữ nguyên số bộ. Mức tăng 0,49 điểm có sai số chuẩn 0,39 nên chưa đủ để kết luận.
+**Số nên trích là 86,57%.** Dòng 87,03% là một lượt may: bản thử thêm 2 bộ ở bài 000113 và 000522, nhưng trên 20 bài ngẫu nhiên khác lại mất 3 bộ và chỉ đạt 85,99%. Gộp 40 bài, cách mảnh lớn trước đạt 86,51%, tức là không hơn bản cũ. Vì vậy cách này mặc định tắt.
 
 - Các dòng i3-10105F chạy một seed. Hai dòng Kaggle là trung bình hai seed.
 - Các dòng SPaDe v4 dùng các bản liền nhau: dòng 86,53% có thêm bước ép nhanh hơn, dòng 87,03% thêm hai [tùy chọn đang thử](HUONG_PHAT_TRIEN.md#mảnh-lớn-trước-mảnh-nhỏ-sau), dòng 85,26% chưa có cách ghép đầu vải mới. Xem [mục 0 của EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).

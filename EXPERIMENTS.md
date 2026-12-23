@@ -28,7 +28,16 @@ So theo từng bài trên 40 bài, bản có cách ghép đầu vải mới hơn
 
 - Điểm tăng 0,49, sai số chuẩn 0,39. Tăng ở 2 bài (000113 từ 11 lên 12 bộ, 000522 từ 37 lên 38), bằng ở 18 bài.
 - Độ chặt của khối tốt nhất tăng 0,05, sai số chuẩn 0,09, tức là chưa thấy khác.
-- Vì vậy đây chưa phải bằng chứng rằng bản mới tốt hơn.
+- Vì vậy riêng lượt này chưa chứng minh được bản mới tốt hơn.
+
+**Đo lại thì không thấy lợi.** Chỉ bật mảnh lớn trước (`BIG=0.12,0.78,1`):
+
+| Log | Máy | Bài × seed | Bản cũ | Mảnh lớn trước | Chênh lệch ± sai số chuẩn |
+|---|---|---:|---:|---:|---:|
+| [v4_5p_manh_lon_truoc_20_bai_khac](bench/v4/v4_5p_manh_lon_truoc_20_bai_khac.jsonl) | i3-10105F, 8 luồng | 20 × 1 | 413 bộ, 86,60% | 410 bộ, 85,99% | −0,61 ± 0,33 |
+| [v4_5p_36_bai_manh_lon_truoc](bench/v4/v4_5p_36_bai_manh_lon_truoc.jsonl), so với [bản gốc](bench/v4/v4_5p_36_bai_goc.jsonl) | Kaggle, 4 CPU | 36 × 2 | 772,0 bộ, 85,91% | 772,5 bộ, 86,00% | +0,09 ± 0,17 |
+
+Gộp hai lượt máy bàn (lượt đầu có kèm bỏ sớm) là 40 bài: 880 bộ, 86,51%, so với 881 bộ, 86,57% của bản cũ.
 
 **Riêng cách bỏ sớm thì không có lợi.** Kaggle, 18 bài nhiều bộ, 292 giây, seed 1 và 2:
 
