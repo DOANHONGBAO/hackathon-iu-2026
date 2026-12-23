@@ -12,7 +12,8 @@ fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let get = |k: &str, d: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone()).unwrap_or(d.to_string());
     let t0 = Instant::now();
-    let inst = Inst::load(&a[1])?;
+    let rot = get("--rot", "180");
+    let inst = Inst::load(&a[1], Rot::parse(&rot)?)?;
     let time: f32 = get("--time", "110").parse()?;
     let th: usize = get("--threads", "8").parse()?;
     let seed: u64 = get("--seed", "1").parse()?;
@@ -36,6 +37,10 @@ fn main() -> anyhow::Result<()> {
         std::panic::set_hook(Box::new(move |i| { eprintln!("{i}"); finish(&o, &f, ub, t0, "panic") }));
     }
     note(format!("shelves n={nb}"));
+    if !inst.can_fit() {
+        println!("{}", serde_json::json!({"file": a[1].rsplit(['/', '\\']).next(), "mode": mode, "rot": rot, "seed": seed, "n_search": nb, "n": nb, "ub": ub, "util": nb as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": log + "a piece fits at no allowed angle"}));
+        return Ok(());
+    }
 
     let (n, pls): (usize, Vec<Pl>) = match mode.as_str() {
         "block" => {
@@ -71,7 +76,7 @@ fn main() -> anyhow::Result<()> {
     offer(&inst, &pls);
     let (nv, json) = std::mem::take(&mut *BEST.lock().unwrap());
     std::fs::write(&out, json)?;
-    println!("{}", serde_json::json!({"file": a[1].rsplit(['/', '\\']).next(), "mode": mode, "seed": seed, "n_search": n.max(nv), "n": nv, "ub": ub, "util": nv as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": log}));
+    println!("{}", serde_json::json!({"file": a[1].rsplit(['/', '\\']).next(), "mode": mode, "rot": rot, "seed": seed, "n_search": n.max(nv), "n": nv, "ub": ub, "util": nv as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": log}));
     std::process::exit(0); // do not wait for the watchdog
 }
 
@@ -166,6 +171,7 @@ fn periodic(inst: &Inst, th: usize, seed: u64, t0: Instant, time: f32, note: &mu
     rank(&mut blocks);
     if blocks.is_empty() { return Ok((0, vec![])); }
     note(format!("stage1 {}", show(&blocks)));
+    let cut = std::env::var("CUT").is_ok_and(|v| v == "1"); // n not a multiple of k: cut a window out of one block's pattern
     let start = |blocks: &[Block], n: usize| -> Vec<Pl> {
         let b = &blocks[0];
         if n % b.k != 0 { // fill up with copies of the best block of another size
@@ -176,6 +182,10 @@ fn periodic(inst: &Inst, th: usize, seed: u64, t0: Instant, time: f32, note: &mu
         tile(inst, &[(b, n / b.k)])
     };
     let go = |blocks: &[Block], n: usize, sd: u64, dl: Instant| -> anyhow::Result<Option<Vec<Pl>>> {
+        if cut && n % blocks[0].k != 0 {
+            let (base, loose) = tile_cut(inst, &blocks[0], n);
+            return attempt(inst, n, &base, &loose, th, sd, dl, Disrupt::Swap);
+        }
         let base = start(blocks, n);
         let fresh: Vec<Pl> = (base.len() / per_set..n).flat_map(|j| extra_set(inst, sd + j as u64)).collect();
         attempt(inst, n, &base, &fresh, th, sd, dl, Disrupt::Swap)

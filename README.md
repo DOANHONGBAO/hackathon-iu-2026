@@ -18,21 +18,31 @@ python kaggle/audit.py
 
 ## Chạy thử trên máy
 
-Cần Git, Python, Rust qua rustup và bộ công cụ liên kết của hệ điều hành. Chạy các lệnh sau trong môi trường Python của bạn. Trên Linux hoặc macOS có thể dùng `python3` thay `python`.
+Cần Git và [uv](https://docs.astral.sh/uv/). uv tự tải Python nếu máy chưa có. Một lệnh lo phần còn lại: tạo `.venv`, cài gói, tải 1.000 bài, build solver, chạy test và kiểm tra đăng nhập Kaggle. Trên Windows chưa có Rust, script tự cài một bản riêng vào `tools/` (khoảng 850 MB, không cần Visual Studio, không đổi PATH). Linux/macOS thì cài trước qua [rustup.rs](https://rustup.rs).
 
 ~~~sh
-git clone https://github.com/DOANHONGBAO/hackathon-iu-2026.git
-cd hackathon-iu-2026
-python -m pip install -r requirements.txt
-python bench/test_validate.py
-rustup toolchain install nightly --profile minimal
-cargo +nightly build --release --locked --features simd --manifest-path solver/Cargo.toml
+uv run --no-project setup_env.py
+~~~
+
+Sau đó dùng Python trong `.venv` (Windows: `.venv\Scripts\activate`, Linux/macOS: `source .venv/bin/activate`), hoặc thay `python` bằng `uv run --no-project` trong các lệnh dưới.
+
+~~~sh
 python bench/run.py runs/demo --seconds 3 --threads 4
 ~~~
 
-Lệnh cuối chạy `warm` và `periodic` trên [mẫu lõm có sẵn](data/stress/concave.json). Xem hai bố cục và `results.jsonl` trong `runs/demo/`. Mỗi lần chạy hãy chọn thư mục mới để giữ kết quả cũ. Thử nhanh 3 giây chỉ để kiểm tra cài đặt.
+Lệnh này chạy `warm` và `periodic` trên [mẫu lõm có sẵn](data/stress/concave.json). Xem hai bố cục và `results.jsonl` trong `runs/demo/`. Mỗi lần chạy hãy chọn thư mục mới để giữ kết quả cũ. Sửa mã Rust xong thì build lại bằng `uv run --no-project setup_env.py --build`.
 
-Nếu dùng Bash, `bash solver/build.sh` bật thêm `-C target-cpu=native` như lúc đo hiệu năng. Với PowerShell, đặt `$env:RUSTFLAGS="-C target-cpu=native"` trước lệnh cargo để có cùng tuỳ chọn.
+## Giới hạn góc xoay
+
+Mặc định mỗi mảnh **chỉ được xoay 0° hoặc 180°** so với hướng trong file đầu vào (canh sợi hai chiều). Đề vòng loại cho xoay tự do, nên khi cần theo đúng đề hoặc so với số liệu cũ phải thêm `--rot free`.
+
+| Tuỳ chọn | Góc cho phép |
+|---|---|
+| `--rot 180` (mặc định) | 0°, 180° |
+| `--rot 90` | 0°, 90°, 180°, 270° |
+| `--rot free` | bất kỳ |
+
+Tuỳ chọn này có ở solver, `bench/run.py`, `bench/validate.py`, `kaggle/push.py`. `bench/stress.py` nhận nó ở tham số cuối. Checker tự tính lại góc từ tọa độ và báo lỗi nếu góc không phải bội của bước xoay. **Mọi bảng số liệu trong repo được đo với góc tự do.**
 
 ## Lấy đúng 1.000 bài của cuộc thi
 
@@ -46,8 +56,8 @@ git -C data/extracted/ITHackathon-main checkout --detach 74dc598ba24ae50e4b483cc
 Kiểm tra nghiệm mẫu rồi chạy lại hai phương pháp trên cùng bài.
 
 ~~~sh
-python bench/validate.py data/extracted/ITHackathon-main/train/set_000913.json examples/b1_periodic_000913.json
-python bench/run.py runs/pair --input data/extracted/ITHackathon-main/train/set_000913.json --seconds 112 --threads 4 --seed 1
+python bench/validate.py data/extracted/ITHackathon-main/train/set_000913.json examples/b1_periodic_000913.json --rot free
+python bench/run.py runs/pair --input data/extracted/ITHackathon-main/train/set_000913.json --seconds 112 --threads 4 --seed 1 --rot free
 ~~~
 
 ## Đọc mã theo luồng xử lý

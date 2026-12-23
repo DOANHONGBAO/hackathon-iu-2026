@@ -80,7 +80,7 @@ pub fn lns(inst: &Inst, sep: &mut Separator) {
     let l = inst.inner_l();
     let mut pks = vec![];
     for (_, k) in v.into_iter().take(m) {
-        let pl = (sep.prob.layout().placed_items()[k].item().idx(), DTransformation::new(sep.rng.random_range(0.0..6.28), (sep.rng.random_range(0.0..l), sep.rng.random_range(0.0..1500.0))));
+        let pl = (sep.prob.layout().placed_items()[k].item().idx(), DTransformation::new(inst.rot.random(&mut sep.rng), (sep.rng.random_range(0.0..l), sep.rng.random_range(0.0..1500.0))));
         pks.push(sep.move_item(k, clamp(inst, pl, l).1));
     }
     reinsert(inst, sep, pks);
@@ -115,7 +115,7 @@ pub fn extra_set(inst: &Inst, seed: u64) -> Vec<Pl> {
     let mut rng = Rng::seed_from_u64(seed);
     let l = inst.inner_l();
     inst.pieces.iter().enumerate().flat_map(|(i, p)| std::iter::repeat_n(i, p.qty)).map(|i|
-        clamp(inst, (i, DTransformation::new(rng.random_range(0.0..6.28), (rng.random_range(0.0..l), rng.random_range(0.0..1500.0)))), l)).collect()
+        clamp(inst, (i, DTransformation::new(inst.rot.random(&mut rng), (rng.random_range(0.0..l), rng.random_range(0.0..1500.0)))), l)).collect()
 }
 
 /// Stock LBF construction of `n` sets: layout and the strip length it needs
@@ -173,6 +173,38 @@ pub fn tile(inst: &Inst, seq: &[(&Block, usize)]) -> Vec<Pl> {
     best.1.into_iter().map(|p| clamp(inst, p, l)).collect()
 }
 
+/// Exactly `n` sets cut out of the endless pattern of one block, also when `n` is not a multiple of its size.
+/// Returns the pieces that lie (almost) inside the fabric, and the ones across its ends that need a new place.
+pub fn tile_cut(inst: &Inst, b: &Block, n: usize) -> (Vec<Pl>, Vec<Pl>) {
+    const NUDGE: f32 = 20.0; // mm; a piece that sticks out less is pushed in and left to the separation
+    let l = inst.inner_l();
+    let f = (l * b.k as f32 / (n as f32 * b.w)).min(1.0); // squeeze only when the pattern is not dense enough
+    let w = b.w * f;
+    let m = (l / w).ceil() as i32 + 1;
+    let mut best: (f32, Vec<(f32, Pl)>) = (f32::MAX, vec![]);
+    for q in 0..64 {
+        // per type: (how far it sticks out, distance to the nearest end, pose)
+        let mut by: Vec<Vec<(f32, f32, Pl)>> = vec![vec![]; inst.pieces.len()];
+        for j in -1..=m { for (i, dt) in &b.pls {
+            let (x, y) = dt.translation();
+            let x = x * f + (j as f32 - q as f32 / 64.0) * w;
+            let p = clamp(inst, (*i, DTransformation::new(dt.rotation(), (x, y))), l);
+            by[*i].push(((p.1.translation().0 - x).abs(), x.min(l - x), p));
+        } }
+        let mut cost = 0.0;
+        let mut out = vec![];
+        for (i, mut v) in by.into_iter().enumerate() {
+            // surplus pieces go from the ends first, so that the free space is there
+            v.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)));
+            v.truncate(n * inst.pieces[i].qty);
+            for (o, _, p) in v { cost += o * inst.items[i].area().sqrt(); out.push((o, p)); }
+        }
+        if cost < best.0 { best = (cost, out); }
+    }
+    let (inside, loose): (Vec<_>, Vec<_>) = best.1.into_iter().partition(|p| p.0 <= NUDGE);
+    let strip = |v: Vec<(f32, Pl)>| v.into_iter().map(|p| p.1).collect();
+    (strip(inside), strip(loose))
+}
 
 /// Copies of one block laid side by side exactly as on the cylinder (no overlap by construction); pieces crossing the fabric ends are left out
 pub fn tile_exact(inst: &Inst, b: &Block) -> Vec<Pl> {

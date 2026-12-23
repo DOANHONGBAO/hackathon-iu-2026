@@ -1,12 +1,22 @@
 """Independent checker, written from the contest statement only (no code shared with the solver).
-usage: validate.py input.json output.json  -> JSON line {valid, n, WA, util, errors}"""
+usage: validate.py input.json output.json [--rot 180|free]  -> JSON line {valid, n, WA, util, errors}
+--rot D also requires every polygon to be the input polygon turned by a multiple of D degrees.
+The contest statement itself allows any angle, which is --rot free."""
 import json, math, sys
 import numpy as np
 from shapely import STRtree
 from shapely.geometry import Point, Polygon
 EPS, GAP = 1e-6, 1.0
 
-def check(inp, out):
+def rot_step(s):
+    """'free' -> None, otherwise the step in degrees, which must divide 360"""
+    if s == 'free': return None
+    d = int(s)
+    if d <= 0 or 360 % d: raise ValueError(f"rot must be 'free' or divide 360, got {s}")
+    return d
+
+def check(inp, out, rot='180'):
+    step = rot_step(rot)
     L, W = inp['L'], inp['W']
     types = {p['id']: p for p in inp['pieces']}
     area = lambda p: math.pi*p['radius']**2 if 'radius' in p else Polygon(p['vertices']).area
@@ -25,6 +35,9 @@ def check(inp, out):
             p0, q0 = P.mean(), Q.mean(); z = np.sum((Q-q0)*np.conj(P-p0)); z /= abs(z)
             F = q0 + z*(P-p0)
             if np.abs(F-Q).max() > EPS: errs.append(f'#{k} not a rigid copy ({np.abs(F-Q).max():.2e})'); bad.add(s)
+            if step is not None: # refit with the nearest allowed angle and hold it to the same tolerance
+                a = math.radians(round(math.degrees(math.atan2(z.imag, z.real))/step)*step); e = np.abs(q0+complex(math.cos(a), math.sin(a))*(P-p0)-Q).max()
+                if e > EPS: errs.append(f'#{k} angle {math.degrees(math.atan2(z.imag, z.real)):.6f} is not a multiple of {step}'); bad.add(s)
             g = Polygon(np.c_[F.real, F.imag]); b = g.bounds
             if not g.is_valid: errs.append(f'#{k} invalid polygon'); bad.add(s)
         if b[0] < -EPS or b[1] < -EPS or b[2] > L+EPS or b[3] > W+EPS: errs.append(f'#{k} outside fabric {b}'); bad.add(s)
@@ -43,4 +56,8 @@ def check(inp, out):
     return dict(valid=not errs, n=n, WA=L*W-n*A, util=n*A/(L*W), ub=L*W/A, mingap=mingap, errors=errs[:5])
 
 if __name__ == '__main__':
-    print(json.dumps(check(json.load(open(sys.argv[1])), json.load(open(sys.argv[2])))))
+    a = sys.argv[1:]; rot = '180'
+    if '--rot' in a: i = a.index('--rot'); rot = a[i+1]; del a[i:i+2]
+    r = check(json.load(open(a[0], encoding='utf-8')), json.load(open(a[1], encoding='utf-8')), rot)
+    if r['mingap'] == math.inf: r['mingap'] = None
+    print(json.dumps(r))

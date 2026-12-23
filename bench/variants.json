@@ -1,0 +1,18 @@
+{
+  "periodic": {"mode": "periodic"},
+  "warm": {"mode": "warm"},
+  "cold": {"mode": "cold"},
+  "multi": {"mode": "multi"},
+  "lns": {"mode": "lns"},
+  "rko": {"mode": "rko"},
+  "rkosep": {"mode": "rkosep"},
+  "periodic-free": {"mode": "periodic", "rot": "free"},
+  "lnsp0": {"mode": "periodic", "env": {"LNSP": "0"}},
+  "lnsp1": {"mode": "periodic", "env": {"LNSP": "1"}},
+  "fresh0": {"mode": "periodic", "env": {"FRESH": "0"}},
+  "gap15": {"mode": "periodic", "env": {"GAP": "1.5"}},
+  "cut": {"mode": "periodic", "env": {"CUT": "1"}},
+  "minw102": {"mode": "periodic", "env": {"MINW": "1.02"}},
+  "samples50": {"mode": "periodic", "env": {"TUNE": "50,25,3,40,1"}},
+  "patient": {"mode": "periodic", "env": {"TUNE": "25,25,3,80,2"}}
+}

@@ -20,8 +20,35 @@ struct Raw { #[serde(rename = "L")] l: f64, #[serde(rename = "W")] w: f64, piece
 pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub radius: Option<f64> }
 
 pub struct Inst {
-    pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
+    pub rot: Rot, pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
     pub items: Vec<Arc<Item>>, base: Strip,
+}
+
+/// Allowed piece rotations, relative to the orientation in the input file. Mirroring is never allowed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Rot { Free, /** multiples of 360/count degrees */ Step(u32) }
+
+impl Rot {
+    /// "free" or a step in degrees that divides 360 (180 -> {0, 180})
+    pub fn parse(s: &str) -> Result<Rot> {
+        if s == "free" { return Ok(Rot::Free); }
+        match s.parse::<u32>() {
+            Ok(d) if d > 0 && 360 % d == 0 => Ok(Rot::Step(360 / d)),
+            _ => anyhow::bail!("--rot must be 'free' or a whole number of degrees dividing 360, got {s}"),
+        }
+    }
+
+    /// Random allowed angle in radians
+    pub fn random(self, rng: &mut impl rand::RngExt) -> f32 {
+        match self { Rot::Free => rng.random_range(0.0..6.28), Rot::Step(n) => std::f32::consts::TAU * rng.random_range(0..n) as f32 / n as f32 }
+    }
+
+    /// f64 (sin, cos) of an angle the search produced; a stepped angle is snapped to its exact value first
+    fn sin_cos(self, a: f64) -> (f64, f64) {
+        let Rot::Step(n) = self else { return a.sin_cos() };
+        let k = (a / std::f64::consts::TAU * n as f64).round().rem_euclid(n as f64) as u32;
+        match (4 * k % n == 0).then(|| 4 * k / n) { Some(0) => (0.0, 1.0), Some(1) => (1.0, 0.0), Some(2) => (0.0, -1.0), Some(3) => (-1.0, 0.0), _ => (std::f64::consts::TAU * k as f64 / n as f64).sin_cos() }
+    }
 }
 
 /// (piece type, pose) with the pose relative to the centred shape
@@ -31,7 +58,7 @@ pub type Pl = (usize, DTransformation);
 pub type Shape = (usize, Vec<[f64; 2]>, [f64; 2]);
 
 impl Inst {
-    pub fn load(path: &str) -> Result<Inst> {
+    pub fn load(path: &str, rot: Rot) -> Result<Inst> {
         let raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
         let mut pieces = vec![];
         let mut set_area = 0.0;
@@ -47,9 +74,13 @@ impl Inst {
             };
             pieces.push(Piece { id: p.id, qty: p.quantity, verts, radius: p.radius });
         }
+        let rotation = match rot {
+            Rot::Free => serde_json::json!({"mode": "continuous"}),
+            Rot::Step(n) => serde_json::json!({"mode": "discrete", "angles": (0..n).map(|k| k as f64 * 360.0 / n as f64).collect::<Vec<_>>()}),
+        };
         let ext = serde_json::json!({"name": "x", "min_item_separation": SEP, "strip_height": raw.w - 2.0 * PAD,
             "items": pieces.iter().enumerate().map(|(i, p)| serde_json::json!({"id": i, "demand": p.qty.max(1),
-                "orientation": {"rotation": {"mode": "continuous"}},
+                "orientation": {"rotation": rotation},
                 "shape": {"type": "simple_polygon", "data": p.verts}})).collect::<Vec<_>>()});
         let ext: ExtSPInstance = serde_json::from_value(ext)?;
         let c = DEFAULT_SPARROW_CONFIG;
@@ -57,13 +88,18 @@ impl Inst {
         let sp = jagua_rs::probs::spp::io::import_instance(&imp, &ext)?;
         let items: Vec<_> = sp.items.iter().map(|(i, _)| i.clone()).collect();
         let dmax = items.iter().map(|i| i.shape_cd().diameter()).fold(0.0, f32::max);
-        // every piece must fit on the cylinder in some rotation, with room to spare
-        let min_w = items.iter().map(|i| (0..90).map(|a| {
-            let (s, c) = (a as f32 * std::f32::consts::PI / 90.0).sin_cos();
+        // every piece must fit on the cylinder in some allowed rotation, with room to spare
+        let angles: Vec<f32> = match rot {
+            Rot::Free => (0..90).map(|a| a as f32 * std::f32::consts::PI / 90.0).collect(),
+            Rot::Step(n) => (0..n).map(|k| std::f32::consts::TAU * k as f32 / n as f32).collect(),
+        };
+        let spare: f32 = std::env::var("MINW").ok().and_then(|v| v.parse().ok()).unwrap_or(1.1);
+        let min_w = items.iter().map(|i| angles.iter().map(|a| {
+            let (s, c) = a.sin_cos();
             let (lo, hi) = i.shape_cd().vertices().iter().map(|p| p.0 * c - p.1 * s).fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
             hi - lo
-        }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
-        Ok(Inst { min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+        }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * spare.max(1.0) + 2.0;
+        Ok(Inst { rot, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
     }
 
     pub fn inner_l(&self) -> f32 { (self.l - 2.0 * PAD) as f32 }
@@ -76,7 +112,7 @@ impl Inst {
     /// Exact f64 positions of the original polygon for a pose
     pub fn place(&self, (idx, dt): &Pl) -> (Vec<[f64; 2]>, [f64; 2]) {
         let pre = self.items[*idx].shape_orig().pre_transform.translation();
-        let (s, c) = (dt.rotation() as f64).sin_cos();
+        let (s, c) = self.rot.sin_cos(dt.rotation() as f64);
         let (tx, ty) = dt.translation();
         let f = |x: f64, y: f64| {
             let (x, y) = (x + pre.0 as f64, y + pre.1 as f64);
@@ -87,6 +123,20 @@ impl Inst {
 
     /// Exact f64 shapes of a layout
     pub fn shapes(&self, pls: &[Pl]) -> Vec<Shape> { pls.iter().map(|p| { let (v, c) = self.place(p); (p.0, v, c) }).collect() }
+
+    /// False when some piece cannot lie inside the fabric at any allowed angle, so that no set fits.
+    /// Free rotation is left to the search.
+    pub fn can_fit(&self) -> bool {
+        let Rot::Step(n) = self.rot else { return true };
+        self.pieces.iter().filter(|p| p.qty > 0).all(|p| match p.radius {
+            Some(r) => 2.0 * r <= self.l.min(self.w),
+            None => (0..n).any(|k| {
+                let (s, c) = self.rot.sin_cos(std::f64::consts::TAU * k as f64 / n as f64);
+                let ext = |a: f64, b: f64| { let (lo, hi) = p.verts.iter().map(|v| v[0] * a + v[1] * b).fold((f64::MAX, f64::MIN), |(l, h), x| (l.min(x), h.max(x))); hi - lo };
+                ext(c, -s) <= self.l && ext(s, c) <= self.w
+            }),
+        })
+    }
 
     /// Safety net: shelves of axis-aligned bounding boxes, placed directly in f64. Always valid, never clever.
     pub fn shelves(&self) -> Vec<Shape> {
@@ -102,7 +152,8 @@ impl Inst {
         let mut best: (usize, Vec<Shape>) = (0, vec![]);
         for tall in [true, false] { // pieces upright (columns along the fabric) or lying down
             let ps: Vec<_> = self.pieces.iter().map(|p| {
-                let (a, b) = (pose(p, false), pose(p, true));
+                let quarter = p.radius.is_some() || match self.rot { Rot::Free => true, Rot::Step(n) => n % 4 == 0 };
+                let (a, b) = (pose(p, false), pose(p, quarter));
                 let fits = |q: &(Vec<[f64; 2]>, [f64; 2], f64, f64)| q.2 <= self.l && q.3 <= self.w;
                 let a_first = (a.3 >= a.2) == tall;
                 let (x, y) = if a_first { (a, b) } else { (b, a) };

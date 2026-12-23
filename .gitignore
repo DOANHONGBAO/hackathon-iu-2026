@@ -10,6 +10,7 @@ venv/
 .env.*
 .kaggle/
 kaggle.json
+access_token*
 *.pem
 *.key
 *token*.txt
