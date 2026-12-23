@@ -10,11 +10,13 @@ Kaggle, 4 luồng CPU, xoay tự do, các bài lấy từ 1.000 bài của ban t
 |---|---|---:|---:|---:|---:|
 | [v4_5p_chua_ep](bench/v4/v4_5p_chua_ep.jsonl) | Chưa có bước ép cả tấm | 292 | 40 × 2 | 845 | 85,18% |
 | cùng log, chỉ [20 bài](bench/files20.txt) | Chưa có bước ép cả tấm | 292 | 20 × 2 | 463 | 85,44% |
-| [v4_5p](bench/v4/v4_5p.jsonl) | Có bước ép cả tấm | 292 | 20 × 2 | 464 | **85,59%** |
-| [v4_2p](bench/v4/v4_2p.jsonl) | Có bước ép cả tấm | 112 | 20 × 2 | 461,5 | 85,26% |
+| [v4_5p_ban_truoc](bench/v4/v4_5p_ban_truoc.jsonl) | Có bước ép cả tấm | 292 | 20 × 2 | 464 | 85,59% |
+| [v4_5p](bench/v4/v4_5p.jsonl), chỉ 20 bài | Mã trong repo, thêm cách ghép đầu vải mới | 292 | 20 × 2 | 464,5 | **85,70%** |
+| cùng log, đủ 40 bài | Mã trong repo | 292 | 40 × 2 | 850 | **85,55%** |
+| [v4_2p_ban_truoc](bench/v4/v4_2p_ban_truoc.jsonl) | Có bước ép cả tấm | 112 | 20 × 2 | 461,5 | 85,26% |
 | [v4_20p](bench/v4/v4_20p.jsonl) | Bản v4 sớm hơn, chạy lâu gấp 4 lần | 1.168 | 20 × 1 | 464 | 85,77% |
 
-So theo từng bài, bản có bước ép hơn 0,15 điểm với sai số chuẩn 0,10, nên chưa đủ để kết luận riêng về bước này. Cách ghép đầu vải mới trong mã hiện tại chưa nằm trong các log này.
+So theo từng bài trên 40 bài, mã trong repo hơn bản chưa có bước ép 0,38 điểm với sai số chuẩn 0,20. Trên 20 bài, riêng bước ép thêm 0,15 điểm với sai số chuẩn 0,10, nên chưa đủ để kết luận về từng bước.
 
 ~~~sh
 python bench/summ_v4.py

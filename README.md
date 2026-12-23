@@ -12,13 +12,16 @@ SPaDe tìm cách cắt được nhiều **bộ rập hoàn chỉnh** nhất trê
 |---|---:|---:|---:|
 | Sparrow + N+1 | 2 phút | 423 | 78,26% |
 | Bản vòng loại (PeriNest) | 2 phút | 442 | 81,67% |
-| **SPaDe v4** | 2 phút | 461,5 | **85,26%** |
-| **SPaDe v4** | 5 phút | 464 | **85,59%** |
+| **SPaDe v4** | 2 phút | 461,5 | **85,26%** ¹ |
+| **SPaDe v4** | 5 phút | 464,5 | **85,70%** |
+
+¹ Đo trên bản v4 ngay trước khi có cách ghép đầu vải mới.
+
+Trên 40 bài, gồm 20 bài này và 20 bài khác, SPaDe v4 đạt **85,55%** với 5 phút.
 
 - Hai dòng đầu chạy một seed trên Intel i3-10105F với 8 luồng. Hai dòng SPaDe v4 là trung bình hai seed trên Kaggle với 4 CPU, nên khác biệt giữa hai nhóm có lẫn phần do máy.
 - "2 phút" là 112 giây tìm kiếm và "5 phút" là 292 giây, để chừa thời gian đọc và ghi tệp.
 - Mọi bố cục trong bảng đều hợp lệ theo [bộ kiểm tra của nhóm](bench/validate.py). Nhóm chưa có bộ kiểm tra chính thức của ban tổ chức.
-- Hai dòng SPaDe v4 đo ngay trước khi thêm cách ghép đầu vải mới. Mã trong repo đã có phần này.
 
 Đọc lại bảng từ log gốc, không cần cài Rust:
 
