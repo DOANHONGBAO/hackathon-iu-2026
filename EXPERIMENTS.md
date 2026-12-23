@@ -11,27 +11,33 @@ Kaggle, 4 luồng CPU, xoay tự do, các bài lấy từ 1.000 bài của ban t
 | [v4_5p_chua_ep](bench/v4/v4_5p_chua_ep.jsonl) | Chưa có bước ép cả tấm | 292 | 40 × 2 | 845 | 85,18% |
 | cùng log, chỉ [20 bài](bench/files20.txt) | Chưa có bước ép cả tấm | 292 | 20 × 2 | 463 | 85,44% |
 | [v4_5p_ban_truoc](bench/v4/v4_5p_ban_truoc.jsonl) | Có bước ép cả tấm | 292 | 20 × 2 | 464 | 85,59% |
-| [v4_5p](bench/v4/v4_5p.jsonl), chỉ 20 bài | Mã trong repo, thêm cách ghép đầu vải mới | 292 | 20 × 2 | 464,5 | **85,70%** |
-| cùng log, đủ 40 bài | Mã trong repo | 292 | 40 × 2 | 850 | **85,55%** |
+| [v4_5p](bench/v4/v4_5p.jsonl), chỉ 20 bài | Thêm cách ghép đầu vải mới | 292 | 20 × 2 | 464,5 | **85,70%** |
+| cùng log, đủ 40 bài | Như trên | 292 | 40 × 2 | 850 | **85,55%** |
+| [v4_5p_ep_nhanh](bench/v4/v4_5p_ep_nhanh.jsonl) | Thêm bước ép cả tấm nhanh hơn | 292 | 40 × 2 | 848 | 85,35% |
+| cùng log, chỉ 20 bài | Như trên | 292 | 20 × 2 | 463 | 85,44% |
 | [v4_2p_ban_truoc](bench/v4/v4_2p_ban_truoc.jsonl) | Có bước ép cả tấm | 112 | 20 × 2 | 461,5 | 85,26% |
 | [v4_20p](bench/v4/v4_20p.jsonl) | Bản v4 sớm hơn, chạy lâu gấp 4 lần | 1.168 | 20 × 1 | 464 | 85,77% |
 
-So theo từng bài trên 40 bài, mã trong repo hơn bản chưa có bước ép 0,38 điểm với sai số chuẩn 0,20. Trên 20 bài, riêng bước ép thêm 0,15 điểm với sai số chuẩn 0,10, nên chưa đủ để kết luận về từng bước.
+So theo từng bài trên 40 bài, bản có cách ghép đầu vải mới hơn bản chưa có bước ép 0,38 điểm với sai số chuẩn 0,20. Trên 20 bài, riêng bước ép thêm 0,15 điểm với sai số chuẩn 0,10, nên chưa đủ để kết luận về từng bước. Bước ép nhanh hơn kém 0,21 điểm so với bản ngay trước, sai số chuẩn 0,19, tức là chưa thấy lợi trên Kaggle.
+
+**Máy bàn i3-10105F, 8 luồng.** [v4_5p_may_ban_8_luong](bench/v4/v4_5p_may_ban_8_luong.jsonl): 20 bài, 292 giây, một seed, 468 bộ, điểm trung bình **86,53%**. Bản này có bước ép nhanh hơn. So với Kaggle trên cùng 20 bài (85,70%), chênh lệch 0,83 điểm có sai số chuẩn 0,53.
+
+Mã trong `solver/` là bản đã chạy trên máy bàn, cộng thêm các tùy chọn đang thử. Các tùy chọn này tắt khi không gọi tới, xem [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.md).
 
 ~~~sh
 python bench/summ_v4.py
 python bench/summ_v4.py --ids bench/files20.txt
 ~~~
 
-Các mục từ 1 tới 4 là thí nghiệm của bản vòng loại, khi đó phương pháp tên là PeriNest. Để có đúng mã đã đo, hãy dùng commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e). Mode `periodic` không kèm cờ trong mã hiện tại vẫn là cách tìm đó, nhưng một số chi tiết đã đổi.
+Các mục từ 1 tới 4 là thí nghiệm của **SPaDe vòng loại**, trong các bảng gọi tắt là SPaDe. Để có đúng mã đã đo, hãy dùng commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e). Mode `periodic` không kèm cờ trong mã hiện tại vẫn là cách tìm đó, nhưng một số chi tiết đã đổi.
 
 ## 1. So sánh 7 phương pháp trên 20 bài
 
-Intel Core i3-10105F, 8 luồng, seed 1, 112 giây cho mỗi cặp bài và phương pháp. Cả 140 nghiệm đã qua checker nội bộ. Mỗi dòng của bảng cộng số bộ hoàn chỉnh trên cùng [20 bài](bench/files20.txt). Cột cuối đếm số bài PeriNest thắng, hòa và thua phương pháp tương ứng theo số bộ.
+Intel Core i3-10105F, 8 luồng, seed 1, 112 giây cho mỗi cặp bài và phương pháp. Cả 140 nghiệm đã qua checker nội bộ. Mỗi dòng của bảng cộng số bộ hoàn chỉnh trên cùng [20 bài](bench/files20.txt). Cột cuối đếm số bài SPaDe thắng, hòa và thua phương pháp tương ứng theo số bộ.
 
 | Mode | Cách tìm nghiệm | Tổng bộ | Sử dụng vải TB | Thắng / hòa / thua |
 |---|---|---:|---:|---:|
-| `periodic` | PeriNest, tối ưu khối tuần hoàn rồi ghép lên tấm và thử N+1 | **442** | **81,67%** | — |
+| `periodic` | SPaDe, tối ưu khối tuần hoàn rồi ghép lên tấm và thử N+1 | **442** | **81,67%** | — |
 | `warm` | Sparrow + N+1, giữ bố cục cũ và thêm một bộ | 423 | 78,26% | 14 / 6 / 0 |
 | `lns` | N+1 với LNS, tháo và chèn lại khoảng 4–15% số mảnh, tối thiểu 2 | 423 | 78,26% | 14 / 6 / 0 |
 | `rkosep` | BRKGA trong 30% ngân sách, tiếp theo là N+1 | 423 | 78,26% | 14 / 6 / 0 |
@@ -50,20 +56,20 @@ python bench/run.py runs/compare --ids bench/files20.txt --modes cold warm multi
 python bench/summ.py runs/compare/results.jsonl
 ~~~
 
-Log `bench1.jsonl` được thu trước các sửa lỗi của bản v2. Có thể xem thêm [seed 2 trên 20 bài](bench/v2_seed2.jsonl) với 444 bộ cho PeriNest và [2 luồng trên 12 bài](bench/v2_2threads.jsonl) với 265 bộ cho PeriNest, 255 cho `warm`. Khác biệt giữa các phiên bản và thời gian chạy có thể ảnh hưởng kết quả. Không thể quy toàn bộ chênh lệch cho seed.
+Log `bench1.jsonl` được thu trước các sửa lỗi của bản v2. Có thể xem thêm [seed 2 trên 20 bài](bench/v2_seed2.jsonl) với 444 bộ cho SPaDe và [2 luồng trên 12 bài](bench/v2_2threads.jsonl) với 265 bộ cho SPaDe, 255 cho `warm`. Khác biệt giữa các phiên bản và thời gian chạy có thể ảnh hưởng kết quả. Không thể quy toàn bộ chênh lệch cho seed.
 
 ## 2. So sánh chính trên Kaggle
 
 [Kernel](kaggle/kernel/bench.py) chia ngẫu nhiên 1.000 bài thành 6 phần bằng seed 7. Solver dùng **seed 1**, 4 luồng CPU, SIMD, 112 giây mỗi mode trên mỗi bài. [Script phân tích](kaggle/analyze.py) bỏ 8 ID dùng cho tinh chỉnh gồm 4, 10, 20, 30, 40, 50, 60 và 70. Đây là dữ liệu huấn luyện của cuộc thi.
 
-| Chỉ số trên 992 bài | Sparrow + N+1 | PeriNest |
+| Chỉ số trên 992 bài | Sparrow + N+1 | SPaDe |
 |---|---:|---:|
 | Tổng bộ hoàn chỉnh | 17.843 | **18.648** |
 | Utilization trung bình | 77,81% | **81,15%** |
 | Tổng vải thừa | 1.981,4 m² | **1.683,2 m²** |
 | Nghiệm hợp lệ trong 120 giây | 992/992 | 992/992 |
 
-PeriNest thắng 650 bài, hòa 342 và thua 0. Tổng vải thừa giảm 15,1% với khoảng tin cậy bootstrap 95% từ 14,3% tới 15,8% (5.000 lần lấy mẫu lại theo cặp bài). Nếu loại cả 20 bài local, mức giảm trên 972 bài còn 15,0%. Log ghi nhận bước N+1 toàn tấm thành công trên 27/992 bài. Con số này đếm bài có sự kiện `(global)`, chưa đo riêng đóng góp nhân quả của từng bước.
+SPaDe thắng 650 bài, hòa 342 và thua 0. Tổng vải thừa giảm 15,1% với khoảng tin cậy bootstrap 95% từ 14,3% tới 15,8% (5.000 lần lấy mẫu lại theo cặp bài). Nếu loại cả 20 bài local, mức giảm trên 972 bài còn 15,0%. Log ghi nhận bước N+1 toàn tấm thành công trên 27/992 bài. Con số này đếm bài có sự kiện `(global)`, chưa đo riêng đóng góp nhân quả của từng bước.
 
 **Cách đọc log.** `check.n` là số bộ hoàn chỉnh. `check.WA` tính bằng mm², bằng diện tích tấm trừ số bộ nhân diện tích một bộ. `check.util` là tỷ lệ diện tích sử dụng. `wall` đo giây chạy solver. Phân tích Kaggle tính 0 bộ và toàn bộ tấm là vải thừa nếu checker báo lỗi hoặc thời gian vượt 120 giây. [Audit](kaggle/audit.py) đối chiếu các đại lượng lưu trong log. Checker chính thức của ban tổ chức chưa được dùng. Một seed chưa đo được độ biến thiên giữa các lần chạy.
 
@@ -104,7 +110,7 @@ Xem [cấu hình mặc định](solver/vendor/sparrow/src/config.rs), [hằng s�
 
 - [17 bài tổng hợp](data/stress/) bao gồm hình tròn, mảnh lõm, dải dài và trường hợp không xếp được bộ nào. Có thể tạo lại bằng `python bench/gen_stress.py`.
 - [Thí nghiệm thay đổi FRESH và LNSP](bench/ab.txt) đo mật độ khối trên tập phát triển. `bash bench/ab.sh` ghi thêm vào `runs/ab.txt`. [tune.sh](bench/tune.sh) thử tham số trên 6 bài phát triển.
-- [plot.py](bench/plot.py) đọc cặp bố cục ví dụ 000913. [make_pipeline.py](reports/make_pipeline.py) đọc 000577 và 000810. Hai script trong `reports` sẽ ghi lại các hình cùng tên.
+- [plot.py](bench/plot.py) đọc bố cục ví dụ 000913 của Sparrow + N+1 và SPaDe v4. [make_pipeline.py](reports/make_pipeline.py) đọc 000577 và 000810. Hai script trong `reports` sẽ ghi lại các hình cùng tên.
 
 ~~~sh
 python bench/plot.py 000913 comparison.png

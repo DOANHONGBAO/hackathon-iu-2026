@@ -1,4 +1,4 @@
-# PeriNest vs Sparrow + N+1 on Kaggle (CPU). One shard of the 1000 training files (the 8 tuning files are dropped in the analysis).
+# SPaDe vs Sparrow + N+1 on Kaggle (CPU). One shard of the 1000 training files (the 8 tuning files are dropped in the analysis).
 import glob, json, os, random, shutil, subprocess, sys, time
 SHARD, SHARDS, LIMIT = 0, 6, 0          # replaced by push.py; LIMIT > 0 = smoke test on that many files
 MODES, SEC, SEED, HOURS = ['warm', 'periodic'], 112, 1, 11.2

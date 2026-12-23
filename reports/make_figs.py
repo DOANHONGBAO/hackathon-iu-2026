@@ -9,7 +9,7 @@ def ev(mode):
     t0=max(min(t for t,_ in l) for l in L); T=sorted({t for l in L for t,_ in l if t>=t0}|{t0})
     return T+[113.0],[sum(max(k for a,k in l if a<=t) for l in L) for t in T]+[sum(max(k for _,k in l) for l in L)]
 f,ax=plt.subplots(figsize=(7.6,3.5),dpi=220)
-for m,c,n,dy in (('periodic',A,'PeriNest (đề tài)',-1),('warm',B,'Sparrow + N+1',-1)):
+for m,c,n,dy in (('periodic',A,'SPaDe vòng loại',-1),('warm',B,'Sparrow + N+1',-1)):
     T,Y=ev(m); print(m,T[0],Y[0],Y[-1]); ax.step(T,Y,where='post',color=c,lw=2,solid_capstyle='round'); ax.plot(T[0],Y[0],'o',color=c,ms=7,mec='white',mew=1.5)
     ax.plot(113,Y[-1],'o',color=c,ms=7,mec='white',mew=1.5); ax.text(115,Y[-1],f'{n}: {Y[-1]} bộ',va='center',color=INK,fontsize=13)
     if m=='periodic': ax.text(T[0]-1.5,Y[0]+1,f'{__import__("math").ceil(T[0])} giây: {Y[0]} bộ'.replace('.',','),ha='right',va='center',color=INK)

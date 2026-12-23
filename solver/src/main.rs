@@ -67,6 +67,36 @@ fn main() -> anyhow::Result<()> {
             println!("SHEET pieces {} length {len:.2} -> {l:.2}, shorter by {:.2} mm in {:.1} s, complete sets {}", pls.len(), len - l, t.elapsed().as_secs_f32(), e.0);
             std::process::exit(0);
         }
+        "more" => { // dev: ways to go on from finished blocks (--blocks file), the best `--nb` of them, `--hop` seconds each
+            let bs = ends::load_blocks(&get("--blocks", ""))?; let (nb, s): (usize, f32) = (get("--nb", "2").parse()?, get("--hop", "40").parse()?);
+            let d = block::Hop::default();
+            par(th, |i| for j in (i..nb.min(bs.len())).step_by(th) {
+                let b = &bs[j]; let q = || Instant::now() + Duration::from_secs_f32(s); let sd = seed * 100 + j as u64;
+                let two = block::double(b);
+                let r = [block::hop_with(&inst, b, sd, q(), d), block::hop_with(&inst, &two, sd, q(), d), block::hop_with(&inst, b, sd, q(), block::Hop { sym: false, ..d }),
+                    // the overlap search instead of local moves, from the block and from two copies
+                    block::solve_block(&inst, b.k, sd, q(), 0.0, Some(b), 0.8).map(|c| compact::compact(&inst, &c, Instant::now() + Duration::from_secs(5))),
+                    block::solve_block(&inst, two.k, sd, q(), 0.0, Some(&two), 0.8).map(|c| compact::compact(&inst, &c, Instant::now() + Duration::from_secs(5)))];
+                println!("HOPT {:.2} {}   sym {} {}", b.density(&inst) * 100.0, r.iter().map(|r| format!("{:.2}", r.as_ref().unwrap().density(&inst) * 100.0)).collect::<Vec<_>>().join(" "), compact::is_sym(&inst, b), compact::is_sym(&inst, &two));
+            });
+            return Ok(());
+        }
+        "accept" => { // dev: how far the walk may drift from the best block (--blocks file), `--hop` seconds each
+            let bs = ends::load_blocks(&get("--blocks", ""))?; let (nb, s): (usize, f32) = (get("--nb", "2").parse()?, get("--hop", "40").parse()?);
+            let d = block::Hop::default();
+            let v = [d, d, block::Hop { temp: 0.005, ..d }, block::Hop { grow: 1.0, back: 0.02, ..d }, block::Hop { temp: 0.0005, ..d }, block::Hop { grow: 1.0, back: 0.0, tmax: 0.006, ..d }];
+            let jobs: Vec<(usize, usize)> = (0..nb.min(bs.len())).flat_map(|j| (0..v.len()).map(move |x| (j, x))).collect();
+            let nx = std::sync::atomic::AtomicUsize::new(0); let res = std::sync::Mutex::new(vec![vec![0.0; v.len()]; nb]);
+            par(th, |_| while let Some(&(j, x)) = jobs.get(nx.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                let q = |s: f32| Instant::now() + Duration::from_secs_f32(s); let sd = seed * 100 + j as u64;
+                // variant 0: as in the arena, short slices that all begin at the best block
+                let b = if x == 0 { let m = (s / 5.0).round() as u64; (0..m).fold(bs[j].clone(), |b, i| block::hop_with(&inst, &b, sd * 100 + i, q(s / m as f32), v[0]).unwrap()) } else { block::hop_with(&inst, &bs[j], sd, q(s), v[x]).unwrap() };
+                res.lock().unwrap()[j][x] = b.density(&inst) * 100.0;
+            });
+            for (j, r) in res.lock().unwrap().iter().enumerate().take(bs.len()) { println!("ACC {:.2} {}", bs[j].density(&inst) * 100.0, r.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" ")); }
+            return Ok(());
+        }
+        "sq" => return ends::dev_sq(&a[1], &get("--layout", ""), time, seed, th),
         "ends" => return ends::dev(&a[1], &get("--blocks", ""), th, seed, time, &get("--method", "old"), &get("--margins", "0.5"), get("--b", "0").parse()?, &out),
         "block" => {
             let k: usize = get("--k", "2").parse()?;
@@ -127,7 +157,21 @@ fn main() -> anyhow::Result<()> {
         }
         "rko" => rko::run(&inst, lbf_max(&inst, seed)?, th, seed, end),
         "rkosep" => { let s = rko::run(&inst, lbf_max(&inst, seed)?, th, seed, at(time * 0.3)); note(format!("rko n={}", s.0)); n_plus_1(&inst, s, th, seed, end, Disrupt::Swap, &mut note)? }
-        "periodic" => periodic(&inst, coarse.as_ref(), th, seed, t0, time, &mut note)?,
+        "rowplan" => { let r = Rows::plan(&a[1], get("--loss", "0").parse()?)?; println!("{}", serde_json::json!(r.map(|r| serde_json::json!({"ids": r.ids, "w": r.w, "cap": r.cap, "gain": r.gain, "strips": r.fixed.len()})))); return Ok(()); }
+        "periodic" => {
+            // --rows G: strips in rows of their own when that promises at least G more sets
+            let g: f64 = get("--rows", "1e9").parse()?;
+            let rows = if g < 1e8 { Rows::plan(&a[1], get("--loss", "0.003").parse()?)?.filter(|r| r.gain >= g) } else { None };
+            if let Some(r) = rows {
+                let r = std::sync::Arc::new(r);
+                note(format!("rows of {:?}: width {:.1}, at most {} sets, gain {:.2}", r.ids, r.w, r.cap, r.gain));
+                let part = Inst::load_part(&a[1], None, Some(r.clone()))?;
+                let pc = if coarse.is_some() { Some(Inst::load_part(&a[1], Some(ca.split(',').map(|x| x.parse().unwrap()).collect()), Some(r.clone()))?) } else { None };
+                let (n, p) = periodic(&part, pc.as_ref(), th, seed, t0, time, &mut note)?;
+                offer(&part, &p);
+                (n, vec![])
+            } else { periodic(&inst, coarse.as_ref(), th, seed, t0, time, &mut note)? }
+        }
         m => anyhow::bail!("unknown mode {m}"),
     };
     offer(&inst, &pls);
@@ -216,7 +260,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let kmin = ((inst.min_w / (set_w * 1.12)).ceil() as usize).max(1);
     if kmin * per_set > 160 { note("pieces too small for blocks".into()); return Ok((0, vec![])); }
     let l = inst.inner_l();
-    let n_max = (inst.l * inst.w / inst.set_area) as usize;
+    let n_max = ((inst.l * inst.w / inst.set_area) as usize).min(inst.cap);
     if n_max == 0 { return Ok((0, vec![])); }
     let gap_try: f64 = std::env::var("GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9); // % density the whole-fabric stage can usually add
     let has = |f: &str| std::env::args().any(|a| a == f);
@@ -232,7 +276,11 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     };
     // stage 1 (30 % of the time): two short independent starts per thread, k sets per block
     let t1 = time * 0.30;
-    let ks: Vec<(usize, bool)> = if sym { let k = 2 * kmin.div_ceil(2); vec![(k, true), (k, true), (k + 2, true), (k, true)] } else { vec![(kmin, false), (kmin + 1, false)] };
+    let ks: Vec<(usize, bool)> = if sym {
+        let k = 2 * kmin.div_ceil(2);
+        // sets per block of successive starts, on top of the smallest even number (KS=0,0,2,0)
+        std::env::var("KS").map(|v| v.split(',').map(|x| (k + x.parse::<usize>().unwrap(), true)).collect()).unwrap_or(vec![(k, true), (k, true), (k + 2, true), (k, true)])
+    } else { vec![(kmin, false), (kmin + 1, false)] };
     let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
     let mut blocks: Vec<Block> = if let Some(a) = &arena {
         a.advance(th, at(t1));
@@ -286,7 +334,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
             for b in blocks.iter().take(3) { let p = tile_exact(inst, b); let n = offer(inst, &p); if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); } }
             let mut miss = usize::MAX;
             loop { // quick wins
-                let fit = (l / (blocks[0].w / blocks[0].k as f32)) as usize;
+                let fit = ((l / (blocks[0].w / blocks[0].k as f32)) as usize).min(n_max);
                 let n = (best.0 + 1).max(fit.min(miss - 1));
                 if n > fit || n >= miss || now() >= time || n * per_set > MAX_GLOBAL { break; }
                 // little room: the end stage does this better, and this search would take its time (all of it near the end of the run)
@@ -319,7 +367,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         // take everything the current best block gives (usually well below a second)
         loop {
             let n = best.0 + 1;
-            let fit = (l / (blocks[0].w / blocks[0].k as f32)) as usize;
+            let fit = ((l / (blocks[0].w / blocks[0].k as f32)) as usize).min(n_max);
             let n = n.max(fit);
             if n > fit || now() >= time || n * per_set > MAX_GLOBAL { break; }
             match go(&blocks, n, seed + round * 7 + n as u64, at((now() + time * 0.15).min(time)), best.0)? {

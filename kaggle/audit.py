@@ -1,5 +1,5 @@
 import json,glob,collections,math
-R=[json.loads(l) for p in glob.glob('kaggle/results/perinest-shard-*/results_*.jsonl') for l in open(p,encoding='utf-8')]
+R=[json.loads(l) for p in glob.glob('kaggle/results/spade-shard-*/results_*.jsonl') for l in open(p,encoding='utf-8')]
 d=collections.defaultdict(dict)
 for r in R: d[int(r['file'][4:10])][r['mode']]=r
 A=6000*1500

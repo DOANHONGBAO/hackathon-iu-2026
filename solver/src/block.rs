@@ -215,8 +215,8 @@ pub fn refine_hop(inst: &Inst, init: &Block, seed: u64, deadline: Instant) -> Re
 /// lo..hi: random extra length before the separation; retry: extra length after a failed separation; swap: share of moves that exchange large pieces;
 /// flip: share of moves that turn one or two pieces by 180 degrees in place
 #[derive(Clone, Copy, Debug)]
-pub struct Hop { pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64 }
-impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5 } } }
+pub struct Hop { pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64, /* tolerance grows by this factor per 100 tries without a better block, up to `tmax` */ pub grow: f32, pub tmax: f32, /* chance to go back to the best block after a rejected move */ pub back: f64 }
+impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5, grow: 0.0, tmax: 0.02, back: 0.05 } } }
 
 pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop) -> Result<Block> {
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
@@ -232,7 +232,10 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     let (mut tries, mut ok, mut up) = ([0; 4], [0; 4], [0; 4]); // per kind of move: reinsertion, exchange, flip, filling
     let sym = h.sym && crate::compact::is_sym(inst, init);
     let sym_h = if sym { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
+    let mut since = 0u32; // tries since the last better block
     while Instant::now() < deadline {
+        since += 1;
+        let temp = (h.temp * (1.0 + h.grow * since as f32 / 100.0)).min(h.tmax);
         let u: f64 = rng.random();
         let mv = if u < h.flip { 2 } else if u < h.flip + if sym { h.xch } else { h.swap } { 1 } else if sym && u < h.flip + h.xch + h.fill + h.dig { 3 } else { 0 };
         tries[mv] += 1;
@@ -275,18 +278,24 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         let pls = sol.layout_snapshot().placed_items().values().map(|pi| { let (x, y) = pi.d_transf().translation(); (pi.item().idx(), DTransformation::new(pi.d_transf().rotation(), (x - p.m, y))) }).collect();
         let t2 = Instant::now();
         let raw = Block { k: cur.k, w: p.w, pls };
-        let o = crate::compact::Opt { goal: (cur.w * (1.0 + h.temp)) as f64, tr1: h.tr1, sym, lazy: h.lazy, ltol: h.ltol, tr0: h.tr0, rf: h.rf, ..Default::default() };
+        let o = crate::compact::Opt { goal: (cur.w * (1.0 + temp)) as f64, tr1: h.tr1, sym, lazy: h.lazy, ltol: h.ltol, tr0: h.tr0, rf: h.rf, ..Default::default() };
         let b = if clean { crate::compact::compact_with(inst, &raw, deadline, o) } else {
             let b = crate::compact::compact_with(inst, &raw, deadline, crate::compact::Opt { deep: h.deep, ..o });
             if b.pls == raw.pls && b.w == raw.w { t_cmp += t2.elapsed().as_secs_f32(); continue; } // overlaps stayed
             ok[mv] += 1; b
         };
         t_cmp += t2.elapsed().as_secs_f32();
-        if b.w < best.w - 1e-3 { up[mv] += 1; best = b.clone(); }
-        if b.w < cur.w * (1.0 + h.temp * rng.random::<f32>()) { cur = b; } else if rng.random_bool(0.05) { cur = best.clone(); }
+        if b.w < best.w - 1e-3 { up[mv] += 1; best = b.clone(); since = 0; }
+        if b.w < cur.w * (1.0 + temp * rng.random::<f32>()) { cur = b; } else if rng.random_bool(h.back) { cur = best.clone(); }
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("HOP k{} {:.2} -> {:.2} tries {tries:?} separated {ok:?} better {up:?} secs separated {t_ok:.1} failed {t_fail:.1} compaction {t_cmp:.1}", init.k, init.density(inst) * 100.0, best.density(inst) * 100.0); }
     Ok(best)
+}
+
+/// Two copies side by side as one block: the same density, but the copies may now develop differently
+pub fn double(b: &Block) -> Block {
+    let two = |d: f32| b.pls.iter().map(move |(i, dt)| { let (x, y) = dt.translation(); (*i, DTransformation::new(dt.rotation(), (x + d, y))) });
+    Block { k: 2 * b.k, w: 2.0 * b.w, pls: two(0.0).chain(two(b.w)).collect() }
 }
 
 /// Asynchronous successive halving over an unlimited stream of independent starts. A start is judged by its COMPACTED block after a short
@@ -294,19 +303,19 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
 /// After `hop_at` no new starts are made: the leading blocks are improved by hopping (`hop_with`) in short slices, and the number of blocks that
 /// still get slices shrinks until `end`. Work can be paused at any deadline and resumed later.
 pub struct Arena<'a> {
-    inst: &'a Inst, search: &'a Inst, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize, free: f32,
+    inst: &'a Inst, search: &'a Inst, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize, free: f32, /** a block with this many slices without gain makes room for the next one, then for new starts (0: never) */ tired: usize,
     st: std::sync::Mutex<ArenaState<'a>>,
 }
 struct Entry<'a> { run: Option<Run<'a>>, dens: f64 }
 #[derive(Default)]
 struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize }
 /// A block with the hopping time spent on it and the number of threads working on it now; `id` stays the same while the block is improved
-struct Line { b: Block, secs: f32, busy: usize, id: usize }
+struct Line { b: Block, secs: f32, busy: usize, id: usize, /** slices since the last real gain */ dry: usize }
 enum Job<'a> { Explore(Run<'a>, usize, f32), Start(usize), Hop(Block, usize, u64) }
 
 impl<'a> Arena<'a> {
     pub fn new(inst: &'a Inst, coarse: Option<&'a Inst>, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize) -> Self {
-        Arena { inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: std::env::var("FREEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0), st: Default::default() }
+        Arena { inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: std::env::var("FREEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0), tired: std::env::var("TIRED").ok().and_then(|v| v.parse().ok()).unwrap_or(0), st: Default::default() }
     }
 
     fn pick(&self) -> Job<'a> {
@@ -317,9 +326,13 @@ impl<'a> Arena<'a> {
             s.rungs.clear(); s.paused.clear();
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
             let m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
-            let l = s.blocks.iter_mut().take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))).unwrap();
-            l.busy += 1; s.refined += 1;
-            return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64);
+            let tired = if self.tired == 0 || p > 0.9 { usize::MAX } else { self.tired };
+            if let Some(l) = s.blocks.iter_mut().filter(|l| l.dry < tired).take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))) && (tired == usize::MAX || l.busy == 0) {
+                l.busy += 1; s.refined += 1;
+                return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64);
+            }
+            s.starts += 1;
+            return Job::Start(s.starts - 1);
         }
         if let Some((r, l, t)) = s.paused.pop() { return Job::Explore(r, l, t); }
         // promote: highest level first, only from the best third of that level
@@ -347,8 +360,8 @@ impl<'a> Arena<'a> {
                     let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, ..Hop::default() });
                     let mut s = self.st.lock().unwrap();
                     if let Some(l) = s.blocks.iter_mut().find(|l| l.id == id) {
-                        l.busy -= 1; l.secs += t;
-                        if let Ok(n) = n && n.density(self.inst) > l.b.density(self.inst) + 1e-6 { l.b = n; s.gained += 1; }
+                        l.busy -= 1; l.secs += t; l.dry += 1;
+                        if let Ok(n) = n && n.density(self.inst) > l.b.density(self.inst) + 1e-6 { if n.density(self.inst) > l.b.density(self.inst) + 2e-4 { l.dry = 0; } l.b = n; s.gained += 1; }
                     }
                     self.sort(&mut s);
                     continue;
@@ -377,7 +390,7 @@ impl<'a> Arena<'a> {
     fn add(&self, s: &mut ArenaState<'a>, b: Block, id: usize) {
         match s.blocks.iter_mut().find(|l| l.id == id) {
             Some(l) => if b.density(self.inst) > l.b.density(self.inst) { l.b = b; },
-            None => s.blocks.push(Line { b, secs: 0.0, busy: 0, id }),
+            None => s.blocks.push(Line { b, secs: 0.0, busy: 0, id, dry: 0 }),
         }
         self.sort(s);
         if s.blocks.len() > 4 * self.th.max(6) { let n = 4 * self.th.max(6); s.blocks.truncate(n); }
