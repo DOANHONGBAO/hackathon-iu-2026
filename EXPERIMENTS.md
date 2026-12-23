@@ -24,6 +24,18 @@ python bench/summ_v4.py
 python bench/summ_v4.py --ids bench/files20.txt
 ~~~
 
+### SPaDe v4 trên cả 1.000 bài
+
+Seed 1, 112 giây mỗi bài, xoay tự do, trên Kaggle. So với `periodic` và `warm` của solver cũ, cũng seed 1 trên cùng 1.000 bài.
+
+| Bản | Tổng số bộ | Diện tích dùng | Thắng/hòa/thua so với `periodic` |
+|---|---:|---:|---:|
+| `warm` | 17.999 | 77,81% | 0/346/654 |
+| `periodic` | 18.811 | 81,15% | |
+| **SPaDe v4** | **19.698** | **84,94%** | **736/264/0** |
+
+v4 thêm 887 bộ (4,7%) và giảm 20,1% phần vải bỏ đi (khoảng tin cậy 95%: 19,3 đến 20,9%). Cả 1.000 bố cục hợp lệ, lâu nhất 113,6 giây. [Log](bench/v4/v4_1000_seed1.jsonl).
+
 ### Chỉnh tham số SPaDe v4
 
 Chọn 40 bài mà khối tốt nhất gần đủ dày cho thêm một bộ, ngoài 20 bài đo chính và 8 bài phát triển, rồi so từng biến thể với `spade` bằng seed 2 và 3. Không dùng lại seed 1 vì các bài được chọn từ chính log đó.
