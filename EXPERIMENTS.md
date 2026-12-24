@@ -117,6 +117,15 @@ python kaggle/push.py run --name stop1 --variants spade stop --ids bench/check10
 python bench/compare.py "kaggle/out/downloads/perinest-stop1-*/results_*.jsonl" --base spade
 ~~~
 
+Kết quả chạy thật (200/200 bố cục hợp lệ):
+
+| Bản | Tổng số bộ | Thắng/hòa/thua | Thời gian trung bình | Lâu nhất |
+|---|---:|---:|---:|---:|
+| `spade` | 1.997 | | 109,4 giây | 112,8 giây |
+| `stop` | 1.993 | 5/86/9 | **76,9 giây** | 113,4 giây |
+
+66/100 lượt dừng sớm. Chênh 4 bộ nằm trong dao động giữa hai lần chạy: phần vải bỏ đi +1,11% [−0,89; +3,13]. 8 trong 9 bài thua chạy hết giờ, tức không phải do dừng sớm. Bài còn lại là 504: dừng ở giây 67 với 25 bộ, còn `spade` được 26. Áp quy tắc lên chính 100 log của `spade` thì không mất bộ nào. [Log](bench/v4/stop1_check100.jsonl).
+
 ### Chỉ xoay 0°/180°
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.
