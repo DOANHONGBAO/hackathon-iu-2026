@@ -112,7 +112,38 @@ Chạy trên 40 bài ngẫu nhiên chưa dùng, seed 1 và 2; biến thể thắ
 
 ~~~sh
 python kaggle/push.py run --name sheet1 --variants spade-180 sheet1-180 sheet4-180 sheet1f-180 sheet4f-180 --ids bench/tune180.txt --seed 1 2 --shards 5
-python bench/compare.py "kaggle/out/downloads/perinest-sheet1-*/results_*.jsonl" --base spade-180
+python bench/compare.py "kaggle/out/downloads/perinest-sheet1-[0-4]/results_*.jsonl" --base spade-180
+~~~
+
+Không biến thể nào tốt hơn (400/400 bố cục hợp lệ, lâu nhất 113,0 giây), nên `--sheet` vẫn tắt:
+
+| Biến thể | Tổng số bộ | Thắng/hòa/thua | Phần vải bỏ đi so với `spade-180` | Lượt tìm trên cả tấm thêm được bộ |
+|---|---:|---:|---:|---:|
+| `spade-180` | 1.548 | | | 3/14 |
+| `sheet1-180` | 1.544 | 1/74/5 | +1,19% [0,00; +2,53] | 1/16 |
+| `sheet4-180` | 1.544 | 2/72/6 | +1,11% [−0,79; +2,99] | 1/17 |
+| `sheet1f-180` | 1.546 | 3/72/5 | +0,91% [−1,11; +2,83] | 5/20 |
+| `sheet4f-180` | 1.546 | 1/76/3 | +0,82% [−0,26; +2,26] | 3/24 |
+
+[Log](bench/v4/sheet1_tune180.jsonl).
+
+### 180°: khối nhiều bộ hơn
+
+Trong 80 lượt `spade-180` ở trên, khối dày nhất cuối cùng có 2 bộ ở 26 lượt, 4 bộ ở 49 lượt và 6 bộ ở 5 lượt, dù cách chia mặc định `--mix 0,0,2,0` chỉ dành 1/4 số lần khởi tạo cho khối lớn. Khi xoay tự do thì ngược lại: 51/60 lượt trên 20 bài đo chính chọn khối 2 bộ. Vì vậy thử lại `--mix` riêng cho 180°.
+
+| Biến thể | `--mix` | Khối (khi khối nhỏ nhất là 2 bộ) |
+|---|---|---|
+| `b24-180` | `0,2` | 2 và 4 bộ, chia đều |
+| `b244-180` | `0,2,2,2` | 1/4 khối 2 bộ, 3/4 khối 4 bộ |
+| `b246-180` | `0,2,4,2` | 1/4 khối 2 bộ, 1/2 khối 4 bộ, 1/4 khối 6 bộ |
+| `b46-180` | `2,4` | 4 và 6 bộ, chia đều |
+| `b24h-180` | `0,2` | như `b24-180`, khởi tạo tới 45% thời gian thay vì 30% (`HOPAT`) |
+
+Cùng 40 bài và seed; `spade-180` lấy từ log trên. Biến thể thắng sẽ được xác nhận trên 20 bài đo chính:
+
+~~~sh
+python kaggle/push.py run --name mix180 --variants b24-180 b244-180 b246-180 b46-180 b24h-180 --ids bench/tune180.txt --seed 1 2 --shards 5
+python bench/compare.py bench/v4/sheet1_tune180.jsonl "kaggle/out/downloads/perinest-mix180-[0-4]/results_*.jsonl" --base spade-180 --variants b24-180 b244-180 b246-180 b46-180 b24h-180
 ~~~
 
 ### Dừng sớm cho SPaDe v4

@@ -24,5 +24,10 @@
   "sheet1-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--sheet", "one"]},
   "sheet4-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--sheet", "par"]},
   "sheet1f-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--sheet", "one"], "env": {"FARMM": "15"}},
-  "sheet4f-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--sheet", "par"], "env": {"FARMM": "15"}}
+  "sheet4f-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--sheet", "par"], "env": {"FARMM": "15"}},
+  "b24-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2"]},
+  "b244-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2,2,2"]},
+  "b246-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2,4,2"]},
+  "b46-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "2,4"]},
+  "b24h-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2"], "env": {"HOPAT": "0.45"}}
 }
