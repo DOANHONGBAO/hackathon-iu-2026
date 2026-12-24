@@ -97,6 +97,26 @@ Kết quả (400/400 bố cục hợp lệ, lâu nhất 113,6 giây): **không b
 
 [Log](bench/v4/mix1_near40.jsonl).
 
+### Dừng sớm cho SPaDe v4
+
+`--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Mặc định tắt.
+
+Mô phỏng bằng [stop_sim.py](bench/stop_sim.py) trên log đã có. Ngưỡng được chọn trên các bài số chẵn của log 1.000 bài; các bài số lẻ và ba log còn lại không tham gia chọn.
+
+| Log | Số lượt | Dừng sớm | Bộ bị mất | Thời gian trung bình |
+|---|---:|---:|---:|---:|
+| 1.000 bài, seed 1 | 1.000 | 723 | 0 | 109,1 → 79,5 giây |
+| 40 bài sát ngưỡng, chỉnh tham số | 480 | 240 | 0 | 109,5 → 98,9 giây |
+| 40 bài sát ngưỡng, loại khối | 400 | 176 | 0 | 109,5 → 98,9 giây |
+| 20 bài đo chính, 3 seed | 60 | 39 | 0 | 109,2 → 87,3 giây |
+
+Chạy thật để kiểm chứng, trên 100 bài ngẫu nhiên khác với seed 2:
+
+~~~sh
+python kaggle/push.py run --name stop1 --variants spade stop --ids bench/check100.txt --seed 2 --shards 5
+python bench/compare.py "kaggle/out/downloads/perinest-stop1-*/results_*.jsonl" --base spade
+~~~
+
 ### Chỉ xoay 0°/180°
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.

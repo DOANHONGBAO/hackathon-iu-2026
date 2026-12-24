@@ -210,6 +210,10 @@ fn n_plus_1(inst: &Inst, mut best: (usize, Vec<Pl>), th: usize, seed: u64, end: 
     Ok(best)
 }
 
+/// `gap`: density (points) that the best block lacks for one more set; `share`: part of the time that has passed.
+/// Blocks gain up to about 3 points after stage 1 (30 % of the time). Checked with bench/stop_sim.py on the logs of 1000 files
+fn give_up(gap: f64, share: f32) -> bool { gap > 3.0 - 2.5 * ((share as f64 - 0.3) / 0.7).clamp(0.0, 1.0) }
+
 fn mix_arg() -> String { let a: Vec<String> = std::env::args().collect(); a.iter().position(|x| x == "--mix").map_or("0,0,2,0".into(), |i| a.get(i + 1).cloned().unwrap_or_default()) }
 
 /// Block sizes of the starts, used in turn. Each entry is added to the smallest even number of sets that covers `kmin`;
@@ -225,7 +229,11 @@ fn block_mix(mix: &str, kmin: usize) -> anyhow::Result<Vec<(usize, bool)>> {
 
 #[cfg(test)]
 mod tests {
-    use super::block_mix;
+    use super::{block_mix, give_up};
+    #[test]
+    fn stop() {
+        assert!(give_up(3.1, 0.1) && !give_up(2.9, 0.3) && give_up(2.0, 0.65) && !give_up(1.5, 0.65) && give_up(0.6, 1.0) && !give_up(-1.0, 1.0));
+    }
     #[test]
     fn mix() {
         let (t, f) = (true, false);
@@ -251,6 +259,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let has = |f: &str| std::env::args().any(|a| a == f);
     let (sym, loose, tpar, hop) = (has("--sym") && inst.half_turn(), has("--loose"), has("--par"), has("--hop"));
     let ends = has("--ends");
+    let stop = has("--stop"); // ties are decided by time: end the run once another set is out of reach
     let cmp = hop || has("--compact");
     // search until shortly before `dl`, then compact all pieces together
     let with_cmp = |dl: Instant, f: &dyn Fn(Instant) -> anyhow::Result<Block>| -> anyhow::Result<Block> {
@@ -326,6 +335,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
             let left = time - now();
             if best.0 >= n_max || left < 1.0 { break; }
             let n = best.0 + 1;
+            if stop && best.0 > 0 && give_up(n as f64 * inst.set_area / (inst.l * inst.w) * 100.0 - blocks[0].density(inst) * 100.0, now() / time) { note(format!("stop: n={n} out of reach")); break; }
             let spare = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0; // % of the fabric the pattern does not need for n sets
             if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { spare > sp1 || spare > sp2 && left < time * (tend + 0.01) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
                 let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - 0.3));

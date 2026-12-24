@@ -19,5 +19,6 @@
   "k24": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2"]},
   "k23": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,0,1,0"]},
   "k234": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,1,0,2"]},
-  "k2a": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,0,2,0a"]}
+  "k2a": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,0,2,0a"]},
+  "stop": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--stop"]}
 }
