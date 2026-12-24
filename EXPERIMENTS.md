@@ -99,9 +99,9 @@ Kết quả (400/400 bố cục hợp lệ, lâu nhất 113,6 giây): **không b
 
 ### Dừng sớm cho SPaDe v4
 
-`--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Mặc định tắt.
+`--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.
 
-Mô phỏng bằng [stop_sim.py](bench/stop_sim.py) trên log đã có. Ngưỡng được chọn trên các bài số chẵn của log 1.000 bài; các bài số lẻ và ba log còn lại không tham gia chọn.
+Mô phỏng bằng [stop_sim.py](bench/stop_sim.py) trên log đã có. Ngưỡng được chọn trên các bài số chẵn của log 1.000 bài; các bài số lẻ và các log còn lại không tham gia chọn.
 
 | Log | Số lượt | Dừng sớm | Bộ bị mất | Thời gian trung bình |
 |---|---:|---:|---:|---:|
@@ -109,6 +109,9 @@ Mô phỏng bằng [stop_sim.py](bench/stop_sim.py) trên log đã có. Ngưỡn
 | 40 bài sát ngưỡng, chỉnh tham số | 480 | 240 | 0 | 109,5 → 98,9 giây |
 | 40 bài sát ngưỡng, loại khối | 400 | 176 | 0 | 109,5 → 98,9 giây |
 | 20 bài đo chính, 3 seed | 60 | 39 | 0 | 109,2 → 87,3 giây |
+| 5 phút (`v4_5p`, thêm `--time 292` cho script) | 80 | 57 | 0 | 284,7 → 212,3 giây |
+| 5 phút, hai bản trước của v4 | 120 | 63 | 0 | 285,1 → 230,7 giây |
+| 20 phút (`v4_20p`, `--time 1192`) | 20 | 10 | 0 | 1142,2 → 960,5 giây |
 
 Chạy thật để kiểm chứng, trên 100 bài ngẫu nhiên khác với seed 2:
 
