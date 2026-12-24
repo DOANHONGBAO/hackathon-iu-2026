@@ -180,6 +180,19 @@ python kaggle/push.py run --name pick180 --variants p44-180 p26-180 p04-180 p08-
 python bench/compare.py bench/v4/sheet1_tune180.jsonl "kaggle/out/downloads/perinest-pick180-[0-4]/results_*.jsonl" --base spade-180 --variants p44-180 p26-180 p04-180 p08-180 n24-180
 ~~~
 
+Không bản nào thắng rõ (400/400 bố cục hợp lệ, lâu nhất 112,6 giây), nên `PICK` vẫn mặc định `4,0`:
+
+| Biến thể | Tổng số bộ | Thắng/hòa/thua | Phần vải bỏ đi so với `spade-180` |
+|---|---:|---:|---:|
+| `p04-180` | 1.550 | 3/76/1 | −0,77% [−2,38; +0,65] |
+| `spade-180` | 1.548 | | |
+| `n24-180` | 1.547 | 2/75/3 | +0,49% [−1,26; +2,33] |
+| `p26-180` | 1.546 | 1/76/3 | +0,48% [−1,10; +2,07] |
+| `p08-180` | 1.546 | 1/76/3 | +0,99% [−0,19; +2,54] |
+| `p44-180` | 1.543 | 2/71/7 | +1,55% [+0,10; +3,27] |
+
+Độ dài khi mới cắt có tương quan với độ dài sau khi tìm (hệ số khoảng 0,7), nhưng tấm ngắn nhất vẫn đến từ khối dày nhất ở 50–70% số lần. Chọn trong các khối đã có không đủ để giảm phần tốn ở hai đầu. [Log](bench/v4/pick180_tune180.jsonl).
+
 ### 180°: solver nhanh hơn thì được thêm bao nhiêu
 
 Khi mỗi mảnh chỉ có hai góc, có thể tính sẵn vùng cấm chồng lấn (NFP) cho mọi cặp mảnh thay cho bộ kiểm tra dành cho xoay liên tục. 1.000 bài có 6 đến 16 loại mảnh, tối đa 96 đỉnh mỗi mảnh, tức nhiều nhất 512 vùng cấm mỗi bài. Trước khi viết, đo xem tốc độ gấp 10 lần đáng giá bao nhiêu bằng cách chạy solver hiện tại lâu gấp 10 lần (vượt giới hạn cuộc thi, chỉ để đo):

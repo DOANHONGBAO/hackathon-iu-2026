@@ -66,9 +66,15 @@ def kg(*args, quiet=False, check=True):
 
 def push(folder, kernel, retry):
     """Push one kernel; while the account has no free session, try again every `retry` seconds."""
+    signin = 3
     while True:
         code, text = kg('kernels', 'push', '-p', folder, quiet=True, check=False)
         flat = re.sub(r'\s+', ' ', text)
+        # the hourly renewal of the sign-in by another CLI call can hide it for a moment; nothing was sent then
+        if signin and 'Authentication required' in flat:
+            signin -= 1
+            time.sleep(20)
+            continue
         if not re.search(r'(maximum|max|limit).{0,40}session|session.{0,40}(limit|maximum|reached)', flat, re.I):
             print(text, flush=True)
             if code or re.search(r'push error|could not be added', flat, re.I):
