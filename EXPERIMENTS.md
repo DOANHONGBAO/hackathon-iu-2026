@@ -180,6 +180,16 @@ python kaggle/push.py run --name pick180 --variants p44-180 p26-180 p04-180 p08-
 python bench/compare.py bench/v4/sheet1_tune180.jsonl "kaggle/out/downloads/perinest-pick180-[0-4]/results_*.jsonl" --base spade-180 --variants p44-180 p26-180 p04-180 p08-180 n24-180
 ~~~
 
+### 180°: solver nhanh hơn thì được thêm bao nhiêu
+
+Khi mỗi mảnh chỉ có hai góc, có thể tính sẵn vùng cấm chồng lấn (NFP) cho mọi cặp mảnh thay cho bộ kiểm tra dành cho xoay liên tục. 1.000 bài có 6 đến 16 loại mảnh, tối đa 96 đỉnh mỗi mảnh, tức nhiều nhất 512 vùng cấm mỗi bài. Trước khi viết, đo xem tốc độ gấp 10 lần đáng giá bao nhiêu bằng cách chạy solver hiện tại lâu gấp 10 lần (vượt giới hạn cuộc thi, chỉ để đo):
+
+~~~sh
+python kaggle/push.py run --name long180 --variants spade-180 --ids bench/files20.txt --seed 1 --seconds 1168 --long --shards 5
+~~~
+
+Mốc 112 giây là `spade-180` trong [rot180_files20](bench/rot180_files20.jsonl): 440, 438 và 438 bộ.
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

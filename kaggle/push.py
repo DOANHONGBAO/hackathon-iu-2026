@@ -167,6 +167,7 @@ def main():
     p.add_argument('--ids', type=Path, help='File with train IDs, default all 1000')
     p.add_argument('--seed', type=int, nargs='+', default=[1])
     p.add_argument('--seconds', type=float, default=112)
+    p.add_argument('--long', action='store_true', help='Allow more --seconds than the contest does, to see what a faster solver could gain')
     p.add_argument('--shards', type=int, default=6)
     p.add_argument('--shard', type=int, help='Only this shard, counted from 0')
     p.add_argument('--retry', type=float, default=300, help='Seconds between tries while all Kaggle sessions are busy')
@@ -181,8 +182,8 @@ def main():
         p.error("--rot must be 'file', 'free' or divide 360.")
     if a.shards < 1 or (a.shard is not None and not 0 <= a.shard < a.shards):
         p.error('Need 0 <= shard < shards.')
-    if not 0 < a.seconds <= 118 or a.retry <= 0:
-        p.error('--seconds must stay below the 120 s contest limit, and --retry above 0.')
+    if not 0 < a.seconds <= (3600 if a.long else 118) or a.retry <= 0:
+        p.error('--seconds must stay below the 120 s contest limit (3600 s with --long), and --retry above 0.')
     user = a.user or ('dry-run' if a.dry_run else username())
     if not re.fullmatch(r'[A-Za-z0-9_-]+', user):
         p.error('Bad --user.')
