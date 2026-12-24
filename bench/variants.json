@@ -29,5 +29,10 @@
   "b244-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2,2,2"]},
   "b246-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2,4,2"]},
   "b46-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "2,4"]},
-  "b24h-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2"], "env": {"HOPAT": "0.45"}}
+  "b24h-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2"], "env": {"HOPAT": "0.45"}},
+  "p44-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "4,4"}},
+  "p26-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "2,6"}},
+  "p04-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "0,4"}},
+  "p08-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "0,8", "NPLAN": "6"}},
+  "n24-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"NPLAN": "24"}}
 }

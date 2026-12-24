@@ -411,15 +411,31 @@ impl Side { fn wall(&self) -> f32 { self.x0 + self.l0 - self.e.l } }
 struct Couple { i: usize, j: usize, base: f32 }
 
 #[derive(Default)]
-pub struct Pool { n: usize, blocks: Vec<Block>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, mm too long at its last start, start when at most this much too long, best gain */ sheet: (bool, f32, f32, f32) }
+pub struct Pool { n: usize, blocks: Vec<Block>, /** per block: place in the density order and mm too long when cut along the outlines */ from: Vec<(usize, f32)>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, mm too long at its last start, start when at most this much too long, best gain */ sheet: (bool, f32, f32, f32) }
 
 const FAR: f32 = 3.0; // the two centres of the counts are this many periods behind the wall
 
 fn turn(inst: &Inst, p: &Pl, c2: f32) -> Pl { let (x, y) = p.1.translation(); (p.0, DTransformation::new(sparrow::quantify::tracker::half_turn(p.1.rotation()), (c2 - x, (inst.w - 2.0 * crate::inst::PAD) as f32 - y))) }
 
+/// Blocks (sorted by density) that get their ends searched: the `dense` densest and, of the others, the `short` ones with the shortest fabric
+/// when the pattern is just cut. How well a pattern can be cut differs by far more than the density of good blocks does.
+fn choose(cut: &[f32], dense: usize, short: usize) -> Vec<usize> {
+    let mut v: Vec<usize> = (0..cut.len().min(dense)).collect();
+    let mut o: Vec<usize> = (v.len()..cut.len()).filter(|i| cut[*i] < f32::MAX).collect();
+    o.sort_by(|a, b| cut[*a].total_cmp(&cut[*b]));
+    v.extend(o.into_iter().take(short));
+    v
+}
+
 impl Pool {
     /** number of sets the ends are made for */ pub fn sets(&self) -> usize { if self.pairs.is_empty() { 0 } else { self.n } }
     pub fn length(&self) -> f32 { self.pairs.iter().map(|c| self.len(c)).fold(f32::MAX, f32::min) }
+    /// Where the shortest fabric comes from: block size, density place of the block (0 = densest), mm too long before the search
+    pub fn origin(&self) -> Option<(usize, usize, f32)> {
+        let c = self.pairs.iter().min_by(|a, b| self.len(a).total_cmp(&self.len(b)))?;
+        let b = self.sides[c.i].blk; let (rank, over) = *self.from.get(b)?;
+        Some((self.blocks[b].k, rank, over))
+    }
     fn len(&self, c: &Couple) -> f32 { c.base - self.sides[c.i].wall() - self.sides[c.j].wall() }
 
     /// Left end of the piece set `v` (pattern coordinates) behind a wall at `x`; None when the pattern is not untouched behind the free part
@@ -490,9 +506,14 @@ impl Pool {
         let h = crate::inst::SEP / 2.0 + 0.01;
         let l = inst.inner_l();
         let sets = self.n as f32;
-        for b in blocks.iter().filter(|b| sets * b.w / (b.k as f32) < l * 1.003).take(4) {
+        let fits: Vec<(usize, &Block)> = blocks.iter().enumerate().filter(|(_, b)| sets * b.w / (b.k as f32) < l * 1.003).collect();
+        let (dense, short) = std::env::var("PICK").ok().and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((4, 0));
+        let cut: Vec<f32> = if short > 0 { fits.iter().map(|(_, b)| if crate::compact::is_sym(inst, b) { cuts(inst, b, self.n)[0].0 } else { f32::MAX }).collect() } else { vec![0.0; fits.len()] };
+        for i in choose(&cut, dense, short) {
+            let (rank, b) = fits[i];
             if self.blocks.iter().any(|o| o.k == b.k && (o.w - b.w).abs() < 1e-3) || !crate::compact::is_sym(inst, b) { continue; }
             let blk = self.blocks.len(); self.blocks.push(b.clone());
+            self.from.push((rank, cuts(inst, b, self.n)[0].0 - l));
             let n0 = self.sides.len(); let mut new: Vec<Side> = vec![];
             let copies: Vec<Pl> = b.pls.iter().flat_map(|p| (-2..=(self.n / b.k) as i32 + 4).map(move |j| shift(p, j as f32 * b.w))).collect();
             let mut u: Vec<(f32, f32)> = vec![];
@@ -713,4 +734,17 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     }
     if log { let c = pool.pairs.iter().min_by(|a, b| pool.len(a).total_cmp(&pool.len(b))).unwrap(); let s = &pool.sides[c.i]; let b = &pool.blocks[s.blk]; eprintln!("  COST {:.1} pair {} {}", pool.len(c) - n as f32 * b.w / b.k as f32, c.i, c.j); }
     Ok(r.into_iter().flatten().next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose;
+    #[test]
+    fn choice() {
+        let c = [9.0, 5.0, 7.0, f32::MAX, 3.0, 6.0];
+        assert_eq!(choose(&c, 4, 0), [0, 1, 2, 3]);
+        assert_eq!(choose(&c, 1, 2), [0, 4, 1]);
+        assert_eq!(choose(&c, 0, 9), [4, 1, 5, 2, 0]);
+        assert!(choose(&[], 4, 4).is_empty());
+    }
 }

@@ -146,6 +146,40 @@ python kaggle/push.py run --name mix180 --variants b24-180 b244-180 b246-180 b46
 python bench/compare.py bench/v4/sheet1_tune180.jsonl "kaggle/out/downloads/perinest-mix180-[0-4]/results_*.jsonl" --base spade-180 --variants b24-180 b244-180 b246-180 b46-180 b24h-180
 ~~~
 
+Không biến thể nào tốt hơn (400/400 bố cục hợp lệ, lâu nhất 112,2 giây), nên giữ `0,0,2,0`. Khối lớn đã thắng đủ thường xuyên với 1/4 số lần khởi tạo; bỏ hẳn khối nhỏ (`b46-180`) thì kém rõ rệt:
+
+| Biến thể | Tổng số bộ | Thắng/hòa/thua | Phần vải bỏ đi so với `spade-180` | Mật độ khối (điểm) |
+|---|---:|---:|---:|---:|
+| `spade-180` | 1.548 | | | |
+| `b246-180` | 1.547 | 3/73/4 | +0,35% [−1,01; +1,82] | +0,05 ± 0,10 |
+| `b24-180` | 1.546 | 2/74/4 | +0,29% [−1,61; +2,06] | +0,10 ± 0,08 |
+| `b24h-180` | 1.545 | 3/71/6 | +0,81% [−0,87; +2,64] | +0,08 ± 0,08 |
+| `b244-180` | 1.542 | 2/70/8 | +1,48% [−0,26; +3,27] | −0,12 ± 0,07 |
+| `b46-180` | 1.533 | 1/63/16 | +4,67% [+2,42; +7,23] | −0,36 ± 0,11 |
+
+[Log](bench/v4/mix180_tune180.jsonl).
+
+### 180°: chọn khối theo độ dài cắt thật
+
+Gộp 800 lượt 180° ở hai mục trên: lấy lượt tốt nhất trong 20 lượt của mỗi bài được 780 bộ, còn trung bình là 772. Trên cùng một bài và cùng số bộ, phần vải tốn thêm ở hai đầu dao động mạnh giữa các lượt, ví dụ 52–139 mm (bài 842) hay 39–165 mm (bài 917), trong khi 0,1 điểm mật độ khối chỉ bằng 6 mm. Solver hiện tìm đầu vải cho 4 khối dày nhất mà không xét khối đó cắt có đẹp không.
+
+`PICK=a,b` tìm đầu vải cho `a` khối dày nhất và thêm `b` khối có tấm ngắn nhất khi cắt theo đường viền mảnh (mặc định `4,0`). `NPLAN` là số vị trí cắt cho mỗi khối (mặc định 12).
+
+| Biến thể | `PICK` | `NPLAN` |
+|---|---|---:|
+| `p44-180` | `4,4` | 12 |
+| `p26-180` | `2,6` | 12 |
+| `p04-180` | `0,4` | 12 |
+| `p08-180` | `0,8` | 6 |
+| `n24-180` | `4,0` | 24 |
+
+Cùng 40 bài, seed và mốc `spade-180`. Log ghi thêm khối cho tấm ngắn nhất: số bộ, thứ hạng mật độ và độ dài thừa khi mới cắt.
+
+~~~sh
+python kaggle/push.py run --name pick180 --variants p44-180 p26-180 p04-180 p08-180 n24-180 --ids bench/tune180.txt --seed 1 2 --shards 5
+python bench/compare.py bench/v4/sheet1_tune180.jsonl "kaggle/out/downloads/perinest-pick180-[0-4]/results_*.jsonl" --base spade-180 --variants p44-180 p26-180 p04-180 p08-180 n24-180
+~~~
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

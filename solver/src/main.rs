@@ -356,7 +356,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
                     if plans.0 != n { plans = (n, vec![]); }
                     ends::caps_more(inst, &blocks, n, th, seed * 77 + round, dl, std::env::var("CMPLOG").is_ok(), &mut plans.1)?.map(|x| x.0) }
                 } else { go(&blocks, n, seed * 77 + round, dl, best.0)? };
-                if pooled && pool.sets() == n { note(format!("{:.0} mm too long", pool.length() - l)); }
+                if pooled && pool.sets() == n { note(format!("{:.0} mm too long{}", pool.length() - l, pool.origin().map_or(String::new(), |(k, r, c)| format!(" (k{k} place {r} cut {c:.0})")))); }
                 if let Some(p) = r { offer(inst, &p); best = (n, p); note(format!("n={n} (ends)")); continue; }
                 if let (Some(p), true) = (plans.1.first(), plans.0 == n) { note(format!("{:.0} mm too long", p.length() - l)); }
                 if time - now() < 1.0 { break; }
