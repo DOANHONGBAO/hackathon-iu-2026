@@ -14,5 +14,10 @@
   "hop45": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"HOPAT": "0.45"}},
   "free70": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FREEAT": "0.7"}},
   "sp0": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"SP1": "0"}},
-  "tend30": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"TEND": "0.3"}}
+  "tend30": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"TEND": "0.3"}},
+  "k2": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0"]},
+  "k24": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,2"]},
+  "k23": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,0,1,0"]},
+  "k234": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,1,0,2"]},
+  "k2a": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends", "--mix", "0,0,2,0a"]}
 }

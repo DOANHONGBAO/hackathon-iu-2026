@@ -65,6 +65,25 @@ Kết quả (40 bài × 2 seed, 480/480 bố cục hợp lệ): **không biến 
 
 [Log](bench/v4/tune1_near40.jsonl).
 
+### Thử thêm loại khối cho SPaDe v4
+
+`--mix` chọn số bộ trong khối ở các lần khởi tạo, dùng xoay vòng. Mỗi số được cộng vào số bộ chẵn nhỏ nhất (thường là 2); chữ `a` ở cuối nghĩa là không ép đối xứng 180°. Mặc định `0,0,2,0`, tức 3 lần khối 2 bộ rồi 1 lần khối 4 bộ.
+
+| Biến thể | `--mix` | Các khối khởi tạo (khi số chẵn nhỏ nhất là 2) |
+|---|---|---|
+| `k2` | `0` | chỉ khối 2 bộ |
+| `k24` | `0,2` | nửa khối 2 bộ, nửa khối 4 bộ |
+| `k23` | `0,0,1,0` | thay khối 4 bộ bằng khối 3 bộ |
+| `k234` | `0,1,0,2` | 2, 3, 2, 4 bộ |
+| `k2a` | `0,0,2,0a` | một phần tư là khối 2 bộ không đối xứng |
+
+Cùng 40 bài và seed 2, 3 như phần trên, nên dùng lại kết quả `spade` ở đó:
+
+~~~sh
+python kaggle/push.py run --name mix1 --variants k2 k24 k23 k234 k2a --ids bench/near40.txt --seed 2 3 --shards 5
+python bench/compare.py bench/v4/tune1_near40.jsonl "kaggle/out/downloads/perinest-mix1-*/results_*.jsonl" --base spade --variants k2 k24 k23 k234 k2a
+~~~
+
 ### Chỉ xoay 0°/180°
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.

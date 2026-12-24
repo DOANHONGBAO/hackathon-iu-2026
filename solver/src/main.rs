@@ -210,6 +210,32 @@ fn n_plus_1(inst: &Inst, mut best: (usize, Vec<Pl>), th: usize, seed: u64, end: 
     Ok(best)
 }
 
+fn mix_arg() -> String { let a: Vec<String> = std::env::args().collect(); a.iter().position(|x| x == "--mix").map_or("0,0,2,0".into(), |i| a.get(i + 1).cloned().unwrap_or_default()) }
+
+/// Block sizes of the starts, used in turn. Each entry is added to the smallest even number of sets that covers `kmin`;
+/// a trailing `a` starts without the 180-degree symmetry. "0,0,2,0" with kmin <= 2: three starts with 2 sets, then one with 4
+fn block_mix(mix: &str, kmin: usize) -> anyhow::Result<Vec<(usize, bool)>> {
+    let base = 2 * kmin.div_ceil(2);
+    mix.split(',').map(|e| {
+        let (e, sym) = e.trim().strip_suffix('a').map_or((e.trim(), true), |e| (e, false));
+        let add: isize = e.parse().map_err(|_| anyhow::anyhow!("--mix takes numbers such as 0,0,2,0 or 0,2a, not {mix:?}"))?;
+        Ok((((base as isize) + add).max(kmin as isize) as usize, sym))
+    }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::block_mix;
+    #[test]
+    fn mix() {
+        let (t, f) = (true, false);
+        assert_eq!(block_mix("0,0,2,0", 1).unwrap(), [(2, t), (2, t), (4, t), (2, t)]);
+        assert_eq!(block_mix("0,0,2,0", 3).unwrap(), [(4, t), (4, t), (6, t), (4, t)]);
+        assert_eq!(block_mix("0, 1,-1,0a", 2).unwrap(), [(2, t), (3, t), (2, t), (2, f)]);
+        assert!(block_mix("", 1).is_err() && block_mix("0,x", 1).is_err());
+    }
+}
+
 /// Proposed method: multi-start periodic blocks -> tile -> whole-fabric separation, n+1 search
 fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instant, time: f32, note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
     let at = |s: f32| t0 + Duration::from_secs_f32(s);
@@ -235,7 +261,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     };
     // stage 1 (30 % of the time): two short independent starts per thread, k sets per block
     let t1 = time * 0.30;
-    let ks: Vec<(usize, bool)> = if sym { let k = 2 * kmin.div_ceil(2); vec![(k, true), (k, true), (k + 2, true), (k, true)] } else { vec![(kmin, false), (kmin + 1, false)] };
+    let ks: Vec<(usize, bool)> = if sym { block_mix(&mix_arg(), kmin)? } else { vec![(kmin, false), (kmin + 1, false)] };
     let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
     let mut blocks: Vec<Block> = if let Some(a) = &arena {
         a.advance(th, at(t1));
