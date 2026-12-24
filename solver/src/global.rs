@@ -274,6 +274,27 @@ pub fn dig_sym(inst: &Inst, sep: &mut Separator) {
     place_pair_in_gap(inst, sep, k, v[j].0, c, l);
 }
 
+/// Reinsert a pair selected by the compaction LP. Move it away from its
+/// old position first, otherwise a zero-loss incumbent always wins.
+pub fn relocate_pair(inst: &Inst, sep: &mut Separator, (i, pose): Pl) {
+    let per = sep.ct.period.unwrap();
+    let (x, y) = pose.translation();
+    let old = DTransformation::new(pose.rotation(), (x + per.m, y));
+    let Some((pk, _)) = sep.prob.layout().placed_items().iter()
+        .filter(|(_, p)| p.item().idx() == i)
+        .min_by(|(_, a), (_, b)| per.pose_dist(old, a.d_transf()).total_cmp(&per.pose_dist(old, b.d_transf())))
+    else { return };
+    let target = (per.m + sep.rng.random_range(0.0..per.w), sep.rng.random_range(0.0..per.sym_h));
+    let dt = centred(inst, i, target, pose.rotation(), per.container_width());
+    let pk = sep.move_pair(pk, dt);
+    let mut sc = sep.config.sample_config;
+    sc.n_container_samples = 800;
+    sc.n_focussed_samples = 0;
+    if let (Some((dt, _)), _) = search_item(sep.prob.layout(), &inst.items[i], pk, &sep.ct, sc, &mut sep.rng) {
+        sep.move_pair(pk, dt);
+    }
+}
+
 pub fn lns_sym(inst: &Inst, sep: &mut Separator) { lns_sym_with(inst, sep, 0.04, 0.15, 0.0) }
 
 /// LNS for a 180-degree symmetric block: pieces are moved together with their partners.

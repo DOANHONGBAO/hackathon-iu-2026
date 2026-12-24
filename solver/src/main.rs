@@ -18,10 +18,13 @@ fn main() -> anyhow::Result<()> {
     let t0 = Instant::now();
     #[cfg(feature = "simd")]
     if a.iter().any(|x| x == "--fast") { sparrow::eval::fast::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
+    if a.iter().any(|x| x == "--quick") {
+        sparrow::sample::QUICK.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let inst = Inst::load(&a[1])?;
     // Mix cheaper, axis-aligned starts with full-grid starts. Never widen
     // the input's rotation set, even for a temporary search instance.
-    let ca = get("--coarse", "");
+    let ca = get("--coarse", if sparrow::sample::quick() { "0,90,180,270" } else { "" });
     let mut angles = ca.split(',').filter(|x| !x.is_empty()).map(str::parse::<f64>).collect::<Result<Vec<_>, _>>()?;
     if !inst.rots.is_empty() {
         angles.retain(|a| inst.rots.iter().any(|&r| r as f64 == *a));
@@ -41,7 +44,10 @@ fn main() -> anyhow::Result<()> {
     let end = at(time);
     let ub = inst.l * inst.w / inst.set_area;
     let mut log = String::new();
-    let mut note = |s: String| { log += &format!("{:.1}s {s}; ", t0.elapsed().as_secs_f32()); };
+    let mut note = |s: String| {
+        log += &format!("{:.1}s {s}; ", t0.elapsed().as_secs_f32());
+        if sparrow::sample::quick() { PROGRESS.lock().unwrap().clone_from(&log); }
+    };
 
     // safety net first; a watchdog writes the best layout found so far if the search overruns or dies
     let out = get("--out", "out.json");
@@ -50,7 +56,10 @@ fn main() -> anyhow::Result<()> {
     std::fs::write(&out, &jb)?;
     *BEST.lock().unwrap() = (nb, jb);
     if mode == "periodic" {
-        let (o, f, hard) = (out.clone(), a[1].clone(), at(time + 1.5));
+        // Reserve time to serialize the last verified result if a large
+        // whole-sheet LP is still running when the timer expires.
+        let limit = if sparrow::sample::quick() { (time - 0.25).max(0.0) } else { time + 1.5 };
+        let (o, f, hard) = (out.clone(), a[1].clone(), at(limit));
         std::thread::spawn(move || { while Instant::now() < hard { std::thread::sleep(Duration::from_millis(50)); } finish(&o, &f, ub, t0, "watchdog") });
         let (o, f) = (out.clone(), a[1].clone());
         std::panic::set_hook(Box::new(move |i| { eprintln!("{i}"); finish(&o, &f, ub, t0, "panic") }));
@@ -196,6 +205,8 @@ fn main() -> anyhow::Result<()> {
     std::process::exit(0); // do not wait for the watchdog
 }
 
+// Keep the latest completed round available to the watchdog.
+static PROGRESS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 /// Best verified layout so far: (sets, output JSON)
 static BEST: std::sync::Mutex<(usize, String)> = std::sync::Mutex::new((0, String::new()));
 
@@ -213,7 +224,8 @@ fn finish(out: &str, file: &str, ub: f64, t0: Instant, why: &str) {
     let result = if why == "panic" { BEST.try_lock().ok() } else { BEST.lock().ok() };
     if let Some(b) = result {
         let _ = std::fs::write(out, &b.1);
-        println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "mode": "periodic", "n_search": b.0, "n": b.0, "ub": ub, "util": b.0 as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": why}));
+        let progress = PROGRESS.try_lock().map(|log| log.clone()).unwrap_or_default();
+        println!("{}", serde_json::json!({"progress": progress, "file": file.rsplit(['/', '\\']).next(), "mode": "periodic", "n_search": b.0, "n": b.0, "ub": ub, "util": b.0 as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": why}));
     }
     std::process::exit(0);
 }
@@ -269,6 +281,20 @@ fn n_plus_1(inst: &Inst, mut best: (usize, Vec<Pl>), th: usize, seed: u64, end: 
 
 /// Proposed method: multi-start periodic blocks -> tile -> whole-fabric separation, n+1 search
 fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instant, time: f32, note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
+    // Independent starts escape different local optima. Carry the first
+    // verified layout forward so the second round only attempts more sets.
+    let restart = sparrow::sample::quick() && !inst.rots.is_empty() && time >= 80.0 && inst.half_turn()
+        && ["--race", "--sym", "--ends"].iter().all(|flag| std::env::args().any(|a| a == *flag));
+    let budget = if restart { time * 0.54 } else { time };
+    let first = periodic_round(inst, coarse, th, seed, t0, budget, note, None)?;
+    let remaining = time - t0.elapsed().as_secs_f32();
+    if !restart || remaining < 8.0 || first.0 >= inst.cap { return Ok(first); }
+    note(format!("restart after n={}", first.0));
+    periodic_round(inst, coarse, th, seed.wrapping_add(1), Instant::now(), remaining, note, Some(first))
+}
+
+fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instant, time: f32,
+                  note: &mut dyn FnMut(String), incumbent: Option<(usize, Vec<Pl>)>) -> anyhow::Result<(usize, Vec<Pl>)> {
     let at = |s: f32| t0 + Duration::from_secs_f32(s);
     let now = || t0.elapsed().as_secs_f32();
     let per_set = inst.pieces.iter().map(|p| p.qty).sum::<usize>();
@@ -292,12 +318,26 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     };
     // stage 1 (30 % of the time): two short independent starts per thread, k sets per block
     let t1 = time * 0.30;
+    // Larger blocks are more expensive to refine. Probe more starts
+    // at the smallest usable even period before promoting the leaders.
+    let short = sparrow::sample::quick() && sym && has("--race");
+    let (probe, hop_at) = if incumbent.is_some() { (1.5, 0.32) }
+        else if short { (0.65, 0.34) }
+        else if has("--fast") { (2.0, 0.3) }
+        else { (4.0, 0.3) };
     let ks: Vec<(usize, bool)> = if sym {
         let k = 2 * kmin.div_ceil(2);
         // sets per block of successive starts, on top of the smallest even number (KS=0,0,2,0)
-        std::env::var("KS").map(|v| v.split(',').map(|x| (k + x.parse::<usize>().unwrap(), true)).collect()).unwrap_or(vec![(k, true), (k, true), (k + 2, true), (k, true)])
+        std::env::var("KS").map(|v| v.split(',').map(|x| (k + x.parse::<usize>().unwrap(), true)).collect())
+            .unwrap_or_else(|_| {
+                if !short || incumbent.is_some() { vec![(k, true), (k, true), (k + 2, true), (k, true)] }
+                else { vec![(k, true)] }
+            })
     } else { vec![(kmin, false), (kmin + 1, false)] };
-    let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
+    let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed,
+        std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(probe),
+        at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(hop_at)),
+        at(time), th));
     let mut blocks: Vec<Block> = if let Some(a) = &arena {
         a.advance(th, at(t1));
         a.blocks()
@@ -310,7 +350,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let rank = |b: &mut Vec<Block>| { b.sort_by(|x, y| y.density(inst).total_cmp(&x.density(inst))); b.truncate(24); };
     let show = |b: &[Block]| b.iter().take(3).map(|b| format!("k{} {:.2}%", b.k, b.density(inst) * 100.0)).collect::<Vec<_>>().join(", ");
     rank(&mut blocks);
-    if blocks.is_empty() { return Ok((0, vec![])); }
+    if blocks.is_empty() { return Ok(incumbent.unwrap_or_default()); }
     note(format!("stage1 {}", show(&blocks)));
     let start = |blocks: &[Block], n: usize| -> Vec<Pl> {
         let b = &blocks[0];
@@ -336,7 +376,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         attempt(inst, n, &base, &fresh, th, sd, dl, Disrupt::Swap)
     };
     const MAX_GLOBAL: usize = 2500; // pair matrix grows quadratically
-    let mut best: (usize, Vec<Pl>) = (0, vec![]);
+    let mut best = incumbent.unwrap_or_default();
     let mut round = 0u64;
     let mut plans: (usize, Vec<ends::Plan>) = (0, vec![]);
     let mut pool = ends::Pool::default(); // ends of symmetric patterns, kept from round to round
@@ -345,10 +385,15 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let tend = envf("TEND", 0.22); // share of the time kept for the last end stage
     let pooled = sym && std::env::var("OLDENDS").is_err();
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
-    let (sp1, sp2) = if pooled { (envf("SP1", 0.2), envf("SP2", -0.15)) } else { (0.2, 0.03) };
+    let (sp1, sp2) = if pooled { (envf("SP1", if sparrow::sample::quick() { 1.2 } else { 0.2 }), envf("SP2", -0.15)) } else { (0.2, 0.03) };
     loop {
         if ends { // same order as below, but the N+1 search works on the two fabric ends only
-            for b in blocks.iter().take(3) { let p = tile_exact(inst, b); let n = offer(inst, &p); if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); } }
+            for b in blocks.iter().take(3) {
+                let p = tile_exact(inst, b);
+                if short && p.len() < (best.0 + 1) * per_set { continue; }
+                let n = offer(inst, &p);
+                if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); }
+            }
             let mut miss = usize::MAX;
             loop { // quick wins
                 let fit = ((l / (blocks[0].w / blocks[0].k as f32)) as usize).min(n_max);

@@ -373,3 +373,30 @@ mod tests {
         assert_eq!(inst.export(&inst.shelves()).0, 1);
     }
 }
+
+#[cfg(test)]
+mod sampler_tests {
+    use super::*;
+    use jagua_rs::geometry::primitives::Rect;
+    use rand::{SeedableRng, rngs::Xoshiro256PlusPlus};
+    use sparrow::sample::{QUICK, uniform_sampler::UniformBBoxSampler};
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn cached_samples_follow_the_current_shape_and_container() {
+        let a = Inst::load_rot("../data/stress/example.json", Some(vec![])).unwrap();
+        let b = Inst::load_rot("../data/stress/concave.json", Some(vec![0., 180.])).unwrap();
+        let sample = |item: &Item, width, cache| {
+            let bounds = Rect::try_new(0., 0., width, 1000.).unwrap();
+            QUICK.store(cache, Ordering::Relaxed);
+            let sampler = UniformBBoxSampler::new(bounds, item, bounds).unwrap();
+            QUICK.store(false, Ordering::Relaxed);
+            let mut rng = Xoshiro256PlusPlus::seed_from_u64(23);
+            (0..50).map(|_| sampler.sample(&mut rng)).collect::<Vec<_>>()
+        };
+        for (item, width) in [(&a.items[0], 600.), (&a.items[0], 800.),
+                              (&b.items[0], 800.), (&a.items[0], 600.)] {
+            assert_eq!(sample(item, width, false), sample(item, width, true));
+        }
+    }
+}

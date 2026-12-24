@@ -151,6 +151,10 @@ impl Ctx<'_> {
     fn step(&self, s: &State, tr: f64, shrink: bool) -> Option<State> { self.step_dir(s, tr, shrink, None) }
     /// `dir`: push every piece in the given direction (x, y, turn) instead of only shortening the period
     fn step_dir(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
+        self.solve_step(s, tr, shrink, dir, None)
+    }
+
+    fn solve_step(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>, pressure: Option<&mut [f64]>) -> Option<State> {
         let n = self.id.len();
         let t0 = Instant::now();
         let reach = self.o.rf * tr + 1.0 + self.gap;
@@ -160,6 +164,7 @@ impl Ctx<'_> {
         let nv = 3 * n + 2 + 2 * pairs.len();
         let (mut ri, mut ci, mut va, mut b) = (vec![], vec![], vec![], vec![]);
         let old = std::env::var("CLARABEL").is_ok();
+        let translate = !free && !old && sparrow::sample::quick() && self.len.is_none();
         let mut rows: Vec<crate::lp::Row> = Vec::with_capacity(16 * pairs.len() + 20 * n);
         let mut add = |co: &[(usize, f64)], rhs: f64, slack: bool| {
             let mut img = None;
@@ -179,6 +184,16 @@ impl Ctx<'_> {
             let (m, t) = (p.n, [-p.n[1], p.n[0]]);
             let ha = p.a.iter().map(|v| dot(*v, m)).fold(f64::MIN, f64::max);
             let hb = p.b.iter().map(|v| dot(*v, m)).fold(f64::MAX, f64::min);
+            if translate {
+                // With fixed orientations the supporting vertices stay the
+                // same during a translation. Freeze the normal for this LP
+                // only, then recompute it from the next geometry. Splitting
+                // the inequality at f0 keeps one piece per row.
+                let margin = (hb - ha - self.gap) * 0.5;
+                add(&[(3 * p.i, m[0]), (3 * p.i + 1, m[1]), (f0, -1.0)], margin, true);
+                add(&[(3 * p.j, -m[0]), (3 * p.j + 1, -m[1]), (vw, -p.k * m[0]), (f0, 1.0)], margin, true);
+                continue;
+            }
             let (ra, rb) = (self.sh[self.id[p.i]].r, self.sh[self.id[p.j]].r);
             for v in p.a.iter().filter(|v| dot(**v, m) > ha - reach) {
                 let u = [v[0] - s.c[p.i][0], v[1] - s.c[p.i][1]]; let o = [v[0] - p.o[0], v[1] - p.o[1]];
@@ -193,16 +208,23 @@ impl Ctx<'_> {
         for i in 0..n {
             if self.sym.as_ref().is_some_and(|h| h[i].m.is_some()) { continue; }
             let r = self.sh[self.id[i]].r;
-            for v in pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i]) {
-                let ux = v[0] - s.c[i][0];
-                if let Some((x0, x1)) = self.len {
-                    let x1 = if self.sheet { s.w } else { x1 };
-                    let uy = v[1] - s.c[i][1];
-                    if v[0] < x0 + reach { add(&[(3 * i, -1.0), (3 * i + 2, uy / r)], v[0] - x0, true); }
-                    if v[0] > x1 - reach { add(&[(3 * i, 1.0), (3 * i + 2, -uy / r), (vw, if self.sheet { -1.0 } else { 0.0 })], x1 - v[0], true); }
+            let outline = pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i]);
+            if translate {
+                let bounds = bbox(&outline);
+                add(&[(3 * i + 1, -1.0)], bounds[1] - self.lo, true);
+                add(&[(3 * i + 1, 1.0)], self.hi - bounds[3], true);
+            } else {
+                for v in outline {
+                    let ux = v[0] - s.c[i][0];
+                    if let Some((x0, x1)) = self.len {
+                        let x1 = if self.sheet { s.w } else { x1 };
+                        let uy = v[1] - s.c[i][1];
+                        if v[0] < x0 + reach { add(&[(3 * i, -1.0), (3 * i + 2, uy / r)], v[0] - x0, true); }
+                        if v[0] > x1 - reach { add(&[(3 * i, 1.0), (3 * i + 2, -uy / r), (vw, if self.sheet { -1.0 } else { 0.0 })], x1 - v[0], true); }
+                    }
+                    if v[1] < self.lo + reach { add(&[(3 * i + 1, -1.0), (3 * i + 2, -ux / r)], v[1] - self.lo, true); }
+                    if v[1] > self.hi - reach { add(&[(3 * i + 1, 1.0), (3 * i + 2, ux / r)], self.hi - v[1], true); }
                 }
-                if v[1] < self.lo + reach { add(&[(3 * i + 1, -1.0), (3 * i + 2, -ux / r)], v[1] - self.lo, true); }
-                if v[1] > self.hi - reach { add(&[(3 * i + 1, 1.0), (3 * i + 2, ux / r)], self.hi - v[1], true); }
             }
             for c in 0..3 { let t = if c == 2 && !free { 0.0 } else { tr }; let f = if self.sheet && c == 0 { s.c[i][0] / s.w } else { 0.0 }; add(&[(3 * i + c, 1.0), (vw, -f)], t, false); add(&[(3 * i + c, -1.0), (vw, f)], t, false); }
         }
@@ -221,7 +243,15 @@ impl Ctx<'_> {
         let ms = t1.elapsed().as_secs_f32() * 1e3;
         if log { eprintln!("OWN pieces {n} part pairs {} rows {} tr {tr:.2} | build {:.0} solve {ms:.1} ms, {:?}", pairs.len(), lp.rows.len(), (t1 - t0).as_secs_f32() * 1e3, y.as_ref().map(|y| (y.1, y.0[3 * nr], y.0[3 * nr + 1]))); }
         if !old {
-            let x = y?.0;
+            let (x, _, dual) = y?;
+            if let Some(weights) = pressure {
+                for (row, z) in lp.rows.iter().zip(dual) {
+                    // Only physical contacts. Ignore the artificial step limits.
+                    if row.i != crate::lp::NONE && row.s < 0.0 {
+                        weights[row.i as usize] += z.max(0.0);
+                    }
+                }
+            }
             let at = |i: usize| 3 * ix(i) as usize; // images are set by `mirror`
             let mut t = State {
                 c: (0..n).map(|i| [s.c[i][0] + x[at(i)], s.c[i][1] + x[at(i) + 1]]).collect(),
@@ -442,5 +472,56 @@ pub fn compact_with(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block 
     Block { k: b.k, w, pls: ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, ((s.c[x][0] as f32).rem_euclid(w), s.c[x][1] as f32)))).collect() }
 }
 
+/// A short trial squeeze gives a high dual price to contacts that obstruct
+/// shortening the period. Sum them per symmetric pair, favouring small
+/// pieces because they can be moved to another gap more easily.
+pub fn pressure(inst: &Inst, b: &Block) -> Vec<f64> {
+    let (mut ctx, mut s) = ctx(inst, &b.pls, b.w, None);
+    if !ctx.find_sym(&mut s) { return vec![]; }
+    let mut prices = vec![0.0; b.pls.len() / 2];
+    if ctx.solve_step(&s, 0.8, true, None, Some(&mut prices)).is_none() { return vec![]; }
+    ctx.sym.unwrap().iter().zip(&b.pls).map(|(half, (i, _))| {
+        let area = inst.items[*i].area().max(1.0) as f64;
+        (prices[half.r] / area).sqrt()
+    }).collect()
+}
+
 /// Every piece has a partner under a half turn of the block
 pub fn is_sym(inst: &Inst, b: &Block) -> bool { let (mut c, mut s) = ctx(inst, &b.pls, b.w, None); c.find_sym(&mut s) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pressure_finds_the_pair_limiting_the_period() {
+        let inst = Inst::load_rot("../data/stress/example.json", Some((0..8).map(|k| (45 * k) as f64).collect())).unwrap();
+        // Two 60 mm rectangles almost fill the period horizontally.
+        // The second pair has plenty of room above and below the first.
+        let w = 122.1;
+        let y = (inst.w / 2.0 - crate::inst::PAD) as f32;
+        let rect = |x, y, a| (0, DTransformation::new(a, (x, y)));
+        let mut b = Block { k: 2, w, pls: vec![
+            rect(w * 0.25, y, 0.0),
+            rect(w * 0.75, y, std::f32::consts::PI),
+            rect(w * 0.25, y + 400.0, 0.0),
+            rect(w * 0.75, y - 400.0, std::f32::consts::PI),
+        ] };
+        let reference = pressure(&inst, &b);
+        sparrow::sample::QUICK.store(true, std::sync::atomic::Ordering::Relaxed);
+        let prices = pressure(&inst, &b);
+        let tightened = compact_with(&inst, &b, Instant::now() + std::time::Duration::from_secs(1),
+            Opt { sym: true, ..Default::default() });
+        sparrow::sample::QUICK.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(tightened.w < w - 0.03 && tightened.w >= 122.0);
+        let (check, state) = ctx(&inst, &tightened.pls, tightened.w, None);
+        assert!(check.viol(&state) < 0.002);
+        assert!(reference[0] > 5.0 * reference[2]);
+        assert_eq!(prices.len(), 4);
+        assert_eq!(prices[0], prices[1]);
+        assert_eq!(prices[2], prices[3]);
+        assert!(prices[0] > 5.0 * prices[2], "{prices:?}");
+        b.pls.pop();
+        assert!(pressure(&inst, &b).is_empty());
+    }
+}

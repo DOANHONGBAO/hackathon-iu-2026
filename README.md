@@ -66,6 +66,17 @@ Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần g
 
 **Đầu ra** có `placements`. Mỗi mảnh ghi `set_id`, `piece_id` và tọa độ sau khi đặt.
 
+### Chế độ xoay bước 45° (`--rot45`)
+
+Mặc định giữ nguyên xoay tự do như bản gốc. Thêm `--rot45` để khóa góc xoay vào 8 bội số của 45° (`0, 45, …, 315°`, giao với `rotations` của đề nếu có); thêm `--quick` để bật tìm kiếm tối ưu cho lưới 45° (LP tịnh tiến pháp tuyến cố định từng bước, đặt lại cặp mảnh theo hệ số đối ngẫu LP, sửa va chạm ngắn và chạy 2 lượt `restart`).
+
+~~~sh
+solver/target/release/rapxep DE_BAI.json --mode periodic --rot45 --sym --compact --fast --race --ends --quick --time 112 --threads 2 --seed 1 --out KET_QUA.json
+python bench/validate.py DE_BAI.json KET_QUA.json --rot45
+~~~
+
+Trên 20 bài mới chưa dùng để tinh chỉnh (`112s`, 2 luồng × 4 cặp nhân vật lý trên Ryzen 7 5700G, `seed 1`, 20/20 hợp lệ), `--rot45 --quick` tăng từ **329 bộ (81,49%, khối TB 85,65%)** của `--rot45` nền lên **331 bộ (81,91%, khối TB 85,93%)** (+2 bộ, 13 thắng / 7 thua theo mật độ khối).
+
 ## Thuật toán
 
 1. **Nghiệm dự phòng.** Xếp nhanh theo hàng để luôn có một bố cục hợp lệ. Một luồng canh giờ sẽ ghi nghiệm tốt nhất hiện có nếu chương trình chạy quá giờ hoặc gặp lỗi.

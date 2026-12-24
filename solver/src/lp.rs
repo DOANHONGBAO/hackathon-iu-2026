@@ -61,14 +61,14 @@ impl Packed {
 }
 
 impl Lp {
-    /// Returns the piece variables, the period and the slack; None if it does not converge
-    pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize)> {
+    /// Returns the primal solution, iteration count and row multipliers; None if it does not converge
+    pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize, Vec<f64>)> {
         let nn = 3 * self.n + 2;
         let band = 3 * (self.pairs.iter().map(|(i, j)| i.abs_diff(*j) as usize).max().unwrap_or(0) + 1);
         if band + 40 < nn { self.solve_as::<true>(tol, band) } else { self.solve_as::<false>(tol, band) }
     }
     /// BAND: only the `band` columns from the diagonal on are stored for every row, and the last two columns apart
-    fn solve_as<const BAND: bool>(&self, tol: f64, band: usize) -> Option<(Vec<f64>, usize)> {
+    fn solve_as<const BAND: bool>(&self, tol: f64, band: usize) -> Option<(Vec<f64>, usize, Vec<f64>)> {
         let (m, np, nn) = (self.rows.len(), self.pairs.len(), 3 * self.n + 2);
         let st = if BAND { band + 3 } else { nn }; // distance of two diagonal elements - 1 (band), or of two rows
         let edge = (nn - 2) * (band + 4); // start of the last two columns
@@ -99,7 +99,7 @@ impl Lp {
             let dinf = rd.g.iter().map(|v| v.abs()).fold(0.0, f64::max).max(rd.l.iter().map(|v| v[0].abs().max(v[1].abs())).fold(0.0, f64::max));
             if !mu.is_finite() { return None; }
             if std::env::var("LPX").is_ok() { eprintln!("   it {it} gap {:.2e} pinf {pinf:.2e} dinf {dinf:.2e}", mu * m as f64); }
-            if mu * m as f64 <= tol && pinf <= 1e-6 && dinf <= 1e-4 { return Some((x.g, it)); }
+            if mu * m as f64 <= tol && pinf <= 1e-6 && dinf <= 1e-4 { return Some((x.g, it, z)); }
             // normal matrix
             h.fill(0.0); gl.fill([[0.0; 2]; 8]); ll.fill([1e-10, 0.0, 1e-10]);
             let (iw, is) = (nn - 2, nn - 1);

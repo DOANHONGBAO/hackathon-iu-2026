@@ -232,12 +232,15 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     let (mut tries, mut ok, mut up) = ([0; 4], [0; 4], [0; 4]); // per kind of move: reinsertion, exchange, flip, filling
     let sym = h.sym && crate::compact::is_sym(inst, init);
     let sym_h = if sym { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
+    let guided = sym && sparrow::sample::quick();
+    let mut weights = None;
     let mut since = 0u32; // tries since the last better block
     while Instant::now() < deadline {
         since += 1;
         let temp = (h.temp * (1.0 + h.grow * since as f32 / 100.0)).min(h.tmax);
         let u: f64 = rng.random();
-        let mv = if u < h.flip { 2 } else if u < h.flip + if sym { h.xch } else { h.swap } { 1 } else if sym && u < h.flip + h.xch + h.fill + h.dig { 3 } else { 0 };
+        let relocate = guided && rng.random_bool(0.32);
+        let mv = if relocate { 3 } else if u < h.flip { 2 } else if u < h.flip + if sym { h.xch } else { h.swap } { 1 } else if sym && u < h.flip + h.xch + h.fill + h.dig { 3 } else { 0 };
         tries[mv] += 1;
         let t1 = Instant::now();
         let per = Period::new(cur.w, inst.dmax + 2.0).with_sym(sym_h);
@@ -250,6 +253,15 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         let split = rng.random_range(0.0..cur.w);
         sep.change_period(cur.w * (1.0 + rng.random_range(h.lo..h.hi)), split)?;
         match mv {
+            _ if relocate => {
+                let prices = weights.get_or_insert_with(|| crate::compact::pressure(inst, &cur));
+                let mut draw = rng.random::<f64>() * prices.iter().sum::<f64>();
+                if let Some(i) = prices.iter().position(|price| { draw -= price; draw < 0.0 }) {
+                    crate::global::relocate_pair(inst, &mut sep, cur.pls[i]);
+                } else {
+                    crate::global::fill_sym(inst, &mut sep);
+                }
+            }
             0 => if sym { crate::global::lns_sym_with(inst, &mut sep, h.size.0, h.size.1, h.hole) } else { crate::global::lns(inst, &mut sep) },
             1 => if sym { crate::global::exchange_sym(inst, &mut sep) } else { disrupt_solution(&mut sep, &cfg.expl_cfg) },
             3 => if h.dig > 0.0 { crate::global::dig_sym(inst, &mut sep) } else { crate::global::fill_sym(inst, &mut sep) },
@@ -283,7 +295,13 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         };
         t_cmp += t2.elapsed().as_secs_f32();
         if b.w < best.w - 1e-3 { up[mv] += 1; best = b.clone(); since = 0; }
-        if b.w < cur.w * (1.0 + temp * rng.random::<f32>()) { cur = b; } else if rng.random_bool(h.back) { cur = best.clone(); }
+        if b.w < cur.w * (1.0 + temp * rng.random::<f32>()) {
+            cur = b;
+            weights = None;
+        } else if rng.random_bool(h.back) {
+            cur = best.clone();
+            weights = None;
+        }
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("HOP k{} {:.2} -> {:.2} tries {tries:?} separated {ok:?} better {up:?} secs separated {t_ok:.1} failed {t_fail:.1} compaction {t_cmp:.1}", init.k, init.density(inst) * 100.0, best.density(inst) * 100.0); }
     Ok(best)
@@ -322,7 +340,14 @@ impl<'a> Arena<'a> {
         if now >= self.hop_at && !s.blocks.is_empty() {
             s.rungs.clear(); s.paused.clear();
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
-            let m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
+            let mut m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
+            if sparrow::sample::quick() {
+                // Spend more of the final slices on the leader, especially
+                // when the next block is far behind.
+                let lead = s.blocks[0].b.density(self.inst);
+                m = m.min(s.blocks.iter().take_while(|l| l.b.density(self.inst) + 0.012 > lead).count());
+                if p > 0.55 { m = m.min(self.th.max(1)); }
+            }
             let tired = if self.tired == 0 || p > 0.9 { usize::MAX } else { self.tired };
             if let Some(l) = s.blocks.iter_mut().filter(|l| l.dry < tired).take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))) && (tired == usize::MAX || l.busy == 0) {
                 l.busy += 1; s.refined += 1;
@@ -354,7 +379,15 @@ impl<'a> Arena<'a> {
                     let t = self.slice(b.k).min(left() - 0.7);
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
-                    let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, ..Hop::default() });
+                    let mut h = Hop { sym: p < self.free, ..Hop::default() };
+                    if sparrow::sample::quick() {
+                        h.tr1 = 0.55;
+                        h.lazy = 0.08;
+                        h.ltol = 0.05;
+                        h.grow = 2.0;
+                        h.tmax = 0.008;
+                    }
+                    let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), h);
                     let mut s = self.st.lock().unwrap();
                     if let Some(l) = s.blocks.iter_mut().find(|l| l.id == id) {
                         l.busy -= 1; l.secs += t; l.dry += 1;

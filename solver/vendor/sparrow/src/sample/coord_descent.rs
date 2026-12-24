@@ -42,12 +42,15 @@ pub fn refine_coord_desc(
         wiggle: cd_config.wiggle,
     };
 
+    let quick = super::quick();
     // From the CD state, ask for candidate positions to evaluate. If none provided, stop.
     while let Some(c) = cd.ask() {
         // Evaluate the candidates using the evaluator.
         // The second candidate only matters if it beats the first
         let e0 = evaluator.evaluate_sample(c[0], Some(cd.eval));
+        if quick && e0 == (SampleEval::Clear { loss: 0.0 }) { return (c[0], e0); }
         let e1 = evaluator.evaluate_sample(c[1], Some(e0.min(cd.eval)));
+        if quick && e1 == (SampleEval::Clear { loss: 0.0 }) { return (c[1], e1); }
         let c_eval = [e0, e1];
         
         let best = c.into_iter().zip(c_eval)
