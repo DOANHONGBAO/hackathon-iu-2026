@@ -19,6 +19,17 @@ struct RawPiece { id: String, quantity: usize, vertices: Option<Vec<[f64; 2]>>, 
 #[derive(Deserialize)]
 struct Raw { #[serde(rename = "L")] l: f64, #[serde(rename = "W")] w: f64, pieces: Vec<RawPiece>, #[serde(default)] rotations: Vec<f64> }
 
+/// All nonnegative integer multiples of 45 degrees modulo one full turn.
+/// A file can further restrict the grid, but an empty intersection must never
+/// reach the importer (where an empty list means continuous rotation).
+fn grid_angles(file: &[f64]) -> Result<Vec<f64>> {
+    let angles: Vec<_> = (0..8).map(|k| (45 * k) as f64)
+        .filter(|a| file.is_empty() || file.iter().any(|b| (a - b).rem_euclid(360.0) == 0.0))
+        .collect();
+    anyhow::ensure!(!angles.is_empty(), "no allowed rotation is a multiple of 45 degrees");
+    Ok(angles)
+}
+
 pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub radius: Option<f64> }
 
 pub struct Inst {
@@ -107,7 +118,11 @@ impl Inst {
     pub fn load_part(path: &str, rots: Option<Vec<f64>>, rows: Option<Arc<Rows>>) -> Result<Inst> {
         let mut raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
         if let Some(r) = &rows { raw.w = r.w; let mut i = 0; raw.pieces.retain(|_| { i += 1; !r.ids.contains(&(i - 1)) }); }
-        if let Some(r) = rots { raw.rotations = r; }
+        if let Some(r) = rots {
+            raw.rotations = r;
+        } else if std::env::args().any(|a| a == "--rot45") {
+            raw.rotations = grid_angles(&raw.rotations)?;
+        }
         let mut pieces = vec![];
         let mut set_area = 0.0;
         for p in raw.pieces {
@@ -154,10 +169,20 @@ impl Inst {
         SPInstance::new(self.items.iter().zip(&self.pieces).map(|(i, p)| (i.clone(), p.qty * sets)).collect(), s)
     }
 
+    /// Closest legal orientation, using circular distance. Recompute in f64
+    /// before verifying positions so repeated half turns cannot drift off-grid.
+    pub fn angle(&self, radians: f32) -> f64 {
+        if self.rots.is_empty() { return radians as f64; }
+        let degrees = (radians as f64).to_degrees();
+        let distance = |a: f32| ((degrees - a as f64 + 180.0).rem_euclid(360.0) - 180.0).abs();
+        let a = self.rots.iter().copied().min_by(|a, b| distance(*a).total_cmp(&distance(*b))).unwrap();
+        (a as f64).to_radians()
+    }
+
     /// Exact f64 positions of the original polygon for a pose
     pub fn place(&self, (idx, dt): &Pl) -> (Vec<[f64; 2]>, [f64; 2]) {
         let pre = self.items[*idx].shape_orig().pre_transform.translation();
-        let (s, c) = (dt.rotation() as f64).sin_cos();
+        let (s, c) = self.angle(dt.rotation()).sin_cos();
         let (tx, ty) = dt.translation();
         let f = |x: f64, y: f64| {
             let (x, y) = (x + pre.0 as f64, y + pre.1 as f64);
@@ -172,33 +197,46 @@ impl Inst {
     /// Safety net: shelves of axis-aligned bounding boxes, placed directly in f64. Always valid, never clever.
     pub fn shelves(&self) -> Vec<Shape> {
         let g = 1.0 + 1e-4;
-        // per piece: rotate by 0 or 90 degrees; (verts, centre, width, height) with the box at the origin
-        let pose = |p: &Piece, r: bool| {
-            let f = |v: [f64; 2]| if r { [-v[1], v[0]] } else { v };
+        // (vertices, centre, width, height) with the box at the origin
+        let pose = |p: &Piece, degrees: f32| {
+            let (s, c) = match degrees {
+                0.0 => (0.0, 1.0), 90.0 => (1.0, 0.0),
+                180.0 => (0.0, -1.0), 270.0 => (-1.0, 0.0),
+                _ => (degrees as f64).to_radians().sin_cos(),
+            };
+            let f = |v: [f64; 2]| [c * v[0] - s * v[1], s * v[0] + c * v[1]];
             let mut vs: Vec<[f64; 2]> = p.verts.iter().map(|v| f(*v)).collect();
             let (x0, y0, x1, y1) = match p.radius { Some(r) => (-r, -r, r, r), None => vs.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, v| (b.0.min(v[0]), b.1.min(v[1]), b.2.max(v[0]), b.3.max(v[1]))) };
             for v in vs.iter_mut() { *v = [v[0] - x0, v[1] - y0]; }
             (vs, [-x0, -y0], x1 - x0, y1 - y0)
         };
         let mut best: (usize, Vec<Shape>) = (0, vec![]);
-        for tall in [true, false] { // pieces upright (columns along the fabric) or lying down
-            let ps: Vec<_> = self.pieces.iter().map(|p| {
-                let quarter = self.rots.is_empty() || self.rots.iter().any(|r| (r.rem_euclid(180.0) - 90.0).abs() < 1e-3);
-                let (a, b) = (pose(p, false), if quarter { pose(p, true) } else { pose(p, false) });
-                let fits = |q: &(Vec<[f64; 2]>, [f64; 2], f64, f64)| q.2 <= self.l && q.3 <= self.w;
-                let a_first = (a.3 >= a.2) == tall;
-                let (x, y) = if a_first { (a, b) } else { (b, a) };
-                if fits(&x) { Some(x) } else if fits(&y) { Some(y) } else { None }
+        let mut angles = if self.rots.is_empty() { vec![0.0, 90.0] } else { self.rots.clone() };
+        angles.sort_by_key(|a| a % 90.0 != 0.0); // prefer axial poses on ties
+        let choices: Vec<_> = self.pieces.iter().map(|p| {
+            angles.iter().map(|&a| pose(p, a))
+                .filter(|q| q.2 <= self.l && q.3 <= self.w).collect::<Vec<_>>()
+        }).collect();
+        if choices.iter().any(Vec::is_empty) { return vec![]; }
+        // Keep the original upright and horizontal starts. Also try the
+        // tightest bounding box and the least width per copy in a full column.
+        for strategy in 0..4 {
+            let ps: Vec<_> = choices.iter().map(|poses| {
+                let cost = |w: f64, h: f64| match strategy {
+                    0 => if h >= w { 0.0 } else { 1.0 },
+                    1 => if w >= h { 0.0 } else { 1.0 },
+                    2 => w * h,
+                    _ => (w + g) / ((self.w + g) / (h + g)).floor(),
+                };
+                poses.iter().min_by(|a, b| cost(a.2, a.3).total_cmp(&cost(b.2, b.3))).unwrap()
             }).collect();
-            if ps.iter().any(|p| p.is_none()) { continue; }
-            let ps: Vec<_> = ps.into_iter().map(|p| p.unwrap()).collect();
             let mut ord: Vec<usize> = (0..ps.len()).collect();
             ord.sort_by(|a, b| ps[*b].2.total_cmp(&ps[*a].2));
             // columns of decreasing width, filled bottom-up
             let run = |n: usize, keep: bool| -> Option<Vec<Shape>> {
                 let (mut x, mut cw, mut y, mut out) = (0.0, 0.0f64, 0.0, vec![]);
                 for &i in &ord { for _ in 0..self.pieces[i].qty * n {
-                    let p = &ps[i];
+                    let p = ps[i];
                     if y + p.3 > self.w { x += cw + g; cw = 0.0; y = 0.0; }
                     if x + p.2 > self.l { return None; }
                     if keep { out.push((i, p.0.iter().map(|v| [v[0] + x, v[1] + y]).collect(), [p.1[0] + x, p.1[1] + y])); }
@@ -292,4 +330,46 @@ pub fn poly_dist(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
         }
     }
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible;
+
+    #[test]
+    fn grid_intersects_file_limits() {
+        assert_eq!(grid_angles(&[]).unwrap(), [0., 45., 90., 135., 180., 225., 270., 315.]);
+        assert_eq!(grid_angles(&[405., 90., 20., 45., 720.]).unwrap(), [0., 45., 90.]);
+        assert!(grid_angles(&[10., 20.]).is_err());
+    }
+
+    #[test]
+    fn sampler_and_export_use_the_nearest_turn() {
+        let inst = Inst::load_rot("../data/stress/example.json", Some(grid_angles(&[]).unwrap())).unwrap();
+        let item = &inst.items[0];
+        for k in 0..16 {
+            for offset in [-21., 0., 21.] {
+                let a = (45.0 * k as f32 + offset).to_radians();
+                let dt = DTransformation::new(a, (150., 150.));
+                let expected = (45.0 * (k % 8) as f64).to_radians();
+                let snapped = convert_sample_to_closest_feasible(dt, item);
+                assert!((snapped.rotation() as f64 - expected).abs() < 1e-6);
+                let v = inst.place(&(0, dt)).0;
+                assert!((v[1][0] - v[0][0] - 60. * expected.cos()).abs() < 1e-10);
+                assert!((v[1][1] - v[0][1] - 60. * expected.sin()).abs() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn shelves_can_fit_a_diagonal_strip() {
+        let mut inst = Inst::load("../data/stress/diagonal_only.json").unwrap();
+        inst.l = 4400.;
+        inst.w = 4400.;
+        inst.rots = vec![0., 90., 180., 270.];
+        assert!(inst.shelves().is_empty());
+        inst.rots = vec![45., 225.];
+        assert_eq!(inst.export(&inst.shelves()).0, 1);
+    }
 }

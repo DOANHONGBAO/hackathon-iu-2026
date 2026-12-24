@@ -1,6 +1,13 @@
 //! Interior-point solver (Mehrotra predictor-corrector) for the compaction LP: min q'x subject to A x <= b.
 //! Every row touches at most one piece (3 variables), the period, the slack and the two line variables of one pair of parts. The line
 //! variables are eliminated pair by pair, which leaves one small dense system over the piece variables.
+// Keep these inner products vectorizable on portable builds. A scalar
+// mul_add can otherwise become a library call for every coefficient.
+#[inline(always)]
+fn madd(a: f64, b: f64, c: f64) -> f64 {
+    if cfg!(target_feature = "fma") { a.mul_add(b, c) } else { a * b + c }
+}
+
 pub struct Row { pub i: u32, pub p: u32, pub g: [f64; 3], pub w: f64, pub s: f64, pub l: [f64; 2], pub b: f64 }
 pub const NONE: u32 = u32::MAX;
 
@@ -29,7 +36,7 @@ impl Packed {
             if b.p != NONE { y[5..7].copy_from_slice(&x.l[b.p as usize]); }
             for (u, o) in self.u[b.a..b.b].iter().zip(&mut out[b.a..b.b]) {
                 let mut t = [0.0; 4];
-                for c in 0..4 { t[c] = u[c + 4].mul_add(y[c + 4], u[c] * y[c]); }
+                for c in 0..4 { t[c] = madd(u[c + 4], y[c + 4], u[c] * y[c]); }
                 *o = (t[0] + t[1]) + (t[2] + t[3]);
             }
         }
@@ -38,7 +45,7 @@ impl Packed {
         let mut v = V { g: vec![0.0; self.n3 + 2], l: vec![[0.0; 2]; self.np] };
         for b in &self.bl {
             let mut t = [0.0; 8];
-            for (u, z) in self.u[b.a..b.b].iter().zip(&z[b.a..b.b]) { for c in 0..8 { t[c] = u[c].mul_add(*z, t[c]); } }
+            for (u, z) in self.u[b.a..b.b].iter().zip(&z[b.a..b.b]) { for c in 0..8 { t[c] = madd(u[c], *z, t[c]); } }
             v.g[self.n3] += t[3]; v.g[self.n3 + 1] += t[4];
             if b.i != NONE { let k = 3 * b.i as usize; for c in 0..3 { v.g[k + c] += t[c]; } }
             if b.p != NONE { let y = &mut v.l[b.p as usize]; y[0] += t[5]; y[1] += t[6]; }
@@ -48,7 +55,7 @@ impl Packed {
     /// Sum of d * u * u' over the rows of one block
     fn gram(&self, b: &Bl, d: &[f64]) -> [[f64; 8]; 7] {
         let mut h = [[0.0; 8]; 7];
-        for (u, d) in self.u[b.a..b.b].iter().zip(&d[b.a..b.b]) { for k in 0..7 { let t = d * u[k]; for c in 0..8 { h[k][c] = u[c].mul_add(t, h[k][c]); } } }
+        for (u, d) in self.u[b.a..b.b].iter().zip(&d[b.a..b.b]) { for k in 0..7 { let t = d * u[k]; for c in 0..8 { h[k][c] = madd(u[c], t, h[k][c]); } } }
         h
     }
 }
@@ -171,7 +178,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     let mut t = [0.0; 8];
     let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
     let r: f64 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
-    for (x, y) in ca.zip(cb) { for i in 0..8 { t[i] = x[i].mul_add(y[i], t[i]); } }
+    for (x, y) in ca.zip(cb) { for i in 0..8 { t[i] = madd(x[i], y[i], t[i]); } }
     r + t.iter().sum::<f64>()
 }
 
@@ -188,7 +195,7 @@ fn max_step(v: &[f64], d: &[f64]) -> f64 {
 #[inline(always)]
 fn sub4(y: &mut [f64], f: [f64; 4], x: [&[f64]; 4]) {
     let n = y.len(); let (a, b, c, d) = (&x[0][..n], &x[1][..n], &x[2][..n], &x[3][..n]);
-    for j in 0..n { y[j] = (-f[3]).mul_add(d[j], (-f[2]).mul_add(c[j], (-f[1]).mul_add(b[j], (-f[0]).mul_add(a[j], y[j])))); }
+    for j in 0..n { y[j] = madd(-f[3], d[j], madd(-f[2], c[j], madd(-f[1], b[j], madd(-f[0], a[j], y[j])))); }
 }
 
 /// H = U' U in place: upper triangle, row by row, four rows at a time
@@ -201,7 +208,7 @@ fn cholesky(h: &mut [f64], n: usize) -> bool {
             let row = &mut row[k..n];
             let d0 = row[0] * (1.0 + 1e-13) + 1e-12;
             row[0] = d0;
-            for p in k0..k { let u = &up[p * n + k..p * n + n]; let f = -u[0]; for (y, x) in row.iter_mut().zip(u) { *y = f.mul_add(*x, *y); } }
+            for p in k0..k { let u = &up[p * n + k..p * n + n]; let f = -u[0]; for (y, x) in row.iter_mut().zip(u) { *y = madd(f, *x, *y); } }
             if !(row[0] > 0.0) { return false; }
             let i = 1.0 / row[0].sqrt();
             for y in row.iter_mut() { *y *= i; }
@@ -228,7 +235,7 @@ fn cholesky_band(h: &mut [f64], n: usize, band: usize) -> bool {
             let w = band.min(m - k);
             for p in k0..k {
                 let u = &up[p * st..p * st + st]; let d = k - p; let f = -u[d];
-                for (y, x) in row[..w].iter_mut().zip(&u[d..]) { *y = f.mul_add(*x, *y); }
+                for (y, x) in row[..w].iter_mut().zip(&u[d..]) { *y = madd(f, *x, *y); }
                 for c in 0..2 { eb[2 * k + c] += f * eb[2 * p + c]; }
             }
             let d = row[0] * (1.0 + 1e-13) + 1e-12;
@@ -271,7 +278,7 @@ fn back_band(h: &[f64], n: usize, band: usize, g: &mut [f64]) {
     for i in 0..m {
         let u = &h[i * st..i * st + band.min(m - i)];
         g[i] /= u[0]; let f = -g[i];
-        for (y, x) in g[i + 1..m].iter_mut().zip(&u[1..]) { *y = f.mul_add(*x, *y); }
+        for (y, x) in g[i + 1..m].iter_mut().zip(&u[1..]) { *y = madd(f, *x, *y); }
         g[m] += f * eb[2 * i]; g[m + 1] += f * eb[2 * i + 1];
     }
     let l = &eb[2 * m..];
@@ -283,6 +290,6 @@ fn back_band(h: &[f64], n: usize, band: usize, g: &mut [f64]) {
     }
 }
 fn back(h: &[f64], n: usize, g: &mut [f64]) {
-    for i in 0..n { let u = &h[i * n + i..i * n + n]; g[i] /= u[0]; let f = -g[i]; for (y, x) in g[i + 1..n].iter_mut().zip(&u[1..]) { *y = f.mul_add(*x, *y); } }
+    for i in 0..n { let u = &h[i * n + i..i * n + n]; g[i] /= u[0]; let f = -g[i]; for (y, x) in g[i + 1..n].iter_mut().zip(&u[1..]) { *y = madd(f, *x, *y); } }
     for i in (0..n).rev() { let u = &h[i * n + i..i * n + n]; g[i] = (g[i] - dot(&u[1..], &g[i + 1..n])) / u[0]; }
 }

@@ -58,6 +58,20 @@ impl UniformBBoxSampler {
         }
     }
 
+    /// Try each feasible turn at the nearest in-bounds position to the current one.
+    pub fn turns_near(&self, pose: DTransformation) -> impl Iterator<Item = DTransformation> + '_ {
+        let (x, y) = pose.translation();
+        self.pose_entries.iter().filter_map(move |entry| {
+            let delta = normalize_rotation(entry.r - pose.rotation());
+            if entry.reflected == pose.reflected && delta.min(2.0 * PI - delta) < 1e-5 {
+                return None;
+            }
+            let xy = (x.clamp(entry.x_range.start, entry.x_range.end),
+                      y.clamp(entry.y_range.start, entry.y_range.end));
+            Some(DTransformation::new(entry.r, xy).with_reflection(entry.reflected))
+        })
+    }
+
     pub fn sample(&self, rng: &mut impl Rng) -> DTransformation {
         // randomly select a pose
         let entry = self.pose_entries.choose(rng).unwrap();
@@ -124,9 +138,9 @@ pub fn convert_sample_to_closest_feasible(dt: DTransformation, item: &Item) -> D
         RotationRange::Discrete(v) => {
             // find the closest rotation in the discrete set
             v.iter().min_by_key(|&&r| {
-                // make sure to normalize the delta to the range [-PI, PI]
+                // normalize_rotation returns [0, 2*PI), so compare both arcs.
                 let norm_delta = normalize_rotation(dt.rotation() - r);
-                OrderedFloat(norm_delta.abs())
+                OrderedFloat(norm_delta.min(2.0 * PI - norm_delta))
             }).cloned().unwrap()
         }
         RotationRange::Continuous => {

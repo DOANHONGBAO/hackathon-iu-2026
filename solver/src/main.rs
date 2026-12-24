@@ -16,11 +16,23 @@ fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let get = |k: &str, d: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone()).unwrap_or(d.to_string());
     let t0 = Instant::now();
+    #[cfg(feature = "simd")]
     if a.iter().any(|x| x == "--fast") { sparrow::eval::fast::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let inst = Inst::load(&a[1])?;
-    // --coarse 0,90,180,270: first search with these angles only, then free rotation (free-rotation instances only)
+    // Mix cheaper, axis-aligned starts with full-grid starts. Never widen
+    // the input's rotation set, even for a temporary search instance.
     let ca = get("--coarse", "");
-    let coarse = if ca.is_empty() || !inst.rots.is_empty() { None } else { Some(Inst::load_rot(&a[1], Some(ca.split(',').map(|x| x.parse().unwrap()).collect()))?) };
+    let mut angles = ca.split(',').filter(|x| !x.is_empty()).map(str::parse::<f64>).collect::<Result<Vec<_>, _>>()?;
+    if !inst.rots.is_empty() {
+        angles.retain(|a| inst.rots.iter().any(|&r| r as f64 == *a));
+    }
+    let coarse = if angles.is_empty() || angles.len() >= inst.rots.len() && !inst.rots.is_empty() {
+        None
+    } else {
+        let search = Inst::load_rot(&a[1], Some(angles.clone()))?;
+        // Symmetric starts require both members of every half-turn pair.
+        (!a.iter().any(|x| x == "--sym") || search.half_turn()).then_some(search)
+    };
     let time: f32 = get("--time", "110").parse()?;
     let th: usize = get("--threads", "8").parse()?;
     let seed: u64 = get("--seed", "1").parse()?;
@@ -166,7 +178,7 @@ fn main() -> anyhow::Result<()> {
                 let r = std::sync::Arc::new(r);
                 note(format!("rows of {:?}: width {:.1}, at most {} sets, gain {:.2}", r.ids, r.w, r.cap, r.gain));
                 let part = Inst::load_part(&a[1], None, Some(r.clone()))?;
-                let pc = if coarse.is_some() { Some(Inst::load_part(&a[1], Some(ca.split(',').map(|x| x.parse().unwrap()).collect()), Some(r.clone()))?) } else { None };
+                let pc = if coarse.is_some() { Some(Inst::load_part(&a[1], Some(angles.clone()), Some(r.clone()))?) } else { None };
                 let (n, p) = periodic(&part, pc.as_ref(), th, seed, t0, time, &mut note)?;
                 offer(&part, &p);
                 (n, vec![])
@@ -175,8 +187,11 @@ fn main() -> anyhow::Result<()> {
         m => anyhow::bail!("unknown mode {m}"),
     };
     offer(&inst, &pls);
-    let (nv, json) = std::mem::take(&mut *BEST.lock().unwrap());
-    std::fs::write(&out, json)?;
+    // Keep BEST available until the write is complete, including if the
+    // watchdog fires during finalization.
+    let best = BEST.lock().unwrap();
+    let nv = best.0;
+    std::fs::write(&out, &best.1)?;
     println!("{}", serde_json::json!({"file": a[1].rsplit(['/', '\\']).next(), "mode": mode, "seed": seed, "n_search": n.max(nv), "n": nv, "ub": ub, "util": nv as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": log}));
     std::process::exit(0); // do not wait for the watchdog
 }
@@ -186,7 +201,6 @@ static BEST: std::sync::Mutex<(usize, String)> = std::sync::Mutex::new((0, Strin
 
 /// Verify a layout in f64 and keep it if it has more sets
 pub fn offer(inst: &Inst, pls: &[Pl]) -> usize {
-    if !inst.rots.is_empty() { for (i, dt) in pls { let d = dt.rotation().to_degrees().rem_euclid(360.0); if inst.rots.iter().all(|a| { let e = (d - a.rem_euclid(360.0)).abs(); e.min(360.0 - e) > 0.01 }) { eprintln!("BADROT piece {i} {d}\n{}", std::backtrace::Backtrace::force_capture()); break; } } }
     let r = inst.export(&inst.shapes(pls));
     let n = r.0;
     let mut b = BEST.lock().unwrap();
@@ -195,7 +209,9 @@ pub fn offer(inst: &Inst, pls: &[Pl]) -> usize {
 }
 
 fn finish(out: &str, file: &str, ub: f64, t0: Instant, why: &str) {
-    if let Ok(b) = BEST.try_lock() {
+    // A panic may have originated in the owner of this mutex.
+    let result = if why == "panic" { BEST.try_lock().ok() } else { BEST.lock().ok() };
+    if let Some(b) = result {
         let _ = std::fs::write(out, &b.1);
         println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "mode": "periodic", "n_search": b.0, "n": b.0, "ub": ub, "util": b.0 as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": why}));
     }
@@ -288,7 +304,8 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     } else { par(th, |i| (0..2u64).filter_map(|r| {
         let k = kmin + (i + r as usize) % 2;
         let k = if sym && !(has("--semi") && (i + r as usize) % 2 == 0) { 2 * ((k + 1) / 2).max(1) } else { k };
-        with_cmp(at(t1 * (r + 1) as f32 / 2.0), &|dl| solve_block_sym(coarse.unwrap_or(inst), k, seed * 1000 + i as u64 * 10 + r, dl, 0.0, None, 0.85, sym)).ok()
+        let search = if r == 0 || inst.rots.is_empty() { coarse.unwrap_or(inst) } else { inst };
+        with_cmp(at(t1 * (r + 1) as f32 / 2.0), &|dl| solve_block_sym(search, k, seed * 1000 + i as u64 * 10 + r, dl, 0.0, None, 0.85, sym)).ok()
     }).collect::<Vec<_>>()).into_iter().flatten().collect() };
     let rank = |b: &mut Vec<Block>| { b.sort_by(|x, y| y.density(inst).total_cmp(&x.density(inst))); b.truncate(24); };
     let show = |b: &[Block]| b.iter().take(3).map(|b| format!("k{} {:.2}%", b.k, b.density(inst) * 100.0)).collect::<Vec<_>>().join(", ");

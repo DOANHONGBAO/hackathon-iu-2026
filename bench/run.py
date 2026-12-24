@@ -14,6 +14,7 @@ EXE = ROOT / 'solver/target/release' / ('rapxep.exe' if os.name == 'nt' else 'ra
 MODES = ('cold', 'warm', 'multi', 'lns', 'rko', 'rkosep', 'periodic', 'spade')
 # SPaDe v4 is the periodic mode with all later stages switched on
 SPADE = ['--sym', '--coarse', '0,90,180,270', '--compact', '--fast', '--race', '--ends']
+SPADE_ROT45 = ['--sym', '--compact', '--fast', '--race', '--ends']
 
 
 def main():
@@ -26,6 +27,7 @@ def main():
     p.add_argument('--seconds', type=float, default=112)
     p.add_argument('--threads', type=int, default=8)
     p.add_argument('--seed', type=int, default=1)
+    p.add_argument('--rot45', action='store_true', help='Restrict rotations to multiples of 45 degrees')
     p.add_argument('--exe', type=Path, default=EXE)
     a = p.parse_args()
     if not a.exe.is_file():
@@ -45,16 +47,19 @@ def main():
             inp = json.loads(f.read_text(encoding='utf-8'))
             for mode in a.modes:
                 dest = a.outdir / f'{mode}_{f.name}'
+                spade_flags = SPADE_ROT45 if a.rot45 else SPADE
                 cmd = [str(a.exe.resolve()), str(f), '--mode', 'periodic' if mode == 'spade' else mode, '--time', str(a.seconds),
-                       '--threads', str(a.threads), '--seed', str(a.seed), '--out', str(dest)] + (SPADE if mode == 'spade' else [])
+                       '--threads', str(a.threads), '--seed', str(a.seed), '--out', str(dest)] + (spade_flags if mode == 'spade' else [])
+                if a.rot45:
+                    cmd.append('--rot45')
                 start = time.perf_counter()
                 result = subprocess.run(cmd, capture_output=True, text=True, timeout=a.seconds + 60)
                 wall = time.perf_counter() - start
                 if result.returncode:
                     raise SystemExit(f'{f.name} {mode}: {result.stderr}')
                 row = json.loads(result.stdout) | {'mode': mode}
-                score = check(inp, json.loads(dest.read_text(encoding='utf-8')))
-                row.update(wall=round(wall, 3), threads=a.threads, seed=a.seed, check=score)
+                score = check(inp, json.loads(dest.read_text(encoding='utf-8')), rot45=a.rot45)
+                row.update(rot45=a.rot45, wall=round(wall, 3), threads=a.threads, seed=a.seed, check=score)
                 if score['mingap'] == float('inf'):
                     score['mingap'] = None
                 print(json.dumps(row, allow_nan=False), file=log, flush=True)

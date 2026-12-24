@@ -135,6 +135,11 @@ fn quantify(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
     r
 }
 #[inline(always)]
+fn madd(a: F, b: F, c: F) -> F {
+    if cfg!(target_feature = "fma") { a.mul_add(b, c) } else { a * b + c }
+}
+
+#[inline(always)]
 fn quantify_(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
     let eps = a.diam.max(b.diam) * OVERLAP_PROXY_EPSILON_DIAM_RATIO;
     let pen = a.pen * b.pen;
@@ -147,9 +152,9 @@ fn quantify_(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
         let (x, y, r) = (F::splat(a.px[i] + d.0), F::splat(a.py[i] + d.1), F::splat(a.pr[i]));
         for j in (0..b.px.len()).step_by(L) {
             let (ex, ey, r2) = (ld(&b.px, j) - x, ld(&b.py, j) - y, ld(&b.pr, j));
-            let pd = r + r2 - fsqrt(ex.mul_add(ex, ey * ey));
+            let pd = r + r2 - fsqrt(madd(ex, ex, ey * ey));
             let v = pd.simd_ge(en).select(pd, e2 * frcp(te - pd));
-            s = v.mul_add(r.simd_min(r2), s);
+            s = madd(v, r.simd_min(r2), s);
         }
         if i % 4 == 3 && s.reduce_sum() > mu { return None; }
     }

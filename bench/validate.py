@@ -1,12 +1,12 @@
 """Independent checker, written from the contest statement only (no code shared with the solver).
-usage: validate.py input.json output.json  -> JSON line {valid, n, WA, util, errors}"""
+usage: validate.py input.json output.json [--rot45]  -> JSON line {valid, n, WA, util, errors}"""
 import json, math, sys
 import numpy as np
 from shapely import STRtree
 from shapely.geometry import Point, Polygon
 EPS, GAP = 1e-6, 1.0
 
-def check(inp, out):
+def check(inp, out, *, rot45=False):
     L, W = inp['L'], inp['W']
     types = {p['id']: p for p in inp['pieces']}
     area = lambda p: math.pi*p['radius']**2 if 'radius' in p else Polygon(p['vertices']).area
@@ -26,9 +26,11 @@ def check(inp, out):
             F = q0 + z*(P-p0)
             if np.abs(F-Q).max() > EPS: errs.append(f'#{k} not a rigid copy ({np.abs(F-Q).max():.2e})'); bad.add(s)
             rots = inp.get('rotations') or []
-            if rots:
+            if rots or rot45:
                 ang = math.degrees(math.atan2(z.imag, z.real)) % 360
-                if min(min(abs(ang-a % 360), 360-abs(ang-a % 360)) for a in rots) > 1e-3: errs.append(f'#{k} rotation {ang:.4f} not allowed'); bad.add(s)
+                if rot45 and abs(math.remainder(ang, 45)) > 1e-3:
+                    errs.append(f'#{k} rotation {ang:.4f} off the 45 degree grid'); bad.add(s)
+                elif rots and min(min(abs(ang-a % 360), 360-abs(ang-a % 360)) for a in rots) > 1e-3: errs.append(f'#{k} rotation {ang:.4f} not allowed'); bad.add(s)
             g = Polygon(np.c_[F.real, F.imag]); b = g.bounds
             if not g.is_valid: errs.append(f'#{k} invalid polygon'); bad.add(s)
         if b[0] < -EPS or b[1] < -EPS or b[2] > L+EPS or b[3] > W+EPS: errs.append(f'#{k} outside fabric {b}'); bad.add(s)
@@ -47,4 +49,4 @@ def check(inp, out):
     return dict(valid=not errs, n=n, WA=L*W-n*A, util=n*A/(L*W), ub=L*W/A, mingap=mingap, errors=errs[:5])
 
 if __name__ == '__main__':
-    print(json.dumps(check(json.load(open(sys.argv[1])), json.load(open(sys.argv[2])))))
+    print(json.dumps(check(json.load(open(sys.argv[1])), json.load(open(sys.argv[2])), rot45='--rot45' in sys.argv[3:])))

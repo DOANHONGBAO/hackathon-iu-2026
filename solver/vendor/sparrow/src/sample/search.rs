@@ -51,7 +51,20 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
 
     //Perform the focussed sampling
     if let Some(focussed_sampler) = focussed_sampler {
-        for _ in 0..sample_config.n_focussed_samples {
+        // Replace some random probes with in-place turns. Coordinate descent
+        // only translates discrete poses, so give each angle a chance first.
+        let mut remaining = sample_config.n_focussed_samples;
+        if let RotationRange::Discrete(angles) = item.allowed_orientations().rotations()
+            && angles.len() <= remaining
+        {
+            let current = l.placed_items()[ref_pk.unwrap()].d_transf();
+            for dt in focussed_sampler.turns_near(current).take(remaining) {
+                let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+                best_samples.report(dt, eval);
+                remaining -= 1;
+            }
+        }
+        for _ in 0..remaining {
             let dt = focussed_sampler.sample(rng);
             let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
             best_samples.report(dt, eval);

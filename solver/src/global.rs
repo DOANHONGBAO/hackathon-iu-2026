@@ -143,12 +143,13 @@ fn axis(inst: &Inst, i: usize) -> ((f32, f32), f32) {
 
 /// Pose that puts the centre of piece `i` at `at`, turned to `a`
 fn centred(inst: &Inst, i: usize, at: (f32, f32), a: f32, l: f32) -> DTransformation {
-    let c = axis(inst, i).0; let (s, k) = a.sin_cos();
+    let a = inst.angle(a) as f32;
+    let c = inst.items[i].shape_cd().centroid(); let (s, k) = a.sin_cos();
     clamp(inst, (i, DTransformation::new(a, (at.0 - c.0 * k + c.1 * s, at.1 - c.0 * s - c.1 * k))), l).1
 }
 
 fn centre(inst: &Inst, i: usize, dt: DTransformation) -> (f32, f32) {
-    let c = axis(inst, i).0; let (s, k) = dt.rotation().sin_cos(); let t = dt.translation();
+    let c = inst.items[i].shape_cd().centroid(); let (s, k) = dt.rotation().sin_cos(); let t = dt.translation();
     (t.0 + c.0 * k - c.1 * s, t.1 + c.0 * s + c.1 * k)
 }
 
@@ -170,16 +171,24 @@ pub fn exchange_free(inst: &Inst, sep: &mut Separator) {
     }
 }
 
-/// Turn one or two free pieces by 180 degrees in place
+/// A half turn preserves the extent of the box. On the eight-angle grid,
+/// also try adjacent orientations so a narrow gap can accept a diagonal.
+pub fn turn_in_place(inst: &Inst, i: usize, dt: DTransformation, l: f32, rng: &mut Rng) -> DTransformation {
+    use std::f32::consts::{FRAC_PI_4, PI};
+    let delta = if inst.rots.len() == 8 {
+        [PI, PI, FRAC_PI_4, -FRAC_PI_4][rng.random_range(0..4)]
+    } else { PI };
+    centred(inst, i, centre(inst, i, dt), dt.rotation() + delta, l)
+}
+
+/// Turn one or two free pieces about their centroids
 pub fn flip_free(inst: &Inst, sep: &mut Separator) {
     let l = sep.prob.strip_width();
     for _ in 0..sep.rng.random_range(1..=2) {
         let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
         let (pk, idx, dt) = v[sep.rng.random_range(0..v.len())];
-        let c = inst.items[idx].shape_cd().centroid();
-        let (a, (x, y)) = (dt.rotation(), dt.translation());
-        let (gx, gy) = (c.0 * a.cos() - c.1 * a.sin(), c.0 * a.sin() + c.1 * a.cos());
-        sep.move_item(pk, clamp(inst, (idx, DTransformation::new(a + std::f32::consts::PI, (x + 2.0 * gx, y + 2.0 * gy))), l).1);
+        let to = turn_in_place(inst, idx, dt, l, &mut sep.rng);
+        sep.move_item(pk, to);
     }
 }
 
@@ -207,11 +216,26 @@ pub fn fill_sym(inst: &Inst, sep: &mut Separator) {
     let Some((c, _)) = empty_spot(inst, sep, 60) else { return };
     let v: Vec<(PItemKey, usize)> = sep.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx())).collect();
     let (k, i) = (0..3).map(|_| v[sep.rng.random_range(0..v.len())]).min_by(|a, b| inst.items[a.1].area().total_cmp(&inst.items[b.1].area())).unwrap(); // the smallest of three
-    // the turn that overlaps least of 24
-    let a0 = sep.rng.random_range(0.0..6.28f32);
-    let mut b = (f32::MAX, 0.0); let mut k = k;
-    for j in 0..24 { let a = a0 + j as f32 * 6.2832 / 24.0; k = sep.move_pair(k, centred(inst, i, c, a, l)); let e = sep.ct.get_loss(k); if e < b.0 { b = (e, a); } }
-    sep.move_pair(k, centred(inst, i, c, b.1, l));
+    place_pair_in_gap(inst, sep, k, i, c, l);
+}
+
+/// Score every legal orientation once, stopping at the first clear fit.
+fn place_pair_in_gap(inst: &Inst, sep: &mut Separator, mut k: PItemKey, i: usize, c: (f32, f32), l: f32) {
+    let free = inst.rots.is_empty();
+    let n = if free { 24 } else { inst.rots.len() };
+    let offset = sep.rng.random_range(0..n);
+    let phase = if free { sep.rng.random_range(0.0..std::f32::consts::TAU) } else { 0.0 };
+    let mut best = (f32::INFINITY, None);
+    for j in 0..n {
+        let a = if free { phase + j as f32 * std::f32::consts::TAU / n as f32 }
+                else { inst.rots[(offset + j) % n].to_radians() };
+        let pose = centred(inst, i, c, a, l);
+        k = sep.move_pair(k, pose);
+        let loss = sep.ct.get_loss(k);
+        if loss == 0.0 { return; }
+        if loss < best.0 { best = (loss, Some(pose)); }
+    }
+    if let Some(pose) = best.1 { sep.move_pair(k, pose); }
 }
 
 /// Half of the smallest width of a piece, measured across its long axis
@@ -246,10 +270,8 @@ pub fn dig_sym(inst: &Inst, sep: &mut Separator) {
         sep.move_pair(k, clamp(inst, (i, DTransformation::new(dt.rotation(), (x + g * d.0, y + g * d.1))), l).1);
         done.push((i, dt));
     }
-    let mut k = find(sep, v[j].0, v[j].1); let i = v[j].0;
-    let a0 = sep.rng.random_range(0.0..6.28f32); let mut b = (f32::MAX, 0.0);
-    for q in 0..24 { let a = a0 + q as f32 * 6.2832 / 24.0; k = sep.move_pair(k, centred(inst, i, c, a, l)); let e = sep.ct.get_loss(k); if e < b.0 { b = (e, a); } }
-    sep.move_pair(k, centred(inst, i, c, b.1, l));
+    let k = find(sep, v[j].0, v[j].1);
+    place_pair_in_gap(inst, sep, k, v[j].0, c, l);
 }
 
 pub fn lns_sym(inst: &Inst, sep: &mut Separator) { lns_sym_with(inst, sep, 0.04, 0.15, 0.0) }

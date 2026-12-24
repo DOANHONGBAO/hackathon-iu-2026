@@ -39,7 +39,7 @@ impl<'a> Run<'a> {
         let cfg = DEFAULT_SPARROW_CONFIG;
         let d = inst.dmax + 2.0;
         let min_w = inst.min_w;
-        let sym_h = if sym && init.is_none() { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
+        let sym_h = if sym && inst.half_turn() && init.is_none() { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
         let (w0, pls) = match init {
             None if sym_h > 0.0 && k % 2 == 1 => { // pieces that occur twice form symmetric pairs, the odd one of each type is free
                 let mut half: Vec<usize> = vec![]; let mut odd: Vec<usize> = vec![];
@@ -78,8 +78,8 @@ impl<'a> Run<'a> {
             sc.sample_config.n_container_samples = v[0]; sc.sample_config.n_focussed_samples = v[1]; sc.sample_config.n_coord_descents = v[2]; sc.iter_no_imprv_limit = v[3]; sc.strike_limit = v[4];
         }
         sc.n_workers = 1; sc.log_level = log::Level::Debug;
-        let mut sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
-    let best = (sep.prob.save(), per);
+        let sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
+        let best = (sep.prob.save(), per);
         let lns_p: f64 = std::env::var("LNSP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5);
         Ok(Run { inst, k, id: 0, rng, sep, best, feas: false, pool: vec![], step: if init.is_some() { 0.002f32 } else { 0.01 }, sym_h, lns_p, target_w, done: false })
     }
@@ -213,7 +213,7 @@ pub fn refine_loose(inst: &Inst, init: &Block, seed: u64, deadline: Instant) -> 
 pub fn refine_hop(inst: &Inst, init: &Block, seed: u64, deadline: Instant) -> Result<Block> { hop_with(inst, init, seed, deadline, Hop::default()) }
 
 /// lo..hi: random extra length before the separation; retry: extra length after a failed separation; swap: share of moves that exchange large pieces;
-/// flip: share of moves that turn one or two pieces by 180 degrees in place
+/// flip: share of moves that turn one or two pieces in place
 #[derive(Clone, Copy, Debug)]
 pub struct Hop { pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64, /* tolerance grows by this factor per 100 tries without a better block, up to `tmax` */ pub grow: f32, pub tmax: f32, /* chance to go back to the best block after a rejected move */ pub back: f64 }
 impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5, grow: 0.0, tmax: 0.02, back: 0.05 } } }
@@ -256,10 +256,7 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
             _ => for _ in 0..rng.random_range(1..=2) {
                 let i = rng.random_range(0..sep.prob.layout().placed_items().len());
                 let (pk, idx, dt) = sep.prob.layout().placed_items().iter().nth(i).map(|(k, p)| (k, p.item().idx(), p.d_transf())).unwrap();
-                let c = inst.items[idx].shape_cd().centroid(); // turn about the piece's own centre
-                let (a, (x, y)) = (dt.rotation(), dt.translation());
-                let (gx, gy) = (c.0 * a.cos() - c.1 * a.sin(), c.0 * a.sin() + c.1 * a.cos());
-                let to = DTransformation::new(a + std::f32::consts::PI, (x + 2.0 * gx, y + 2.0 * gy));
+                let to = crate::global::turn_in_place(inst, idx, dt, per.container_width(), &mut rng);
                 if sym { sep.move_pair(pk, to); } else { sep.move_item(pk, to); }
             },
         }
@@ -366,7 +363,11 @@ impl<'a> Arena<'a> {
                     self.sort(&mut s);
                     continue;
                 }
-                Job::Start(i) => { let (k, sym) = self.ks[i % self.ks.len()]; match Run::new(self.search, k, self.seed * 1000 + i as u64, 0.0, None, sym) { Ok(mut r) => { r.id = i; (r, 0, self.probe * (r_scale(self.inst, k))) }, Err(_) => continue } }
+                Job::Start(i) => {
+                    let (k, sym) = self.ks[i % self.ks.len()];
+                    let search = if i % 2 == 0 || self.inst.rots.is_empty() { self.search } else { self.inst };
+                    match Run::new(search, k, self.seed * 1000 + i as u64, 0.0, None, sym) { Ok(mut r) => { r.id = i; (r, 0, self.probe * (r_scale(self.inst, k))) }, Err(_) => continue }
+                }
                 Job::Explore(r, l, t) => { let f = if t == self.probe * (1u32 << l) as f32 { r_scale(self.inst, r.k) } else { 1.0 }; (r, l, t * f) }
             };
             let t0 = Instant::now();
