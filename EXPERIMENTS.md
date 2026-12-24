@@ -84,6 +84,19 @@ python kaggle/push.py run --name mix1 --variants k2 k24 k23 k234 k2a --ids bench
 python bench/compare.py bench/v4/tune1_near40.jsonl "kaggle/out/downloads/perinest-mix1-*/results_*.jsonl" --base spade --variants k2 k24 k23 k234 k2a
 ~~~
 
+Kết quả (400/400 bố cục hợp lệ, lâu nhất 113,6 giây): **không biến thể nào tốt hơn `spade`**, nên giữ `0,0,2,0`. Khối 3 bộ chỉ dày nhất ở 3/80 lượt của `k23` và 0/80 lượt của `k234`.
+
+| Biến thể | Tổng số bộ | Thắng/hòa/thua | Phần vải bỏ đi so với `spade` [khoảng tin cậy 95%] | Mật độ khối (điểm, ± sai số chuẩn) |
+|---|---:|---:|---:|---:|
+| `spade` | 1.814 | | | |
+| `k2` | 1.814 | 9/62/9 | −0,29% [−3,17; +2,64] | −0,00 ± 0,08 |
+| `k23` | 1.812 | 6/66/8 | +0,38% [−1,81; +2,67] | −0,04 ± 0,07 |
+| `k234` | 1.810 | 6/64/10 | +1,38% [−0,91; +3,84] | −0,04 ± 0,07 |
+| `k24` | 1.809 | 4/67/9 | +1,27% [−1,00; +3,66] | −0,12 ± 0,07 |
+| `k2a` | 1.808 | 4/66/10 | +2,35% [−0,15; +5,35] | −0,16 ± 0,06 |
+
+[Log](bench/v4/mix1_near40.jsonl).
+
 ### Chỉ xoay 0°/180°
 
 Đề cho xoay tự do. Phần này chỉ dùng khi ban tổ chức yêu cầu giới hạn góc, với các biến thể có đuôi `-180`.
