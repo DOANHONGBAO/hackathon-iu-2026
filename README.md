@@ -58,11 +58,11 @@ Lệnh `bench/run.py` chạy Sparrow + N+1 (`warm`) và SPaDe v4 (`spade`) trên
 ## Xếp một bài
 
 ~~~sh
-solver/target/release/rapxep DE_BAI.json --mode periodic --sym --coarse 0,90,180,270 --compact --fast --race --ends --stop --time 292 --threads 8 --seed 1 --out KET_QUA.json
+solver/target/release/rapxep DE_BAI.json --mode periodic --sym --coarse 0,90,180,270 --compact --fast --race --ends --stop --time 112 --threads 8 --seed 1 --out KET_QUA.json
 python bench/validate.py DE_BAI.json KET_QUA.json
 ~~~
 
-Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần giữ đủ các cờ từ `--sym` tới `--ends`, vì thiếu chúng chương trình quay về cách tìm cũ của vòng loại.
+Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây; 112 chừa vài giây để đọc và ghi tệp trong giới hạn 120 giây. Cần giữ đủ các cờ từ `--sym` tới `--ends`, vì thiếu chúng chương trình quay về cách tìm cũ của vòng loại.
 
 `--stop` kết thúc sớm khi khó thêm được một bộ nữa. Trên 100 bài với giới hạn 112 giây, thời gian trung bình giảm từ 109 xuống 77 giây, còn số bộ chênh trong mức dao động ngẫu nhiên ([số liệu](EXPERIMENTS.md#dừng-sớm-cho-spade-v4)). Bỏ cờ này nếu thời gian chạy không ảnh hưởng tới xếp hạng, hoặc nếu máy chậm hơn nhiều so với 4 luồng CPU của Kaggle. Các bảng kết quả ở trên được đo khi không có `--stop`.
 
