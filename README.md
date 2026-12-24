@@ -19,9 +19,9 @@ Muốn phát triển tiếp, hãy đọc [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.
 | SPaDe v4 | Kaggle, 4 CPU | 5 phút | 464,5 | 85,70% |
 | SPaDe v4 | Kaggle, 4 CPU | 2 phút | 461,5 | 85,26% |
 
-Trên máy bàn 8 luồng, SPaDe v4 đạt **86,57%** trên 40 bài: 20 bài này và [20 bài ngẫu nhiên khác](bench/files20b.txt) (86,60%). Trên Kaggle, bản trước đó đạt **85,55%** trên 40 bài, nhưng 20 bài thêm vào là các bài khác.
+Trên máy bàn 8 luồng, SPaDe v4 đạt trung bình **86,4%** trên 40 bài (20 bài này và [20 bài ngẫu nhiên khác](bench/files20b.txt)): hai lượt với hai seed được 86,57% và 86,21%. Trên Kaggle, bản trước đó đạt **85,55%** trên 40 bài, nhưng 20 bài thêm vào là các bài khác.
 
-**Số nên trích là 86,57%.** Dòng 87,03% là một lượt may: bản thử thêm 2 bộ ở bài 000113 và 000522, nhưng trên 20 bài ngẫu nhiên khác lại mất 3 bộ và chỉ đạt 85,99%. Gộp 40 bài, cách mảnh lớn trước đạt 86,51%, tức là không hơn bản cũ. Vì vậy cách này mặc định tắt.
+**Số nên trích là 86,4%**, trung bình hai lượt đủ 40 bài. Dòng 86,53% là 20 bài đầu của lượt cao hơn. Dòng 87,03% là một lượt may: bản thử thêm 2 bộ ở bài 000113 và 000522, nhưng trên 20 bài ngẫu nhiên khác lại mất 3 bộ và chỉ đạt 85,99%. Gộp 40 bài, cách mảnh lớn trước đạt 86,51%, tức là không hơn bản cũ. Vì vậy cách này mặc định tắt.
 
 - Các dòng i3-10105F chạy một seed. Hai dòng Kaggle là trung bình hai seed.
 - Các dòng SPaDe v4 dùng các bản liền nhau: dòng 86,53% có thêm bước ép nhanh hơn, dòng 87,03% thêm hai [tùy chọn đang thử](HUONG_PHAT_TRIEN.md#mảnh-lớn-trước-mảnh-nhỏ-sau), dòng 85,26% chưa có cách ghép đầu vải mới. Xem [mục 0 của EXPERIMENTS.md](EXPERIMENTS.md#0-spade-v4-vòng-chung-kết).

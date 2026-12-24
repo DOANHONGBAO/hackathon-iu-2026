@@ -24,6 +24,18 @@ So theo từng bài trên 40 bài, bản có cách ghép đầu vải mới hơn
 
 **20 bài ngẫu nhiên khác, cùng máy và cùng bản.** [v4_5p_may_ban_20_bai_khac](bench/v4/v4_5p_may_ban_20_bai_khac.jsonl): [20 bài](bench/files20b.txt), 413 bộ, **86,60%**. Gộp với 20 bài trên là 40 bài, **86,57%**, sai số chuẩn 0,32.
 
+**Đo lại 40 bài với seed 2 và so với bản gộp.** Cùng máy, 292 giây, 8 luồng, tất cả bố cục hợp lệ:
+
+| Bản | Seed 1 | Seed 2 | Trung bình | Số bộ |
+|---|---:|---:|---:|---:|
+| SPaDe v4 | 86,57% | [86,21%](bench/v4/v4_5p_may_ban_40_bai_seed2.jsonl) | **86,39%** | 881 và 879 |
+| Bản gộp, đang thử | [86,35%](bench/v4/v4_5p_may_ban_ban_gop_seed1.jsonl) | [86,39%](bench/v4/v4_5p_may_ban_ban_gop_seed2.jsonl) | 86,37% | 880 và 880 |
+
+- Bản gộp gồm mảnh lớn trước, tháo ít mảnh mỗi lần, ưu tiên dời mảnh lớn, cho mảnh sát mép vải, đường viền chính xác hơn và mã nhanh hơn. Mã của bản này chưa có trong `solver/`.
+- Trên máy bàn, bản gộp ngang bản cũ: −0,02 ± 0,14 điểm. Khối lặp chặt hơn 0,14 ± 0,05 nhưng chưa thêm được bộ.
+- Trên Kaggle 4 CPU, 36 bài × 4 seed: [bản gộp](bench/v4/v4_5p_36_bai_ban_gop.jsonl) 86,00%, [bản cũ](bench/v4/v4_5p_36_bai_goc.jsonl) 85,69%, chênh +0,31 ± 0,17.
+- Qua bốn lượt trên máy bàn, 34 trên 40 bài luôn ra cùng một số bộ. Lấy lượt tốt nhất của từng bài cũng chỉ được 86,72%.
+
 **Bản thử: mảnh lớn trước và bỏ sớm.** [v4_5p_manh_lon_truoc](bench/v4/v4_5p_manh_lon_truoc.jsonl): 20 bài đầu, cùng máy, 292 giây, một seed, `BIG=0.12,0.78,1 LMAX=1.5 EMAX=4`. Kết quả 470 bộ, **87,03%**. So theo từng bài với lượt 86,53%:
 
 - Điểm tăng 0,49, sai số chuẩn 0,39. Tăng ở 2 bài (000113 từ 11 lên 12 bộ, 000522 từ 37 lên 38), bằng ở 18 bài.
@@ -35,7 +47,7 @@ So theo từng bài trên 40 bài, bản có cách ghép đầu vải mới hơn
 | Log | Máy | Bài × seed | Bản cũ | Mảnh lớn trước | Chênh lệch ± sai số chuẩn |
 |---|---|---:|---:|---:|---:|
 | [v4_5p_manh_lon_truoc_20_bai_khac](bench/v4/v4_5p_manh_lon_truoc_20_bai_khac.jsonl) | i3-10105F, 8 luồng | 20 × 1 | 413 bộ, 86,60% | 410 bộ, 85,99% | −0,61 ± 0,33 |
-| [v4_5p_36_bai_manh_lon_truoc](bench/v4/v4_5p_36_bai_manh_lon_truoc.jsonl), so với [bản gốc](bench/v4/v4_5p_36_bai_goc.jsonl) | Kaggle, 4 CPU | 36 × 2 | 772,0 bộ, 85,91% | 772,5 bộ, 86,00% | +0,09 ± 0,17 |
+| [v4_5p_36_bai_manh_lon_truoc](bench/v4/v4_5p_36_bai_manh_lon_truoc.jsonl), so với seed 1 và 2 của [bản gốc](bench/v4/v4_5p_36_bai_goc.jsonl) | Kaggle, 4 CPU | 36 × 2 | 772,0 bộ, 85,91% | 772,5 bộ, 86,00% | +0,09 ± 0,17 |
 
 Gộp hai lượt máy bàn (lượt đầu có kèm bỏ sớm) là 40 bài: 880 bộ, 86,51%, so với 881 bộ, 86,57% của bản cũ.
 

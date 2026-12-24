@@ -4,7 +4,7 @@ Dành cho thành viên đội muốn sửa solver. [README](README.md) hướng 
 
 ## Đang ở đâu
 
-Bản hiện tại đạt **86,57%** trên 40 bài với 5 phút và 8 luồng. Một lượt thử đạt 87,03% trên 20 bài nhưng đo lại thì không giữ được. Mục tiêu gần là 87% trên cả 40 bài. Điểm mất ở ba chỗ:
+Bản hiện tại đạt trung bình **86,4%** trên 40 bài với 5 phút và 8 luồng (hai lượt: 86,57% và 86,21%). Một lượt thử đạt 87,03% trên 20 bài nhưng đo lại thì không giữ được. Mục tiêu gần là 87% trên cả 40 bài. Điểm mất ở ba chỗ:
 
 1. **Khối lặp chưa đủ chặt.** Khối tốt nhất của mỗi bài thường đạt 86–91%.
 2. **Hai đầu vải.** Khối lặp bị cắt ở hai đầu tấm, nên cần khối chặt hơn mức lý thuyết thì mới thêm được một bộ.
