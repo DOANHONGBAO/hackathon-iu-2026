@@ -314,7 +314,10 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let mut plans: (usize, Vec<ends::Plan>) = (0, vec![]);
     let mut pool = ends::Pool::default(); // ends of symmetric patterns, kept from round to round
     let mut was_far = false;
+    // --sheet one|par: the whole-fabric turns start from the ends found so far, in one search with all threads or in one search per thread
+    let sheet = match std::env::args().skip_while(|a| a != "--sheet").nth(1).as_deref() { None if !has("--sheet") => 0, Some("one") => 1, Some("par") => th, _ => anyhow::bail!("--sheet takes one or par") };
     let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let farmm = envf("FARMM", 60.0); // the whole-fabric search gets every other turn while the ends are more than this (mm) too long
     let tend = envf("TEND", 0.22); // share of the time kept for the last end stage
     let pooled = sym && std::env::var("OLDENDS").is_err();
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
@@ -341,9 +344,14 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
                 let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - 0.3));
                 note(format!("ends n={n} spare {spare:.2}%"));
                 // ends that stay far too long (n not a multiple of k, few large pieces): the whole-fabric search gets the next turn
-                let far = if pooled { pool.sets() == n && pool.length() - l > 60.0 && !was_far } else { plans.0 == n && !plans.1.is_empty() && plans.1[0].length() - l > 40.0 };
+                let far = if pooled { pool.sets() == n && pool.length() - l > farmm && !was_far } else { plans.0 == n && !plans.1.is_empty() && plans.1[0].length() - l > 40.0 };
                 was_far = far;
-                let r = if far { plans.1.clear(); go(&blocks, n, seed * 77 + round, dl, best.0)? } else if spare > sp2 {
+                let starts: Vec<(Vec<Pl>, Vec<Pl>)> = if far && pooled { pool.pressed(inst, sheet).into_iter().map(|p| (p, vec![])).collect() } else { vec![] };
+                if far { note(format!("whole sheet{}", if starts.is_empty() { "" } else { " from the ends" })); }
+                let r = if starts.len() == 1 { attempt(inst, n, &starts[0].0, &[], th, seed * 77 + round, dl, Disrupt::Lns)? } else if !starts.is_empty() {
+                    let starts: Vec<_> = (0..th).map(|i| starts[i % starts.len()].clone()).collect();
+                    attempt_par(inst, n, &starts, seed * 77 + round, dl)
+                } else if far { plans.1.clear(); go(&blocks, n, seed * 77 + round, dl, best.0)? } else if spare > sp2 {
                     if pooled && compact::is_sym(inst, &blocks[0]) { ends::caps_pool(inst, &blocks, n, th, seed * 77 + round, dl, std::env::var("CMPLOG").is_ok(), &mut pool)? } else {
                     if plans.0 != n { plans = (n, vec![]); }
                     ends::caps_more(inst, &blocks, n, th, seed * 77 + round, dl, std::env::var("CMPLOG").is_ok(), &mut plans.1)?.map(|x| x.0) }

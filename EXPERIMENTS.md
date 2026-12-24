@@ -97,6 +97,24 @@ Kết quả (400/400 bố cục hợp lệ, lâu nhất 113,6 giây): **không b
 
 [Log](bench/v4/mix1_near40.jsonl).
 
+### 180°: tìm trên cả tấm từ hai đầu vải đã có
+
+Khi chỉ được xoay 0°/180°, 20/60 lượt của `spade-180` trên 20 bài đo chính đã có khối đủ dày cho thêm một bộ mà vẫn không ghép được (xoay tự do: 6/60). Khi bố cục còn dài quá 60 mm, solver đổi sang tìm trên cả tấm, nhưng xuất phát từ các khối nguyên cộng những bộ còn thiếu đặt ngẫu nhiên. `--sheet` cho bước này xuất phát từ bố cục đủ bộ ngắn nhất đã có, nén đều vào tấm.
+
+| Biến thể | `--sheet` | Tìm trên cả tấm khi còn dài quá (`FARMM`) |
+|---|---|---:|
+| `sheet1-180` | `one`: một lần tìm dùng mọi luồng | 60 mm |
+| `sheet4-180` | `par`: mỗi luồng tìm riêng từ một cặp đầu vải | 60 mm |
+| `sheet1f-180` | `one` | 15 mm |
+| `sheet4f-180` | `par` | 15 mm |
+
+Chạy trên 40 bài ngẫu nhiên chưa dùng, seed 1 và 2; biến thể thắng sẽ được xác nhận trên 20 bài đo chính:
+
+~~~sh
+python kaggle/push.py run --name sheet1 --variants spade-180 sheet1-180 sheet4-180 sheet1f-180 sheet4f-180 --ids bench/tune180.txt --seed 1 2 --shards 5
+python bench/compare.py "kaggle/out/downloads/perinest-sheet1-*/results_*.jsonl" --base spade-180
+~~~
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

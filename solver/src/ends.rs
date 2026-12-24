@@ -441,6 +441,18 @@ impl Pool {
         Some(Side { e: End { f: fixed.len(), pls: [fixed, free].concat(), l: lw, left: true }, x0: x, l0: lw, xc, blk, cnt, busy: 0, runs: 0, dry: 0, wide: 0 })
     }
 
+    /// The `m` shortest layouts of `n` sets from different pairs of ends, pressed together evenly to the fabric length: every set is in place
+    /// and the overlaps are small, a much better start for the whole-fabric search than a tiling with loose sets on top
+    pub fn pressed(&self, inst: &Inst, m: usize) -> Vec<Vec<Pl>> {
+        let l = inst.inner_l();
+        let mut o: Vec<&Couple> = self.pairs.iter().collect();
+        o.sort_by(|a, b| self.len(a).total_cmp(&self.len(b)));
+        o.into_iter().take(m).map(|c| {
+            let f = (l / self.len(c)).min(1.0);
+            self.layout(inst, c).iter().map(|p| { let (x, y) = p.1.translation(); clamp(inst, (p.0, DTransformation::new(p.1.rotation(), (x * f, y))), l) }).collect()
+        }).collect()
+    }
+
     fn add(&mut self, s: Side) {
         if self.sides.iter().any(|o| o.blk == s.blk && o.cnt == s.cnt && (o.x0 - s.x0).abs() < 0.5 && o.e.pls.len() == s.e.pls.len()) { return; }
         self.sides.push(s);
