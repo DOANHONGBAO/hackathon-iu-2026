@@ -17,6 +17,7 @@ def ends(r):
 def reach(r):
     """Sets plus the share of the next one that was reached: less noisy than whole sets. A run that never tried the next set is taken to need 100 mm
     for the ends on top of what its pattern lacks."""
+    if r['log'] in ('panic', 'watchdog'): return r['check']['n']  # no log of the search
     n, d = r['check']['n'], float(re.findall(r'(?:stage1|round\d+) k\d+ ([\d.]+)%', r['log'])[-1]) / 100
     e = [x for x in ends(r) if x[0] == n + 1]
     free = L * (1 - (n + 1) / r['check']['ub'] / d)

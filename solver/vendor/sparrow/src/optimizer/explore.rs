@@ -153,12 +153,13 @@ pub fn disrupt_solution(sep: &mut Separator, config: &ExplorationConfig) {
     let large_items = sep.prob.layout().placed_items().iter()
         .filter(|(k, pi)| pi.shape().surrogate().convex_hull_area >= ch_area_cutoff && !frozen.contains(k));
 
-    //Choose a first item with a large enough convex hull
-    let (pk1, pi1) = large_items.clone().choose(&mut sep.rng).expect("[DSRP] failed to choose first item");
+    //Choose a first item with a large enough convex hull; any item that may move when all the large ones are fixed
+    let Some((pk1, pi1)) = large_items.clone().choose(&mut sep.rng)
+        .or_else(|| sep.prob.layout().placed_items().iter().filter(|(pk, _)| !frozen.contains(pk)).choose(&mut sep.rng)) else { return };
 
     //Choose a second item with a large enough convex hull and different enough from the first.
     //If no such item is found, choose a random one.
-    let (pk2, pi2) = large_items.clone()
+    let Some((pk2, pi2)) = large_items.clone()
         .filter(|(_, pi)|
             // Ensure the second item is different from the first
             !approx_eq!(f32, pi.shape().area(),pi1.shape().area(), epsilon = pi1.shape().area() * 0.01) &&
@@ -170,7 +171,7 @@ pub fn disrupt_solution(sep: &mut Separator, config: &ExplorationConfig) {
                 .filter(|(pk, _)| *pk != pk1 && !frozen.contains(pk)) // Ensure the second item is not the same as the first
                 .choose(&mut sep.rng)
         }) // As a fallback, choose any item
-        .expect("[EXPL] failed to choose second item for disruption");
+        else { return };
 
     // Step 3: Swap the two items' positions in the layout.
 

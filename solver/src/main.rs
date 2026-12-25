@@ -322,9 +322,10 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let mut was_far = false;
     // --sheet one|par: the whole-fabric turns start from the ends found so far, in one search with all threads or in one search per thread
     let sheet = match std::env::args().skip_while(|a| a != "--sheet").nth(1).as_deref() { None if !has("--sheet") => 0, Some("one") => 1, Some("par") => th, _ => anyhow::bail!("--sheet takes one or par") };
-    let farmm = envf("FARMM", 60.0); // the whole-fabric search gets every other turn while the ends are more than this (mm) too long
+    let half = compact::fixed(inst, &blocks[0].pls).is_some(); // only 0 and 180 degrees: the ends are searched much faster, in short turns and without the whole-fabric search
+    let farmm = envf("FARMM", if half { f32::MAX } else { 60.0 }); // the whole-fabric search gets every other turn while the ends are more than this (mm) too long
     let tend = envf("TEND", 0.22); // share of the time kept for the last end stage
-    let (turn, hopt) = (envf("TURN", 0.2), envf("ROUND", 0.08)); // share of the time for one turn of the end stage / of the block search between two turns
+    let (turn, hopt) = (envf("TURN", if half { 0.12 } else { 0.2 }), envf("ROUND", 0.08)); // share of the time for one turn of the end stage / of the block search between two turns
     let pooled = sym && std::env::var("OLDENDS").is_err();
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
     let (sp1, sp2) = if pooled { (envf("SP1", 0.2), envf("SP2", -0.15)) } else { (0.2, 0.03) };

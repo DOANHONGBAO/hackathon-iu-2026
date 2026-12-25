@@ -344,6 +344,23 @@ Log của cách cũ cho thấy hầu hết lần xáo gỡ được chồng lấ
 
 Mọi bố cục đều đủ bộ sau khi gỡ chồng lấn. Mặc định cho 180° từ đây là `GUIDE=0.9`, `CALM=12`; xoay tự do giữ nguyên. [Log vòng 1](bench/v4/lab2.jsonl), [vòng 2](bench/v4/lab3.jsonl).
 
+Đếm số bộ trên cả 40 bài chỉnh tham số. Hai biến thể đều dùng cách tìm hai đầu mới và bỏ bước tìm trên cả tấm (`FARMM=1e9`: 1 lần thành công trong cả log `nfp180`); `turn12-180` còn rút mỗi lượt tìm hai đầu từ 20% xuống 12% thời gian (`TURN`) để xen kẽ với tìm khối nhiều hơn:
+
+~~~sh
+python kaggle/push.py run --name ends180 --variants far0-180 turn12-180 --ids bench/tune180.txt --seed 1 2 --shards 5
+~~~
+
+| 40 bài, 2 seed | Seed 1 | Seed 2 | Tổng | So với bản gốc, mỗi seed (95%) | Bài hơn/kém | Hao hai đầu (trung vị) | Mật độ khối |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bản gốc | 774 | 774 | 1.548 | | | 138 mm | 84,99% |
+| Bước nén riêng + bảng NFP | 776 | 773 | 1.549 | +0,5 (−3,5 đến 4,5) | 5/4 | 146 mm | 85,52% |
+| `far0-180` | 780 | 781 | 1.561 | +6,5 (3,0 đến 11,0) | 9/0 | 82 mm | 85,53% |
+| `turn12-180` | 784 | 780 | **1.564** | **+8,0 (4,0 đến 12,5)** | **11/0** | 92 mm | 85,54% |
+
+160/160 bố cục hợp lệ, lâu nhất 111,9 giây. Hai biến thể không khác nhau rõ rệt; mặc định cho 180° theo `turn12-180`. Bộ 40 bài này cũng là bộ dùng để chỉnh, nên mức tăng cần xác nhận trên 20 bài đo chính. [Log](bench/v4/ends180_tune180.jsonl).
+
+Một lượt (`far0-180`, bài 289, seed 1) dừng ở giây 99 vì bước đổi chỗ hai mảnh lớn của Sparrow giả định luôn có mảnh lớn được phép dời; lớp bảo vệ vẫn ghi ra bố cục hợp lệ. Lỗi có từ trước (một lượt trong `pick180`), nay đã sửa và có unit test.
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

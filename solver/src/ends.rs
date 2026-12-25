@@ -780,7 +780,23 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
 
 #[cfg(test)]
 mod tests {
-    use super::choose;
+    use super::*;
+    use crate::fix::tests::{inst, layout};
+    /// Swapping large pieces must also work when every large piece, or all pieces but one, are fixed
+    #[test]
+    fn swap_without_large() {
+        let t = inst("real100/real_000.json");
+        let (mut p, w) = layout(&t, &mut SeedableRng::seed_from_u64(1), 0.4);
+        p.sort_by(|a, b| t.items[b.0].area().total_cmp(&t.items[a.0].area()));
+        let mut rng = Xoshiro256PlusPlus::seed_from_u64(1);
+        for free in [6, 1, 0] {
+            let mut s = sep_for(&t, 1, p.len() - free, w as f32 + 5.0, &p, &mut rng).unwrap();
+            for _ in 0..20 { disrupt_solution(&mut s, &DEFAULT_SPARROW_CONFIG.expl_cfg); }
+            let q = to_pls(&s.prob.save());
+            assert_eq!(q.len(), p.len());
+            assert!(p[..p.len() - free].iter().all(|a| q.iter().any(|b| a.0 == b.0 && a.1.translation() == b.1.translation())));
+        }
+    }
     #[test]
     fn choice() {
         let c = [9.0, 5.0, 7.0, f32::MAX, 3.0, 6.0];
