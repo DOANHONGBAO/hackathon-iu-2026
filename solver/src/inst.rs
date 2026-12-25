@@ -25,6 +25,8 @@ pub struct Inst {
     pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
     pub items: Vec<Arc<Item>>, base: Strip, /** allowed rotations, degrees; empty = free */ pub rots: Vec<f32>,
     tabs: [std::sync::OnceLock<crate::fix::Tab>; 2],
+    /// see `global::Fit`
+    pub fit: std::sync::OnceLock<Option<crate::global::Fit>>,
 }
 
 /// (piece type, pose) with the pose relative to the centred shape
@@ -101,7 +103,7 @@ impl Inst {
             hi - lo
         }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
         let rots = if raw.rotations.is_empty() { vec![] } else { angs.clone() };
-        Ok(Inst { tabs: Default::default(), rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+        Ok(Inst { tabs: Default::default(), fit: Default::default(), rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
     }
 
     /// Outlines for the compaction: the simplified and inflated collision shapes, or the original ones (relative to the same centre)

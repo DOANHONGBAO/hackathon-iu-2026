@@ -156,10 +156,67 @@ fn centre(inst: &Inst, i: usize, dt: DTransformation) -> (f32, f32) {
     (t.0 + c.0 * k - c.1 * s, t.1 + c.0 * s + c.1 * k)
 }
 
+/// How well two piece types cover each other, centre on centre, when only 0 and 180 degrees are allowed: a piece cannot turn to the long axis of the
+/// place it moves to, so an exchange only makes sense between pieces with similar outlines
+pub struct Fit { n: usize, /** shared area / joint area of types i and j at the same angle and with one of them turned */ v: Vec<[f32; 2]>, /** preference for similar outlines in blocks and in ends: weight of a pair = match ^ power; 0 = choose by area only */ pow: [f32; 2], /** both types by weight instead of the partner only */ joint: bool }
+
+impl Fit {
+    pub fn new(inst: &Inst) -> Option<Fit> {
+        let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0.0f32);
+        let pow = [env("FIT"), env("FITE")];
+        if inst.rots.is_empty() || inst.rots.iter().any(|a| crate::fix::sign((*a as f64).to_radians()).is_none()) || pow == [0.0; 2] { return None; }
+        Some(Fit { pow, joint: env("FITJ") > 0.0, ..Self::table(inst) })
+    }
+    fn table(inst: &Inst) -> Fit {
+        const M: usize = 128; // cells per side; a half turn of the grid is the same grid backwards
+        let (n, g) = (inst.items.len(), 2.02 * inst.dmax / M as f32);
+        let mid = |i: usize| (i as f32 + 0.5 - M as f32 / 2.0) * g;
+        let maps: Vec<Vec<bool>> = inst.items.iter().map(|it| {
+            let (s, c) = (it.shape_cd(), it.shape_cd().centroid());
+            let v: Vec<(f32, f32)> = s.vertices().iter().map(|p| (p.0 - c.0, p.1 - c.1)).collect();
+            let mut m = vec![false; M * M];
+            for r in 0..M {
+                let y = mid(r);
+                let mut x: Vec<f32> = (0..v.len()).map(|k| (v[k], v[(k + 1) % v.len()])).filter(|(a, b)| (a.1 > y) != (b.1 > y)).map(|(a, b)| a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1)).collect();
+                x.sort_by(f32::total_cmp);
+                for q in x.chunks_exact(2) { for k in 0..M { if mid(k) > q[0] && mid(k) <= q[1] { m[r * M + k] = true; } } }
+            }
+            m
+        }).collect();
+        let iou = |a: &mut dyn Iterator<Item = bool>, b: &[bool]| { let (mut i, mut u) = (0, 0); for (a, b) in a.zip(b) { i += (a & b) as u32; u += (a | b) as u32; } i as f32 / u.max(1) as f32 };
+        let v = (0..n * n).map(|k| { let (a, b) = (&maps[k / n], &maps[k % n]); [iou(&mut a.iter().copied(), b), iou(&mut a.iter().rev().copied(), b)] }).collect();
+        Fit { n, v, pow: [1.0; 2], joint: false }
+    }
+    /// Two types and whether they face opposite ways; `cnt`: movable pieces per type, `first`: a given first type
+    fn pick(&self, cnt: &[u32], first: Option<usize>, ends: bool, rng: &mut Rng) -> Option<(usize, usize, bool)> {
+        let p = self.pow[ends as usize];
+        if p == 0.0 { return None; }
+        let one = |w: &[f32], rng: &mut Rng| { let mut u = rng.random::<f32>() * w.iter().sum::<f32>(); w.iter().position(|w| { u -= w; u < 0.0 }) };
+        let w = |a: usize| -> Vec<f32> { (0..2 * self.n).map(|k| { let b = k / 2; if a == b { 0.0 } else { cnt[b] as f32 * self.v[a * self.n + b][k % 2].powf(p) } }).collect() };
+        let a = match first { Some(a) => a, None => one(&cnt.iter().enumerate().map(|(a, c)| *c as f32 * if self.joint { w(a).iter().sum() } else { 1.0 }).collect::<Vec<f32>>(), rng)? };
+        let k = one(&w(a), rng)?;
+        Some((a, k / 2, k % 2 == 1))
+    }
+}
+
+/// Two pieces to exchange and their new poses, chosen by similar outlines; None: choose by area
+fn similar(inst: &Inst, v: &[(PItemKey, usize, DTransformation)], first: Option<PItemKey>, ends: bool, l: f32, rng: &mut Rng) -> Option<[(PItemKey, DTransformation); 2]> {
+    let fit = inst.fit.get_or_init(|| Fit::new(inst)).as_ref()?;
+    let mut cnt = vec![0; inst.items.len()]; for x in v { cnt[x.1] += 1; }
+    let first = first.and_then(|k| v.iter().find(|x| x.0 == k));
+    let (a, b, opp) = fit.pick(&cnt, first.map(|x| x.1), ends, rng)?;
+    let any = |t: usize, rng: &mut Rng| v.iter().filter(|x| x.1 == t).nth(rng.random_range(0..cnt[t] as usize)).unwrap();
+    let a = first.unwrap_or_else(|| any(a, rng)); let b = any(b, rng);
+    let ang = |x: f32| if opp { sparrow::quantify::tracker::half_turn(x) } else { x };
+    let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
+    Some([(a.0, centred(inst, a.1, pb, ang(b.2.rotation()), l)), (b.0, centred(inst, b.1, pa, ang(a.2.rotation()), l))])
+}
+
 /// Exchange two free pieces of different types and similar size, each centred on the other one's place and turned to its long axis
 pub fn exchange_free(inst: &Inst, sep: &mut Separator, first: Option<PItemKey>) {
     let l = sep.prob.strip_width();
     let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
+    if let Some(m) = similar(inst, &v, first, true, l, &mut sep.rng) { for (k, dt) in m { sep.move_item(k, dt); } return; }
     for _ in 0..50 {
         let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
         let a = first.and_then(|k| v.iter().find(|x| x.0 == k)).copied().unwrap_or(a);
@@ -193,6 +250,7 @@ pub fn flip_free(inst: &Inst, sep: &mut Separator, mut first: Option<PItemKey>) 
 pub fn exchange_sym(inst: &Inst, sep: &mut Separator, first: Option<PItemKey>) {
     let l = sep.ct.period.unwrap().container_width();
     let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
+    if let Some(m) = similar(inst, &v, first, false, l, &mut sep.rng) { for (k, dt) in m { sep.move_pair(k, dt); } return; }
     for _ in 0..50 {
         let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
         let a = first.and_then(|k| v.iter().find(|x| x.0 == k)).copied().unwrap_or(a);
@@ -442,4 +500,36 @@ pub fn tile_exact(inst: &Inst, b: &Block) -> Vec<Pl> {
         if n > best.0 { best = (n, out); }
     }
     best.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fix::tests::{inst, layout};
+    /// The table is symmetric, a type covers itself, and pieces are exchanged in place: each one lies where the other one lay, mostly for similar outlines
+    #[test]
+    fn fit() {
+        let t = inst("real100/real_000.json");
+        let mut f = Fit::table(&t); let n = f.n;
+        for a in 0..n { assert_eq!(f.v[a * n + a][0], 1.0); for b in 0..n { for r in 0..2 { assert!((f.v[a * n + b][r] - f.v[b * n + a][r]).abs() < 1e-6 && (0.0..=1.0).contains(&f.v[a * n + b][r])); } } }
+        let cnt: Vec<u32> = t.pieces.iter().map(|p| p.qty as u32).collect();
+        let mut rng = Rng::seed_from_u64(1);
+        let mut mean = |f: &Fit, first: Option<usize>| (0..4000).map(|_| { let (a, b, o) = f.pick(&cnt, first, false, &mut rng).unwrap(); assert!(a != b && cnt[a] > 0 && cnt[b] > 0 && first.is_none_or(|x| x == a)); f.v[a * n + b][o as usize] }).sum::<f32>() / 4000.0;
+        f.pow = [0.001, 0.0]; let flat = mean(&f, None);
+        f.pow = [4.0, 0.0]; let one = mean(&f, None); f.joint = true; let both = mean(&f, None);
+        assert!(one > flat + 0.05 && both > one, "{flat} {one} {both}");
+        mean(&f, Some(2));
+        assert!(f.pick(&cnt, None, true, &mut rng).is_none()); // power 0
+        f.joint = false; let _ = t.fit.set(Some(f));
+        let (p, _) = layout(&t, &mut SeedableRng::seed_from_u64(1), 0.4);
+        let mut s = separator(&t, 1, &p, 1, &mut rng).unwrap();
+        for _ in 0..50 {
+            let v: Vec<(PItemKey, usize, DTransformation)> = s.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
+            let m = similar(&t, &v, None, false, t.inner_l(), &mut s.rng).unwrap();
+            let [x, y] = m.map(|(k, dt)| { let o = v.iter().find(|x| x.0 == k).unwrap(); (o.1, centre(&t, o.1, o.2), centre(&t, o.1, dt), dt.rotation()) });
+            let far = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
+            let edge = 0.6 * t.dmax; // near the fabric edge a piece is pushed inside
+            assert!(x.0 != y.0 && far(x.2, y.1) < edge && far(y.2, x.1) < edge && crate::fix::sign(x.3 as f64).is_some() && crate::fix::sign(y.3 as f64).is_some());
+        }
+    }
 }
