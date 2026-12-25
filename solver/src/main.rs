@@ -133,6 +133,7 @@ fn main() -> anyhow::Result<()> {
     offer(&inst, &pls);
     let (nv, json) = std::mem::take(&mut *BEST.lock().unwrap());
     std::fs::write(&out, json)?;
+    sparrow::prof::show();
     println!("{}", serde_json::json!({"file": a[1].rsplit(['/', '\\']).next(), "mode": mode, "seed": seed, "n_search": n.max(nv), "n": nv, "ub": ub, "util": nv as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": log}));
     std::process::exit(0); // do not wait for the watchdog
 }

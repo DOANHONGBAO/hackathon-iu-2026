@@ -203,6 +203,25 @@ python kaggle/push.py run --name long180 --variants spade-180 --ids bench/files2
 
 Mốc 112 giây là `spade-180` trong [rot180_files20](bench/rot180_files20.jsonl): 440, 438 và 438 bộ.
 
+| Thời gian mỗi bài | Tổng số bộ, 20 bài | Mật độ khối cuối cùng | Mật độ vải |
+|---|---:|---:|---:|
+| 112 giây, trung bình 3 seed | 438,7 | 84,74% | 81,21% |
+| 1.168 giây, 1 seed | **446** | 85,74% | 82,40% |
+
+Thời gian gấp 10 cho thêm 7,3 bộ (+1,7%; khoảng tin cậy 95% 3,7 đến 11,3). Năm bài hơn cả ba seed của mốc và không bài nào kém seed tốt nhất. Khối dày hơn 1,01 ± 0,12 điểm; 18/20 bài đạt số bộ cuối cùng ngay sau giai đoạn 1 (giây 350–380), khi khối đã dày hơn hẳn mốc. Khi xoay tự do, 1.168 giây chỉ được 464 bộ so với 463 ở 112 giây (bảng đầu trang), tức 180° còn thiếu thời gian tìm, còn xoay tự do thì gần như không. [Log](bench/v4/long180_files20.jsonl).
+
+Tốc độ gấp 10 là mức trần, khó đạt được chỉ nhờ NFP. Để biết mức thực tế hơn đáng giá bao nhiêu, đo thêm thời gian gấp 3 với cả ba seed:
+
+~~~sh
+python kaggle/push.py run --name x3-180 --variants spade-180 --ids bench/files20.txt --seed 1 2 3 --seconds 336 --long --shards 5
+~~~
+
+`--prof` dựng solver kèm bộ đếm chu kỳ và lưu bảng thời gian của từng phần vào trường `stderr`, để biết kiểm tra chồng lấn chiếm bao nhiêu:
+
+~~~sh
+python kaggle/push.py run --name prof180 --variants spade-180 --ids bench/files20.txt --prof --shards 5 --shard 0
+~~~
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

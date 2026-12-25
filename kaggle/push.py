@@ -160,7 +160,8 @@ def config(a, shard):
     random.Random(7).shuffle(ids)
     smoke = a.action == 'smoke'
     return dict(bundle=code_id(), shard=shard, ids=ids[:2] if smoke else ids[shard::a.shards], seconds=20 if smoke else a.seconds,
-                rot=a.rot, seeds=a.seed, variants={v: VARIANTS[v] for v in a.variants})
+                rot=a.rot, seeds=a.seed, variants={v: VARIANTS[v] for v in a.variants},
+                features='simd,prof' if a.prof else 'simd')
 
 
 def main():
@@ -174,6 +175,7 @@ def main():
     p.add_argument('--seed', type=int, nargs='+', default=[1])
     p.add_argument('--seconds', type=float, default=112)
     p.add_argument('--long', action='store_true', help='Allow more --seconds than the contest does, to see what a faster solver could gain')
+    p.add_argument('--prof', action='store_true', help='Build with cycle counters and keep the profile in "stderr" (slower, not for comparing results)')
     p.add_argument('--shards', type=int, default=6)
     p.add_argument('--shard', type=int, help='Only this shard, counted from 0')
     p.add_argument('--retry', type=float, default=300, help='Seconds between tries while all Kaggle sessions are busy')
