@@ -216,6 +216,8 @@ Tốc độ gấp 10 là mức trần, khó đạt được chỉ nhờ NFP. Đ�
 python kaggle/push.py run --name x3-180 --variants spade-180 --ids bench/files20.txt --seed 1 2 3 --seconds 336 --long --shards 5
 ~~~
 
+Được 442, 441 và 442 bộ, trung bình 441,7: thêm 3,0 bộ (+0,7%; khoảng tin cậy 95% 0,3 đến 6,0), năm bài hơn và một bài kém trung bình của mốc. Khối dày hơn 0,57 ± 0,07 điểm. 60/60 bố cục hợp lệ. [Log](bench/v4/x3_180_files20.jsonl).
+
 `--prof` dựng solver kèm bộ đếm chu kỳ và lưu bảng thời gian của từng phần vào trường `stderr`, để biết kiểm tra chồng lấn chiếm bao nhiêu:
 
 ~~~sh
