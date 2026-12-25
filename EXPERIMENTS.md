@@ -224,6 +224,8 @@ python kaggle/push.py run --name x3-180 --variants spade-180 --ids bench/files20
 python kaggle/push.py run --name prof180 --variants spade-180 --ids bench/files20.txt --prof --shards 5 --shard 0
 ~~~
 
+Trên bốn bài (594, 888, 913, 522), bước tìm vị trí cho từng mảnh (`separate`) chỉ chiếm 43–61% thời gian của bốn luồng, và 80–84% của bước này là kiểm tra, đo chồng lấn. Kiểm tra chồng lấn tức chiếm khoảng 35–51% tổng thời gian: dù NFP nhanh đến đâu, cả solver cũng chỉ nhanh hơn tối đa khoảng 1,5 đến 2 lần. `prof180b` đo tiếp phần thời gian còn lại, gồm bước nén khối bằng quy hoạch tuyến tính.
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

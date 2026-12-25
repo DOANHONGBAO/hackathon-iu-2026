@@ -1,7 +1,9 @@
 //! Cycle counters for profiling (feature `prof`; free otherwise)
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-pub const N: usize = 12;
-pub const NAMES: [&str; N] = ["total", "eval", "transform", "surrogate", "poly", "quantify", "move_item(update tracker)", "copies(load/save/restore)", "change_period/reset", "weights", "partner", "eval_new"];
+pub const N: usize = 19;
+pub const NAMES: [&str; N] = ["total", "eval", "transform", "surrogate", "poly", "quantify", "move_item(update tracker)", "copies(load/save/restore)", "change_period/reset", "weights", "partner", "eval_new",
+    // outside `total`; shares are still relative to it
+    "explore", "hop", "compact", "compact: pairs", "compact: solve", "end stage", "end stage: solve"];
 pub static T: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 pub static C: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 #[inline(always)] pub fn now() -> u64 { if cfg!(feature = "prof") { unsafe { std::arch::x86_64::_rdtsc() } } else { 0 } }

@@ -688,7 +688,9 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
             };
             let (sd, end) = (seed * 1000 + 100 * i as u64 + round, (Instant::now() + slice).min(dl));
             let l1 = e.l;
+            let c = sparrow::prof::now();
             let e = if kind == 2 { let mut e = e; compact_end(inst, &mut e, 5.0, &|| Instant::now() >= end); e } else if kind == 1 { hop(inst, n, e, sd, end, &hit).ok()? } else { squeeze(inst, n, e, sd, 99, end, &hit).ok()? };
+            sparrow::prof::add(17, c);
             let mut g = lock.lock().unwrap();
             let s = &mut g.sides[x];
             s.busy -= 1;

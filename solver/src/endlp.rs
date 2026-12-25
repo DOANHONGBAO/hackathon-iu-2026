@@ -214,7 +214,9 @@ impl Ctx<'_> {
             let ix = |i: usize| i.saturating_sub(froz) as u32; // rows of fixed pieces have no piece variables, so their index does not matter
             let lp = crate::lp::Lp { n: nf, pairs: pairs.iter().map(|p| (ix(p.i), ix(p.j))).collect(), rows, q };
             let t1 = t0.elapsed().as_secs_f32();
+            let c = sparrow::prof::now();
             let y = lp.solve((1e-3 * tr).clamp(1e-5, 1e-3));
+            sparrow::prof::add(18, c);
             if std::env::var("LPT").is_ok() { eprintln!("OWN tr {tr:.2} free pieces {nf} pairs {} rows {} build {t1:.3}s total {:.3}s {:?}", pairs.len(), lp.rows.len(), t0.elapsed().as_secs_f32(), y.as_ref().map(|y| (y.1, y.0[3 * nf], y.0[3 * nf + 1]))); }
             let x = y?.0;
             let g = |i: usize, c: usize| if i < froz { 0.0 } else { x[3 * (i - froz) + c] };

@@ -117,6 +117,9 @@ impl Ctx<'_> {
         if let Some(v) = &self.sym { for (i, p) in v.iter().enumerate() { if let Some(m) = p.m { s.c[i] = [m * s.w - s.c[p.of][0], self.lo + self.hi - s.c[p.of][1]]; let t = s.th[p.of]; s.th[i] = if t > 0.0 { t - std::f64::consts::PI } else { t + std::f64::consts::PI }; } } }
     }
     fn pairs(&self, s: &State, reach: f64) -> Vec<Pair> {
+        let t = sparrow::prof::now(); let r = self.pairs_(s, reach); sparrow::prof::add(15, t); r
+    }
+    fn pairs_(&self, s: &State, reach: f64) -> Vec<Pair> {
         let n = self.id.len();
         let q: Vec<Vec<(Vec<P2>, [f64; 4])>> = (0..n).map(|i| self.sh[self.id[i]].parts.iter().map(|p| { let v = pose(p, s.c[i], s.th[i]); let b = bbox(&v); (v, b) }).collect()).collect();
         let bb: Vec<[f64; 4]> = q.iter().map(|p| p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, (_, x)| [b[0].min(x[0]), b[1].min(x[1]), b[2].max(x[2]), b[3].max(x[3])])).collect();
@@ -217,7 +220,9 @@ impl Ctx<'_> {
         if let (Some(d), None) = (dir, &self.sym) { for (i, v) in d.iter().enumerate() { g[i] = *v; } }
         let ix = |i: usize| self.sym.as_ref().map_or(i, |h| h[i].r) as u32;
         let lp = crate::lp::Lp { n: nr, pairs: pairs.iter().map(|p| (ix(p.i), ix(p.j))).collect(), rows, q: g };
+        let t = sparrow::prof::now();
         let y = lp.solve((self.o.ltol * tr).clamp(1e-5, self.o.ltol));
+        sparrow::prof::add(16, t);
         let ms = t1.elapsed().as_secs_f32() * 1e3;
         if log { eprintln!("OWN pieces {n} part pairs {} rows {} tr {tr:.2} | build {:.0} solve {ms:.1} ms, {:?}", pairs.len(), lp.rows.len(), (t1 - t0).as_secs_f32() * 1e3, y.as_ref().map(|y| (y.1, y.0[3 * nr], y.0[3 * nr + 1]))); }
         if !old {
@@ -322,6 +327,9 @@ pub fn squeeze_sheet(inst: &Inst, pls: &[crate::inst::Pl], len: f32, goal: f32, 
 pub fn compact(inst: &Inst, b: &Block, deadline: Instant) -> Block { compact_with(inst, b, deadline, Opt::default()) }
 
 pub fn compact_with(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block {
+    let t = sparrow::prof::now(); let r = compact_(inst, b, deadline, o); sparrow::prof::add(14, t); r
+}
+fn compact_(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block {
     let (mut ctx, mut s) = ctx(inst, &b.pls, b.w, None);
     ctx.o = o;
     if o.sym && std::env::var("CLARABEL").is_err() { ctx.find_sym(&mut s); }

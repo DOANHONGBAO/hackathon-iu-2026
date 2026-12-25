@@ -344,7 +344,9 @@ impl<'a> Arena<'a> {
                     let t = self.slice(b.k).min(left() - 0.7);
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
+                    let c = sparrow::prof::now();
                     let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, ..Hop::default() });
+                    sparrow::prof::add(13, c);
                     let mut s = self.st.lock().unwrap();
                     if let Some(l) = s.blocks.iter_mut().find(|l| l.id == id) {
                         l.busy -= 1; l.secs += t;
@@ -358,7 +360,9 @@ impl<'a> Arena<'a> {
             };
             let t0 = Instant::now();
             let go = t.min(left() - 0.7);
+            let c = sparrow::prof::now();
             if go > 0.0 && r.explore(t0, t0 + secs(go)).is_err() { continue; }
+            sparrow::prof::add(12, c);
             let b = r.block().map(|b| crate::compact::compact_with(self.inst, &b, deadline, crate::compact::Opt { sym: true, ..Default::default() }));
             let mut s = self.st.lock().unwrap();
             if let Some(b) = &b { self.add(&mut s, b.clone(), r.id); }
