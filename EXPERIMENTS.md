@@ -306,6 +306,44 @@ python kaggle/push.py run --name nfp180-f20 --variants spade-180 --ids bench/fil
 
 Được 439, 441 và 439 bộ, trung bình 439,7 so với 438,7 của bản gốc: +1,0 (khoảng tin cậy 95% −1,3 đến 3,7), bốn bài hơn và ba bài kém, tức **chưa chắc là tăng**. Khối dày hơn 0,38 ± 0,11 điểm. 60/60 bố cục hợp lệ, lâu nhất 111,9 giây. Ở bộ bài này hao hai đầu vải lại giảm, trung vị từ 139 xuống 115 mm, nên mức tăng 138 → 146 mm ở bảng trên không cho thấy NFP làm hai đầu vải kém đi. [Log](bench/v4/nfp180_files20.jsonl).
 
+### 180°: tìm hai đầu vải nhắm vào mảnh chịu lực
+
+Đếm số bộ quá nhiễu để chỉnh riêng phần hai đầu vải. `--lab` tạo khối một lần cho mỗi bài, rồi mọi biến thể tìm hai đầu trên chính các khối đó và báo số mm tốn thêm so với khối lặp vô hạn:
+
+~~~sh
+python kaggle/push.py run --name lab2 --lab --rot 180 --variants g0-180 spade-180 g0c-180 g9c-180 g9ct-180 g9h-180 --ids bench/lab20.txt --seconds 40 --shards 5
+python bench/lab.py "kaggle/out/downloads/perinest-lab2-[0-4]/results_*.jsonl" --base g0-180
+~~~
+
+Log của cách cũ cho thấy hầu hết lần xáo gỡ được chồng lấn, nhưng nhiều lượt có 200–350 lần xáo liền mà đầu vải không ngắn hơn. Hai thay đổi, chỉ có tác dụng khi góc cố định:
+
+- **`GUIDE`**: phần các lần xáo bắt đầu từ một mảnh chịu lực. Nghiệm đối ngẫu của bước ép rút gọn cho biết lực đi qua từng mảnh; mảnh không chịu lực thì bỏ đi, đầu vải cũng không ngắn hơn (có unit test).
+- **`CALM`**: số lần xáo liền không có lợi trước khi chuyển sang đầu vải khác.
+
+20 bài (một nửa bộ chỉnh tham số), 1 seed, 40 giây; số mm trung bình, chênh lệch tính theo từng bài ở giây 40:
+
+| Vòng 1 | `GUIDE` | `CALM` | 10 giây | 30 giây | Chênh với cách cũ | Hơn/kém |
+|---|---:|---:|---:|---:|---:|---:|
+| `g0-180` (cách cũ) | 0 | không | 171 | 144 | | |
+| `spade-180` | 0,9 | không | 169 | 136 | −6,5 ± 2,5 | 13/3 |
+| `g0c-180` | 0 | 40 | 122 | 98 | −20,1 ± 5,4 | 14/4 |
+| `g9c-180` | 0,9 | 40 | 116 | 94 | **−24,4 ± 5,6** | 17/2 |
+| `g9ct-180` (xáo chặt hơn) | 0,9 | 40 | 117 | 91 | −24,2 ± 5,0 | 18/2 |
+| `g9h-180` (nhận bước kém hơn dễ hơn) | 0,9 | 40 | 118 | 93 | −22,5 ± 5,3 | 16/3 |
+
+Ở giây 40, cách cũ tốn 113 mm còn `g9c-180` tốn 89 mm. Phần lớn mức giảm đến từ việc đổi đầu sớm.
+
+| Vòng 2, khối mới | `CALM` | Khối và vị trí cắt | 10 giây | 30 giây | Chênh với `g9c-180` | Hơn/kém |
+|---|---:|---|---:|---:|---:|---:|
+| `g9c-180` | 40 | 4 khối, 12 vị trí | 118 | 97 | | |
+| `c12-180` | 12 | 4 khối, 12 vị trí | 106 | 90 | **−7,5 ± 3,0** | 12/6 |
+| `c20-180` | 20 | 4 khối, 12 vị trí | 112 | 94 | −2,7 ± 2,8 | 12/6 |
+| `c20b8-180` | 20 | 8 khối dày nhất | 115 | 93 | −5,4 ± 3,8 | 11/6 |
+| `c20b44-180` | 20 | 4 dày nhất, 4 cắt ngắn nhất | 112 | 98 | −1,5 ± 3,4 | 11/7 |
+| `c20n24-180` | 20 | 4 khối, 24 vị trí | 111 | 92 | −5,2 ± 2,7 | 11/7 |
+
+Mọi bố cục đều đủ bộ sau khi gỡ chồng lấn. Mặc định cho 180° từ đây là `GUIDE=0.9`, `CALM=12`; xoay tự do giữ nguyên. [Log vòng 1](bench/v4/lab2.jsonl), [vòng 2](bench/v4/lab3.jsonl).
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

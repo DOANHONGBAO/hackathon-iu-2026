@@ -292,7 +292,7 @@ fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBo
     // kicks start at the pieces that keep the end from getting shorter; without them the wall would not move however the others are placed
     let guide: f64 = std::env::var("GUIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9);
     // hops without a gain after which another end gets the time; not tried with free rotation yet
-    let calm: usize = std::env::var("CALM").ok().and_then(|v| v.parse().ok()).unwrap_or(if crate::compact::fixed(inst, &cur.pls).is_some() { 40 } else { usize::MAX });
+    let calm: usize = std::env::var("CALM").ok().and_then(|v| v.parse().ok()).unwrap_or(if crate::compact::fixed(inst, &cur.pls).is_some() { 12 } else { usize::MAX });
     let push = |e: &End| if guide > 0.0 { crate::endlp::forces(inst, &e.pls, e.l, e.f, e.left).filter(|f| f.iter().sum::<f64>() > 0.1) } else { None };
     let mut aim = push(&cur);
     let mut last = 0;
