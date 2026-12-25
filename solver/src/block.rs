@@ -229,6 +229,9 @@ impl Hop {
     fn longer(self, m: f32) -> Hop { Hop { lo: self.lo / m, hi: self.hi / m, retry: self.retry / m, temp: self.temp / m, size: (self.size.0 / m, self.size.1 / m), ..self } }
 }
 
+/// dev: totals of `hop_with` over all threads: moves, separated, better; microseconds spent on separation and compaction
+pub static HOPS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+
 pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop) -> Result<Block> {
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let cfg = DEFAULT_SPARROW_CONFIG;
@@ -306,6 +309,7 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         if b.w < cur.w * (1.0 + h.temp * rng.random::<f32>()) { cur = b; } else if rng.random_bool(0.05) { cur = best.clone(); } else { continue; }
         load = push(&cur);
     }
+    for (h, v) in HOPS.iter().zip([tries.iter().sum::<u64>(), ok.iter().sum(), up.iter().sum(), ((t_ok + t_fail) * 1e6) as u64, (t_cmp * 1e6) as u64]) { h.fetch_add(v, std::sync::atomic::Ordering::Relaxed); }
     if std::env::var("CMPLOG").is_ok() { eprintln!("HOP k{} {:.2} -> {:.2} tries {tries:?} separated {ok:?} better {up:?} secs separated {t_ok:.1} failed {t_fail:.1} compaction {t_cmp:.1}", init.k, init.density(inst) * 100.0, best.density(inst) * 100.0); }
     Ok(best)
 }

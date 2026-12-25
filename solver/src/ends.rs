@@ -107,7 +107,8 @@ pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, 
                 a.load(&blocks);
                 let turns = (time / 8.7).round().max(1.0) as u32; // as between the turns of the end stage
                 for i in 1..=turns { a.advance(th, t + (dl - t) * i / turns); }
-                let (tr, hops, twice) = a.trace(t);
+                let (tr, slices, twice) = a.trace(t);
+                let h: Vec<u64> = crate::block::HOPS.iter().map(|x| x.swap(0, Relaxed)).collect();
                 let len = |d: f64| n as f64 * inst.set_area / inst.w / d;
                 let c = a.blocks()[0].clone();
                 // the best block has to give a real layout
@@ -115,7 +116,7 @@ pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, 
                 let ok = inst.export(&inst.shapes(&crate::global::tile_exact(&inst, &c))).0 >= n;
                 let tr: Vec<(f32, f64)> = std::iter::once((0.0, 0.0)).chain(tr.iter().map(|x| (x.0, len(x.1) - len(b.density(&inst))))).collect();
                 println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "k": b.k, "n": n, "dens": b.density(&inst) * 100.0, "best_k": c.k, "best": c.density(&inst) * 100.0, "margin": mg, "seed": seed, "sec": t.elapsed().as_secs_f32(),
-                    "ok": ok, "trace": tr, "hops": hops, "twice": twice, "setup": 0.0, "separate": 0.0, "repair": 0.0, "compact": 0.0}));
+                    "ok": ok, "trace": tr, "slices": slices, "twice": twice, "hops": h[0], "clean": h[1], "better": h[2], "setup": 0.0, "separate": h[3] as f64 / 1e6, "repair": 0.0, "compact": h[4] as f64 / 1e6}));
                 continue;
             }
             "pool" => caps_pool(&inst, &blocks, n, th, sd, dl, true, &mut Pool::default())?,
