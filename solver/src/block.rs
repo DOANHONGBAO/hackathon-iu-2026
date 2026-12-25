@@ -594,6 +594,29 @@ mod tests {
         for b in &b { assert!(is_sym(&t, b) && crate::compact::overlap(&t, b) < 3e-3); for (i, q) in t.pieces.iter().enumerate() { assert_eq!(b.pls.iter().filter(|p| p.0 == i).count(), b.k * q.qty); } }
     }
 
+    /// A block of one type only (its largest piece, one per set) in several sizes: complete, symmetric and free of overlaps
+    #[test]
+    fn one_type() {
+        let s = std::time::Duration::from_secs_f32;
+        for name in ["real_007", "real_000"] {
+            let mut j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/../data/real100/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+            let full = inst(&format!("real100/{name}.json"));
+            let i = (0..full.pieces.len()).max_by(|a, b| full.items[*a].shape_cd().area().total_cmp(&full.items[*b].shape_cd().area())).unwrap();
+            let mut p = j["pieces"][i].clone(); p["quantity"] = 1.into(); j["pieces"] = serde_json::Value::Array(vec![p]);
+            let f = std::env::temp_dir().join(format!("one_type_{}_{name}.json", std::process::id()));
+            std::fs::write(&f, j.to_string()).unwrap();
+            let t = Inst::load_rot(f.to_str().unwrap(), Some(vec![0.0, 180.0])).unwrap(); std::fs::remove_file(&f).unwrap();
+            let kmin = ((t.min_w as f64 / (t.set_area / t.w * 1.12)).ceil() as usize).max(1);
+            let t0 = Instant::now();
+            let a = Arena::new(&t, None, crate::block_mix("0,2,4,6", kmin).unwrap(), 1, 0.3, t0 + s(2.0), t0 + s(4.0), 2);
+            a.advance(2, t0 + s(2.5)); a.advance(2, t0 + s(4.0));
+            let b = a.blocks();
+            println!("ONE {name} {}", b.iter().map(|b| format!("k{} {:.4}", b.k, b.density(&t))).collect::<Vec<_>>().join(", "));
+            assert!(!b.is_empty());
+            for b in &b { assert!(is_sym(&t, b) && b.pls.len() == b.k && crate::compact::overlap(&t, b) < 3e-3); }
+        }
+    }
+
     /// The pieces keep their order when the period changes: `hop_with` finds the piece it aims at by its place
     #[test]
     fn order() {

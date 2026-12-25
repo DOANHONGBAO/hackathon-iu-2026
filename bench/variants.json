@@ -69,5 +69,11 @@
   "grid-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1"}},
   "grid5-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "0.5"}},
   "gridl-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1", "GRIDS": "3"}},
-  "grido-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1", "GRIDO": "0.01"}}
+  "grido-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1", "GRIDO": "0.01"}},
+  "only1-180": {"mode": "periodic", "rot": "180", "part": "only1", "seconds": 30, "lab_args": ["--mix", "0,2,4,6"]},
+  "rest1-180": {"mode": "periodic", "rot": "180", "part": "rest1"},
+  "only2-180": {"mode": "periodic", "rot": "180", "part": "only2", "seconds": 30, "lab_args": ["--mix", "0,2,4,6"]},
+  "rest2-180": {"mode": "periodic", "rot": "180", "part": "rest2"},
+  "only3-180": {"mode": "periodic", "rot": "180", "part": "only3", "seconds": 30, "lab_args": ["--mix", "0,2,4,6"]},
+  "rest3-180": {"mode": "periodic", "rot": "180", "part": "rest3"}
 }

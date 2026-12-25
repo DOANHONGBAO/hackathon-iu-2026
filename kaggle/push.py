@@ -192,6 +192,8 @@ def main():
         p.error("--rot must be 'file', 'free' or divide 360.")
     if a.lab and a.rot != '180':
         p.error('--lab needs --rot 180.')
+    if a.lab != 'fresh' and a.action in ('smoke', 'run') and any('part' in VARIANTS[v] for v in a.variants):
+        p.error('Variants with a part of the types need --lab fresh.')
     if a.shards < 1 or (a.shard is not None and not 0 <= a.shard < a.shards):
         p.error('Need 0 <= shard < shards.')
     if not 0 < a.seconds <= (3600 if a.long else 118) or a.retry <= 0:
@@ -225,7 +227,7 @@ def main():
             cfg = config(a, shard)
             if not cfg['ids']:
                 p.error(f'Shard {shard} is empty; use fewer --shards.')
-            hours = len(cfg['ids']) * len(cfg['seeds']) * (len(cfg['variants']) * (cfg['seconds'] + 1) + 36 * (a.lab in ('ends', 'blocks'))) / 3600
+            hours = len(cfg['ids']) * len(cfg['seeds']) * (sum(min(cfg['seconds'], v.get('seconds', cfg['seconds'])) + 1 for v in cfg['variants'].values()) + 36 * (a.lab in ('ends', 'blocks'))) / 3600
             print(f"{name}: {len(cfg['ids'])} files x {len(cfg['variants'])} variants x {len(cfg['seeds'])} seeds, about {hours:.1f} h"
                   + (f', only the first {HOURS} h will finish: use more --shards' if hours > HOURS else ''))
             dest = HERE / 'out' / name

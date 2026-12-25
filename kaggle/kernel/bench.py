@@ -16,6 +16,16 @@ sh('curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-
 sh(f'cd {B} && RUSTFLAGS="-C target-cpu=native" ~/.cargo/bin/cargo build --release --locked --features {CFG.get("features", "simd")}')
 exe = f'{B}/target/release/rapxep'; TH = os.cpu_count(); SEC = CFG['seconds']
 out = open(f"{W}/results_{CFG['shard']}.jsonl", 'a')
+def part(f, spec):
+    """The file with fewer types, ranked by their area in one set: only2 = one piece of the second largest type, rest2 = all but the two largest types."""
+    j = json.load(open(f)); m = int(spec[4:])
+    def area(p):
+        v = p.get('vertices'); a = abs(sum(x[0] * y[1] - x[1] * y[0] for x, y in zip(v, v[1:] + v[:1]))) / 2 if v else 3.141592653589793 * p['radius'] ** 2
+        return a * p['quantity']
+    r = sorted(j['pieces'], key=area, reverse=True); total = sum(map(area, r))
+    j['pieces'] = [dict(r[m - 1], quantity=1)] if spec[:4] == 'only' else r[m:]
+    share = (area(r[m - 1]) if spec[:4] == 'only' else sum(map(area, r[m:]))) / total
+    o = f'/tmp/{spec}/{os.path.basename(f)}'; os.makedirs(os.path.dirname(o), exist_ok=True); json.dump(j, open(o, 'w')); return o, share
 for k, i in enumerate(CFG['ids']):
     if time.time() - T0 > HOURS * 3600: print('time guard, files done:', k); break
     f = f'{train}/set_{i:06d}.json'
@@ -37,11 +47,13 @@ for k, i in enumerate(CFG['ids']):
         if os.path.exists(blk): os.remove(blk)
         if CFG['lab_method'] != 'fresh': subprocess.run([*a, '--mode', 'periodic', '--time', str(CFG['lab']), '--out', '/tmp/o.json', '--blocks-only', *CFG['block_args']], capture_output=True, env={**os.environ, 'SAVEBLK': blk}, timeout=300)
         for name, v in CFG['variants'].items():
-            env = v.get('env', {}); t = time.time()
+            env = v.get('env', {}); t = time.time(); sec = min(SEC, v.get('seconds', SEC)); share = 1.0
             try:
-                p = subprocess.run([*a, '--mode', 'ends', '--method', CFG['lab_method'], '--blocks', blk, '--margins', '1.5', '--time', str(SEC), '--out', '/tmp/o.json', '--fast'], capture_output=True, text=True, timeout=SEC + 90, env={**os.environ, **env})
+                if 'part' in v: a[1], share = part(f, v['part'])
+                else: a[1] = f
+                p = subprocess.run([*a, '--mode', 'ends', '--method', CFG['lab_method'], '--blocks', blk, '--margins', '1.5', '--time', str(sec), '--out', '/tmp/o.json', '--fast', *v.get('lab_args', [])], capture_output=True, text=True, timeout=sec + 90, env={**os.environ, **env})
                 r = json.loads(p.stdout)
                 if 'CMPLOG' in env: r['stderr'] = '\n'.join(l for l in p.stderr.splitlines() if not l.startswith(('SHORTEN', 'COMPACT', 'RESOLVE')))
             except Exception as e: r = {'file': os.path.basename(f), 'error': (repr(e) + p.stderr[-300:])[:600]}
-            r.update(variant=name, seed=seed, wall=round(time.time() - t, 2), bundle=bundle); out.write(json.dumps(r) + '\n'); out.flush()
+            r.update(variant=name, seed=seed, share=share, wall=round(time.time() - t, 2), bundle=bundle); out.write(json.dumps(r) + '\n'); out.flush()
             print(k + 1, '/', len(CFG['ids']), f'{(time.time() - T0) / 3600:.2f} h', i, name, r.get('trace', [[0, r.get('error')]])[-1], flush=True)
