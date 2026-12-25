@@ -264,7 +264,39 @@ Kết quả ở 112 giây trên 40 bài chỉnh tham số, hai seed. Mốc là `
 
 Khối dày hơn 0,28 ± 0,06 điểm, khoảng một nửa mức có được khi chạy lâu gấp 3 trên 20 bài. Số bộ thêm 5 (+0,3%), tức 2,5 bộ mỗi seed trên 40 bài, khoảng tin cậy 95% từ 0 đến 5,5: bảy bài hơn, hai bài kém, chưa đủ để chắc chắn về số bộ. 80/80 bố cục hợp lệ, lâu nhất 111,9 giây. Giữ làm mặc định cho 180° vì cùng nghiệm tối ưu mà nhanh hơn. Giai đoạn 1 gần như không đổi, có lẽ vì ở đó bước nén chiếm ít thời gian (chưa đo riêng). [Log](bench/v4/fix180_tune180.jsonl).
 
-Phần còn lại lớn nhất bây giờ là kiểm tra chồng lấn. Nếu NFP làm bước này nhanh gấp 3, cả solver nhanh thêm khoảng 1,6 đến 1,8 lần (ước tính).
+Phần còn lại lớn nhất bây giờ là kiểm tra chồng lấn, xem mục tiếp theo.
+
+### 180°: tra bảng NFP thay cho kiểm tra chồng lấn
+
+Khi chỉ có hai góc, hai mảnh có chồng nhau không và mức phạt là bao nhiêu chỉ phụ thuộc vào độ lệch vị trí của chúng. [nfp.rs](solver/vendor/sparrow/src/eval/nfp.rs) tính sẵn một lưới khoảng 16.000 ô cho mỗi cặp loại mảnh. Ô nằm trên biên NFP giữ các đường thẳng cắt qua nó nên kết luận chồng lấn vẫn chính xác; mức phạt nội suy từ bốn góc ô. `NFP=0` (biến thể `nonfp-180`) tắt bảng, `CELLS` đổi số ô. Xoay tự do không dùng bảng.
+
+Unit test: 200.000 vị trí ngẫu nhiên trên năm bài khớp khoảng cách chính xác (không xét vị trí cách biên dưới 0,002 mm); mức phạt lệch trung vị 0,03–0,06%. 21.200 lần đánh giá đầy đủ trên bố cục thử cho cùng kết luận với bộ cũ. Dựng bảng dưới 50 ms trên máy phát triển.
+
+Bộ đếm thời gian trước đây dùng chung giữa bốn luồng nên làm các lệnh gọi ngắn trông chậm hơn; bản mới đếm riêng từng luồng, vì vậy không so trực tiếp với các bảng ở trên. Đo trên cùng máy, một lượt mỗi bài:
+
+| Bài | Chu kỳ CPU mỗi lần đánh giá | Số lần đánh giá trong 112 giây | % thời gian máy |
+|---|---:|---:|---:|
+| 522 | 2.833 → 919 | gấp 2,1 | 60 → 40 |
+| 594 | 3.323 → 1.067 | gấp 2,0 | 62 → 40 |
+| 888 | 3.144 → 1.096 | gấp 1,8 | 62 → 40 |
+| 913 | 3.014 → 1.115 | gấp 1,7 | 54 → 35 |
+
+Lưới 4.096 ô chỉ nhanh thêm 1–9% mỗi lần đánh giá mà mức phạt lệch gấp ba, nên giữ 16.384 ô.
+
+~~~sh
+python kaggle/push.py run --name nfp180 --variants spade-180 --ids bench/tune180.txt --seed 1 2 --shards 4
+python bench/ends_cost.py bench/v4/sheet1_tune180.jsonl bench/v4/fix180_tune180.jsonl bench/v4/nfp180_tune180.jsonl
+~~~
+
+| 40 bài chỉnh tham số, 2 seed | Seed 1 | Seed 2 | Tổng | Mật độ khối cuối cùng | Sau giai đoạn 1 | Hao ở hai đầu vải (trung vị) |
+|---|---:|---:|---:|---:|---:|---:|
+| Bản gốc | 774 | 774 | 1.548 | 84,99% | 84,50% | 138 mm |
+| Thêm bước nén riêng | 774 | 779 | 1.553 | 85,27% | 84,53% | 130 mm |
+| Thêm bảng NFP | 776 | 773 | **1.549** | **85,52%** | **84,90%** | 146 mm |
+
+Khối dày hơn bản gốc 0,53 ± 0,08 điểm, và hơn bản chỉ có bước nén 0,25 ± 0,09 điểm. Số bộ thì **không tăng**: so với bản chỉ có bước nén là −2,0 bộ mỗi seed (khoảng tin cậy 95% −5,5 đến 1,5), so với bản gốc là +0,5 (−3,5 đến 4,5). 80/80 bố cục hợp lệ. [Log](bench/v4/nfp180_tune180.jsonl).
+
+Lý do là hai đầu vải. "Hao ở hai đầu" là phần chiều dài mà bố cục n+1 bộ tốt nhất cần thêm so với một khối lặp vô hạn. Khối của bản NFP đủ ngắn để thêm một bộ ở 35/80 lượt nếu hai đầu không hao gì, trong đó 16 lượt còn dư hơn 60 mm (bản gốc 25 và 4 lượt). Nhưng hai đầu vẫn cần khoảng 120–150 mm, nên phần dư đó không thành bộ. Mức hao có giảm khi tăng thời gian: trên 13 cặp bài và số bộ có ở cả hai log của 20 bài đo chính, từ 157 mm ở 112 giây xuống 105 mm ở 1.168 giây. Việc nên làm tiếp cho 180° vì thế là giai đoạn hai đầu vải, không phải khối.
 
 ### Dừng sớm cho SPaDe v4
 
