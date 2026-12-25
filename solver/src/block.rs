@@ -342,10 +342,10 @@ fn settle(inst: &Inst, k: usize, w: f32, pls: &[Pl], seed: u64, deadline: Instan
     Ok(None)
 }
 
-/// Starts from the grid search: share of all starts, their density before the overlaps are gone (random in this range), time relative to a probe, annealing
+/// Starts from the grid search: share of all starts, their first density, share of overlap at which they get shorter, time relative to a probe, annealing
 #[derive(Clone, Copy)]
-struct Cells { share: f64, dens: (f64, f64), secs: f32, temp: (f64, f64) }
-/// dev: how a start went: from the grid, sets, density asked for, moves, cells covered twice, growth of the period while separating, density of the block, seconds
+struct Cells { share: f64, dens: f64, tol: f64, secs: f32, temp: (f64, f64) }
+/// dev: how a start went: from the grid, sets, density on the grid, moves, cells covered twice, growth of the period while separating, density of the block, seconds
 pub type Born = (bool, usize, f64, usize, i64, f32, f64, f32);
 
 /// Asynchronous successive halving over an unlimited stream of independent starts. A start is judged by its COMPACTED block after a short
@@ -374,8 +374,8 @@ impl<'a> Arena<'a> {
         let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
         let twice = Twice { from: env("DBL", 9.0) as f32, top: env("DBLTOP", 2.0) as usize, share: env("DBLSHARE", 0.5), max: env("DBLMAX", 1e9) as usize };
         let two = |k: &str, a: f64, b: f64| std::env::var(k).ok().and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((a, b));
-        let cells = Cells { share: env("GRID", 0.0), dens: two("GRIDD", 0.86, 0.92), secs: env("GRIDS", 1.0) as f32, temp: two("GRIDT", 60.0, 3.0) };
-        let maps = if cells.share > 0.0 { crate::grid::Maps::new(inst, env("GRIDG", 4.0) as f32, env("GRIDR", 10.0) as f32, env("GRIDB", 4.0) as i32) } else { None };
+        let cells = Cells { share: env("GRID", 0.0), dens: env("GRIDD", 0.76), tol: env("GRIDO", 0.003), secs: env("GRIDS", 1.0) as f32, temp: two("GRIDT", 60.0, 3.0) };
+        let maps = if cells.share > 0.0 { crate::grid::Maps::new(inst, env("GRIDG", 4.0) as f32, env("GRIDR", 10.0) as f32, env("GRIDB", 8.0) as i32) } else { None };
         Arena { inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: env("FREEAT", 2.0) as f32, aim: env("AIM", 0.0), twice, cells, maps, st: Default::default() }
     }
 
@@ -459,9 +459,9 @@ impl<'a> Arena<'a> {
                 Job::Grid(i) => {
                     let (k, t0) = (self.ks[i % self.ks.len()].0, Instant::now());
                     let sd = self.seed * 1000 + i as u64;
-                    let dens = Xoshiro256PlusPlus::seed_from_u64(sd ^ 0x5eed).random_range(self.cells.dens.0..=self.cells.dens.1);
                     let end = t0 + secs((self.probe * r_scale(self.inst, k) * self.cells.secs).min(left() - 0.7));
-                    let (w, pls, moves, over) = crate::grid::start(self.inst, self.maps.as_ref().unwrap(), k, dens, sd, end, self.cells.temp);
+                    let (w, pls, moves, over) = crate::grid::start(self.inst, self.maps.as_ref().unwrap(), k, self.cells.dens, self.cells.tol, sd, end, self.cells.temp);
+                    let dens = Block { k, w, pls: vec![] }.density(self.inst);
                     let r = settle(self.inst, k, w, &pls, sd, deadline).ok().flatten();
                     let mut s = self.st.lock().unwrap();
                     s.born.push((true, k, dens, moves, over, r.as_ref().map_or(0.0, |r| r.1), r.as_ref().map_or(0.0, |r| r.0.density(self.inst)), t0.elapsed().as_secs_f32()));
@@ -573,7 +573,7 @@ mod tests {
         let t = inst("real100/real_000.json");
         let m = crate::grid::Maps::new(&t, 4.0, 10.0, 4).unwrap();
         let (t0, s) = (Instant::now(), std::time::Duration::from_secs_f32);
-        let (w, p, _, over) = crate::grid::start(&t, &m, 2, 0.84, 1, t0 + s(1.0), (60.0, 3.0));
+        let (w, p, _, over) = crate::grid::start(&t, &m, 2, 0.76, 0.003, 1, t0 + s(1.0), (60.0, 3.0));
         let (b, grow) = settle(&t, 2, w, &p, 1, t0 + s(20.0)).unwrap().unwrap();
         println!("SETTLE period {w:.0}, {over} cells covered twice, grown {grow:.3}, density {:.4} in {:.1} s", b.density(&t), t0.elapsed().as_secs_f32());
         assert!(crate::compact::overlap(&t, &b) < 3e-3 && is_sym(&t, &b));

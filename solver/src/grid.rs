@@ -220,6 +220,17 @@ impl<'a> Grid<'a> {
         n
     }
 
+    /// Makes the period `n` cells shorter at a random place; pieces next to it may overlap a little afterwards
+    fn shrink(&mut self, n: i32, rng: &mut Rng) {
+        for _ in 0..n {
+            let s = rng.random_range(0..self.w);
+            for q in self.p.iter_mut() { q.1 = q.1.rem_euclid(self.w); if q.1 > s { q.1 -= 1; } }
+            self.w -= 1;
+        }
+        let p = std::mem::take(&mut self.p); self.fit = 0.0;
+        for q in p { self.fit += self.value(q); self.p.push(q); }
+    }
+
     /// Pieces and images in mm
     pub fn pls(&self) -> Vec<Pl> {
         let at = |i: i32, j: i32| (i.rem_euclid(self.w) as f32 * self.m.g, self.y0 + j as f32 * self.m.g);
@@ -228,15 +239,35 @@ impl<'a> Grid<'a> {
     }
 }
 
-/// A symmetric block of `k` sets at density `dens` whose overlaps are small but not gone yet: (period, pieces, moves, cells covered twice)
-pub fn start(inst: &Inst, maps: &Maps, k: usize, dens: f64, seed: u64, end: Instant, temp: (f64, f64)) -> (f32, Vec<Pl>, usize, i64) {
+/// A symmetric block of `k` sets that begins at density `dens` and gets shorter whenever at most the share `tol` of its cells is covered twice.
+/// Returns the shortest period with that few overlaps, the pieces, the number of moves and the cells covered twice
+pub fn start(inst: &Inst, maps: &Maps, k: usize, dens: f64, tol: f64, seed: u64, end: Instant, temp: (f64, f64)) -> (f32, Vec<Pl>, usize, i64) {
     let mut rng = Rng::seed_from_u64(seed);
     let types: Vec<usize> = inst.pieces.iter().enumerate().flat_map(|(i, p)| std::iter::repeat_n(i, p.qty * k / 2)).collect();
     let w = ((k as f64 * inst.set_area / inst.w / dens) as f32).max(inst.min_w);
     let mut g = Grid::new(inst, maps, w);
     g.build(types, &mut rng);
-    let n = g.improve(&mut rng, end, temp);
-    (g.width(), g.pls(), n, g.overlap())
+    let cells = k as f64 * inst.set_area / (maps.g as f64).powi(2);
+    let (t0, mut n) = (Instant::now(), 0);
+    let total = end.saturating_duration_since(t0).as_secs_f64().max(1e-6);
+    let mut last: Option<(Grid, i64)> = None;
+    loop {
+        let s = t0.elapsed().as_secs_f64() / total;
+        if s >= 1.0 { break; }
+        let t = temp.0 * (temp.1 / temp.0).powf(s);
+        let o = g.overlap();
+        if o as f64 <= tol * cells {
+            last = Some((g.clone(), o));
+            // about 1.5 % while it is easy, then cell by cell
+            let step = if o as f64 <= 0.25 * tol * cells { (g.w as f32 * 0.015).ceil() as i32 } else { 1 };
+            if ((g.w - step) as f32) * maps.g < inst.min_w { break; }
+            g.shrink(step, &mut rng);
+        }
+        n += g.improve(&mut rng, (Instant::now() + std::time::Duration::from_secs_f64(total / 40.0)).min(end), (t, 0.7 * t));
+    }
+    let o = g.overlap();
+    let (g, o) = match last { Some(l) if o as f64 > tol * cells => l, _ => (g, o) };
+    (g.width(), g.pls(), n, o)
 }
 
 #[cfg(test)]
@@ -306,6 +337,8 @@ mod tests {
         let (c, _) = g.best(q.0, Some((b.1, b.2, 8)), &mut vec![]);
         assert!((c.1 - b.1).rem_euclid(g.w).min((b.1 - c.1).rem_euclid(g.w)) > 8 || (c.2 - b.2).abs() > 8);
         g.insert(q.0, None, &mut vec![]);
+        let mut s = g.clone(); s.shrink(3, &mut rng);
+        assert!(s.w == g.w - 3 && s.p.len() == g.p.len() && (total(&s) - s.fit).abs() < 1e-3);
         let (f0, o0) = (g.fit, g.overlap());
         let t0 = Instant::now();
         let n = g.improve(&mut rng, t0 + Duration::from_secs(2), (60.0, 3.0));

@@ -142,7 +142,7 @@ fn fresh(inst: &Inst, file: &str, th: usize, seed: u64, time: f32) -> Result<()>
     let turns = (time / 8.7).round().max(1.0) as u32;
     for i in 1..=turns { a.advance(th, at(time * i as f32 / turns as f32)); }
     let (tr, slices, _) = a.trace(t);
-    let c = a.blocks()[0].clone();
+    let Some(c) = a.blocks().first().cloned() else { println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "error": "no block", "born": a.born()})); std::process::exit(0) };
     let mut big = Inst::load(file)?; big.l = c.w as f64 / c.k as f64 * n as f64 + 1500.0 + 2.0 * c.w as f64;
     let ok = big.export(&big.shapes(&crate::global::tile_exact(&big, &c))).0 >= n;
     let len = |d: f64| n as f64 * set_w / d;
