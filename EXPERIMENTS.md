@@ -376,6 +376,32 @@ python kaggle/push.py run --name ends180-f20 --variants spade-180 --ids bench/fi
 
 60/60 bố cục hợp lệ, lâu nhất 111,9 giây, không lượt nào dừng sớm. Gộp cả 60 bài: 1.212,7 → 1.225,3 bộ mỗi seed, +1,04% (95% +7,8 đến +18,0 bộ), 20 bài hơn và không bài nào kém. [Log](bench/v4/ends180_files20.jsonl).
 
+### 180°: nhân đôi khối, xáo theo mảnh chịu lực, đổi chỗ theo hình dạng (không lợi)
+
+`--lab blocks` tạo khối một lần cho mỗi bài, rồi mọi biến thể tìm tiếp 60 giây từ chính các khối đó. 40 bài chỉnh tham số, 4 luồng; chênh lệch mật độ (điểm) so với `spade-180` ± sai số chuẩn:
+
+~~~sh
+python kaggle/push.py run --name blk1 --lab blocks --rot 180 --variants spade-180 dbl-180 dbl4-180 aim5-180 aim9-180 dbla-180 --ids bench/tune180.txt --seconds 60 --shards 5
+python kaggle/push.py run --name blk2 --lab blocks --rot 180 --variants spade-180 aim5-180 fit3-180 fitj3-180 fita-180 --ids bench/tune180.txt --seed 2 --seconds 60 --shards 5
+~~~
+
+| Biến thể | Ý tưởng | Seed 1 | Seed 2 |
+|---|---|---:|---:|
+| `dbl-180` | Nhân đôi 2 khối dày nhất, một nửa số lượt | −0,02 ± 0,06 | |
+| `dbl4-180` | Nhân đôi từ 40% thời gian, 70% số lượt | +0,02 ± 0,05 | |
+| `aim5-180` | 50% lần xáo bắt đầu từ mảnh chịu lực | +0,08 ± 0,07 | −0,10 ± 0,07 |
+| `aim9-180` | 90% lần xáo bắt đầu từ mảnh chịu lực | −0,02 ± 0,06 | |
+| `dbla-180` | `dbl-180` + `aim5-180` | +0,02 ± 0,08 | |
+| `fit3-180` | Đổi chỗ các mảnh có hình dạng khớp nhau | | +0,01 ± 0,06 |
+| `fitj3-180` | Như trên, chọn cả hai mảnh theo độ khớp | | −0,00 ± 0,07 |
+| `fita-180` | `fit3-180` + `aim5-180` | | −0,09 ± 0,06 |
+
+- Khối nhân đôi: mỗi lần xáo dễ có lợi hơn (3,8% so với 2,8%), nhưng lợi chia cho chu kỳ dài gấp đôi và số lần xáo giảm 29%.
+- `aim5-180` ở nhóm khối 2 bộ được +0,21 ± 0,08 với seed 1 nhưng −0,17 ± 0,12 với seed 2: tín hiệu đầu chỉ là nhiễu. Gộp hai seed: −0,01 ± 0,04.
+- 43% cặp được phép đổi chỗ theo diện tích có độ khớp hình dạng dưới 0,5, nhưng chọn cặp khớp hơn không làm khối dày hơn.
+
+Tất cả để tắt (`DBL`, `AIM`, `FIT`). Ở hai đầu vải, ưu tiên mạnh cặp khớp hình dạng (`FITE=6`) giảm 4,6 ± 2,5 mm trên 20 bài; chưa chạy lại nên cũng tắt. [Log 1](bench/v4/blk1.jsonl), [log 2](bench/v4/blk2.jsonl), [hai đầu vải](bench/v4/fite1.jsonl).
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.
