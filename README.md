@@ -71,10 +71,10 @@ Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần g
 Mặc định giữ nguyên xoay tự do như bản gốc (`main`). Thêm `--rot45` để khóa góc xoay vào 8 bội số của 45° (`0, 45, …, 315°`, giao với `rotations` của đề nếu có). Cờ `--opt` hoàn toàn tùy chọn (không ảnh hưởng chế độ mặc định) và hoạt động cho **cả xoay tự do lẫn `--rot45`**:
 
 - `--quick`: bật bản tìm kiếm nhanh đầu tiên cho lưới 45° (LP tịnh tiến pháp tuyến cố định từng bước, đặt lại cặp mảnh theo hệ số đối ngẫu LP, sửa va chạm ngắn và chạy 2 lượt `restart`).
-- `--opt`: bật lõi nén và tách chồng tối ưu mới cho cả hai chế độ:
-  - **Lõi nén LP không cấp phát (`lp2.rs`, `lp.rs::solve_fast`, `compact.rs`, `endlp.rs`):** cache đa giác đã xoay sẵn (`PartData` / `RotCache`), lọc bao lồi + SAT sớm giúp nén 2-DOF (45°) nhanh gấp **15–25×** và nén 3-DOF (xoay tự do) + ép đầu vải nhanh gấp **2–3×**.
-  - **Lõi đánh giá va chạm & tìm kiếm (`fast.rs`, `coord_descent.rs`, `worker.rs`, `tracker.rs`):** lọc hộp bát giác DOP-8 bằng SIMD, unroll `quantify_` giữ pole trên thanh ghi, bộ đệm xoay 16 góc liên tục / 8 góc rời rạc, `losses_all` tam giác, bỏ qua quét `losses` khi nước đi đã `Clear`, và bỏ qua trục đã hội tụ trong coordinate descent (`CDAxis::random_active`).
-  - **Chiến lược tìm kiếm & giai đoạn cuối (`main.rs`, `block.rs`, `ends.rs`):** di chuyển `relocate_pair` theo giá đối ngẫu LP, tìm kiếm đa đợt thích nghi + bỏ qua đợt yếu cho `--rot45`, chọn khối cắt ngắn (`PICK`), ép chính xác đường viền (`compact_exact`), và cứu các ca nén cả tấm còn dư `≤ 2,5 mm` bằng Sparrow LNS.
+- `--opt`: bật lõi nén, bảng NFP 8 góc và tách chồng tối ưu cho cả hai chế độ:
+  - **Lõi nén LP không cấp phát (`lp2.rs`, `lp.rs::solve_fast`, `compact.rs`, `endlp.rs`):** cache đa giác đã xoay sẵn (`PartData` / `RotCache`), lọc bao lồi + SAT sớm, chuyên biệt hóa `accum_gram`/`ax_slices`/`atz_slices` giúp nén 2-DOF (45°) nhanh gấp **15–25×** và nén 3-DOF (xoay tự do) + ép đầu vải nhanh gấp **2–3×** (+17–21% lượt khởi đầu giai đoạn 1).
+  - **Bảng NFP 8 góc lai (`nfp45.rs`) & lõi đánh giá SIMD (`fast.rs`, `coord_descent.rs`, `worker.rs`, `tracker.rs`):** bảng NFP tương đối cho mọi cặp mảnh trên lưới 45° (nội suy song tuyến 3 ns bên trong NFP + `fast::quantify` chính xác trên ô biên để giữ gradient mịn cho coordinate descent, tăng tốc đánh giá ~2×), lọc hộp bát giác DOP-8 SIMD, unroll `quantify_`, bộ đệm xoay 16 góc liên tục, `losses_all` tam giác, và bỏ qua trục đã hội tụ (`CDAxis::random_active`).
+  - **Chiến lược tìm kiếm & giai đoạn cuối theo lực tiếp xúc (`main.rs`, `block.rs`, `ends.rs`, `endlp.rs`, `global.rs`):** tính chính xác lực tiếp xúc tường `endlp::forces` (`0.5·z·|∇|`) cho cả 2-DOF (45°) lẫn 3-DOF (xoay tự do) để định hướng 90% bước xáo đầu vải (`lns_at`, `flip_free`, `exchange_free`), bỏ `Swap` mù + `CALM=16` cho đầu vải xoay tự do, nhân đôi khối `k2→k4` và mở rộng bước nhảy khi bão hòa trên 45°, chọn khối cắt ngắn (`PICK`), ép đường viền gốc (`compact_exact`), sửa lỗi `exchange_free` mảnh đơn chiếc và guard an toàn `disrupt_solution`.
 
 ~~~sh
 # Xoay bước 45° với --opt
@@ -86,26 +86,28 @@ solver/target/release/rapxep DE_BAI.json --mode periodic --sym --coarse 0,90,180
 python bench/validate.py DE_BAI.json KET_QUA.json
 ~~~
 
-Đo công bằng trên cùng máy Ryzen 7 5700G (`112s`, 2 luồng × 4 cặp nhân vật lý riêng, `seed 1`, mọi bố cục 100% hợp lệ theo `bench/validate.py`, **0 watchdog**):
+Đo công bằng trên cùng máy Ryzen 7 5700G (`112s`, 2 luồng × 4 cặp nhân vật lý riêng, biên dịch `RUSTFLAGS="-C target-cpu=native"`, `seed 1`, mọi bố cục 100% hợp lệ theo `bench/validate.py`, **0 watchdog**):
 
 **1. Xoay bước 45° (`--rot45`, 60 bài):**
 
 | Bộ bài (20 bài mỗi bộ) | `--rot45` nền | `--rot45 --quick` | **`--rot45 --opt`** |
 |---|---:|---:|---:|
-| `dev20` | 329 bộ · 81,49% · khối 85,65% | 331 bộ · 81,91% · khối 85,93% | **333 bộ · 82,48% · khối 86,24%** |
-| `holdout20` (mù #1) | 343 bộ · 82,29% · khối 86,12% | 343 bộ · 82,29% · khối 86,15% | **344 bộ · 82,65% · khối 86,63%** |
-| `files20` (mù #2, [bench/files20.txt](bench/files20.txt)) | 453 bộ · 83,63% · khối 86,47% | 450 bộ · 82,90% · khối 86,39% | **455 bộ · 84,18% · khối 86,71%** |
-| **Tổng 60 bài** | **1.125 bộ · 82,47% · khối 86,08%** | **1.124 bộ · 82,37% · khối 86,15%** | **1.132 bộ · 83,10% · khối 86,53%** |
+| `dev20` | 329 bộ · 81,49% · khối 85,65% | 331 bộ · 81,91% · khối 85,93% | **334 bộ · 82,68% · khối 86,31%** |
+| `holdout20` (mù #1) | 343 bộ · 82,29% · khối 86,12% | 343 bộ · 82,29% · khối 86,15% | **344 bộ · 82,49% · khối 86,51%** |
+| `files20` (mù #2, [bench/files20.txt](bench/files20.txt)) | 453 bộ · 83,63% · khối 86,47% | 450 bộ · 82,90% · khối 86,39% | **457 bộ · 84,40% · khối 86,79%** |
+| **Tổng 60 bài** | **1.125 bộ · 82,47% · khối 86,08%** | **1.124 bộ · 82,37% · khối 86,15%** | **1.135 bộ · 83,19% · khối 86,54%** |
 
-Trên tổng 60 bài, `--rot45 --opt` vượt `--rot45` nền **+7 bộ (8 thắng / 1 thua) · +0,63 ± 0,25 pp util (`t = +2,53`) · +0,44 ± 0,09 pp mật độ khối (`t = +4,70`, 44W/16L)** và thắng trên cả 3 tập bài.
+Trên tổng 60 bài, `--rot45 --opt` vượt `--rot45` nền **+10 bộ (10 thắng / 0 thua) · +0,72 ± 0,22 pp util (`t = +3,23`) · +0,45 ± 0,09 pp mật độ khối (`t = +5,03`, 42W/18L)** và thắng trên cả 3 tập bài.
 
 **2. Xoay tự do (`--opt` so với `main` mặc định, 40 bài):**
 
 | Bộ bài (20 bài mỗi bộ) | `main` mặc định | **`--opt`** | Chênh lệch |
 |---|---:|---:|---:|
-| `dev20` | 340 bộ · 84,22% · khối 87,88% | **343 bộ · 85,16% · khối 87,93%** | **+3 bộ (3W/0L) · +0,94 pp** |
-| `files20` (mù, [bench/files20.txt](bench/files20.txt)) | 463 bộ · 85,46% · khối 88,58% | **464 bộ · 85,56% · khối 88,53%** | **+1 bộ (2W/1L) · +0,10 pp** |
-| **Tổng 40 bài** | **803 bộ · 84,84% · khối 88,23%** | **807 bộ · 85,36% · khối 88,23%** | **+4 bộ (5W/1L) · +0,52 pp (`t = +1,72`)** |
+| `dev20` | 340 bộ · 84,22% · khối 87,88% | **343 bộ · 84,84% · khối 87,92%** | **+3 bộ · +0,62 pp** |
+| `files20` (mù, [bench/files20.txt](bench/files20.txt)) | 463 bộ · 85,46% · khối 88,58% | **464 bộ · 85,80% · khối 88,55%** | **+1 bộ · +0,34 pp** |
+| **Tổng 40 bài** | **803 bộ · 84,84% · khối 88,23%** | **807 bộ · 85,32% · khối 88,24%** | **+4 bộ (6W/2L) · +0,48 pp** |
+
+Ở giai đoạn ghép đầu vải (`ends`) xoay tự do trên 40 bài, `--opt` giải thành công **27/32 ca (84,4%)** so với `23/32 (71,9%)` của `main`, đồng thời giảm trung vị độ dài dư của các ca chưa đạt từ **40 mm → 22 mm**.
 
 ## Thuật toán
 

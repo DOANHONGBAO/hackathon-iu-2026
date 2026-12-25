@@ -1092,9 +1092,11 @@ pub fn is_sym(inst: &Inst, b: &Block) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    static OPT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn pressure_finds_the_pair_limiting_the_period() {
+        let _g = OPT_TEST_LOCK.lock().unwrap();
         let inst = Inst::load_rot("../data/stress/example.json", Some((0..8).map(|k| (45 * k) as f64).collect())).unwrap();
         // Two 60 mm rectangles almost fill the period horizontally.
         // The second pair has plenty of room above and below the first.
@@ -1143,6 +1145,7 @@ mod tests {
 
     #[test]
     fn fast_sep_and_viol_match_reference() {
+        let _g = OPT_TEST_LOCK.lock().unwrap();
         let a_base = vec![[-30.0, -15.0], [35.0, -12.0], [28.0, 22.0], [-20.0, 18.0]];
         let b_base = vec![[-25.0, -20.0], [20.0, -18.0], [30.0, 10.0], [-10.0, 25.0], [-30.0, 5.0]];
         let mut r = 0x123456789abcdef1u64;
@@ -1200,9 +1203,9 @@ mod tests {
             ],
         };
         sparrow::sample::OPT.store(false, std::sync::atomic::Ordering::Relaxed);
-        let c_ref = compact_with(&inst, &b, Instant::now() + std::time::Duration::from_secs(2), Opt { sym: true, ..Default::default() });
+        let c_ref = compact_with(&inst, &b, Instant::now() + std::time::Duration::from_secs(5), Opt { sym: true, ..Default::default() });
         sparrow::sample::OPT.store(true, std::sync::atomic::Ordering::Relaxed);
-        let c_fast = compact_with(&inst, &b, Instant::now() + std::time::Duration::from_secs(2), Opt { sym: true, ..Default::default() });
+        let c_fast = compact_with(&inst, &b, Instant::now() + std::time::Duration::from_secs(5), Opt { sym: true, ..Default::default() });
         sparrow::sample::OPT.store(false, std::sync::atomic::Ordering::Relaxed);
         assert!(c_fast.w < b.w && (c_fast.w - c_ref.w).abs() < 0.5, "3-DOF fast {} vs ref {}", c_fast.w, c_ref.w);
         let (check, state) = ctx(&inst, &c_fast.pls, c_fast.w, None);

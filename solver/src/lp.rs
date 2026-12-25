@@ -107,9 +107,29 @@ thread_local! {
 fn ax_slices(bl: &[Bl], u: &[[f64; 8]], n3: usize, xg: &[f64], xl: &[[f64; 2]], out: &mut [f64]) {
     let (w, s) = (xg[n3], xg[n3 + 1]);
     for b in bl {
-        let mut y = [0.0, 0.0, 0.0, w, s, 0.0, 0.0, 0.0];
-        if b.i != NONE { let k = 3 * b.i as usize; y[..3].copy_from_slice(&xg[k..k + 3]); }
-        if b.p != NONE { y[5..7].copy_from_slice(&xl[b.p as usize]); }
+        if b.p == NONE {
+            if b.i != NONE {
+                let k = 3 * b.i as usize;
+                let (x0, x1, x2) = (xg[k], xg[k + 1], xg[k + 2]);
+                for (uu, o) in u[b.a..b.b].iter().zip(&mut out[b.a..b.b]) {
+                    *o = madd(uu[4], s, madd(uu[3], w, madd(uu[2], x2, madd(uu[1], x1, uu[0] * x0))));
+                }
+            } else {
+                for (uu, o) in u[b.a..b.b].iter().zip(&mut out[b.a..b.b]) {
+                    *o = madd(uu[4], s, uu[3] * w);
+                }
+            }
+            continue;
+        }
+        let lp = xl[b.p as usize];
+        if b.i == NONE {
+            for (uu, o) in u[b.a..b.b].iter().zip(&mut out[b.a..b.b]) {
+                *o = madd(uu[6], lp[1], uu[5] * lp[0]);
+            }
+            continue;
+        }
+        let k = 3 * b.i as usize;
+        let y = [xg[k], xg[k + 1], xg[k + 2], w, s, lp[0], lp[1], 0.0];
         for (uu, o) in u[b.a..b.b].iter().zip(&mut out[b.a..b.b]) {
             let mut t = [0.0; 4];
             for c in 0..4 { t[c] = madd(uu[c + 4], y[c + 4], uu[c] * y[c]); }
@@ -122,26 +142,127 @@ fn atz_slices(bl: &[Bl], u: &[[f64; 8]], n3: usize, z: &[f64], out_g: &mut [f64]
     out_g.fill(0.0);
     out_l.fill([0.0; 2]);
     for b in bl {
-        let mut t = [0.0; 8];
-        for (uu, zz) in u[b.a..b.b].iter().zip(&z[b.a..b.b]) {
-            for c in 0..8 { t[c] = madd(uu[c], *zz, t[c]); }
+        if b.p == NONE {
+            if b.i != NONE {
+                let mut t = [0.0; 5];
+                for (uu, &zz) in u[b.a..b.b].iter().zip(&z[b.a..b.b]) {
+                    for c in 0..5 { t[c] = madd(uu[c], zz, t[c]); }
+                }
+                let k = 3 * b.i as usize;
+                out_g[k] += t[0]; out_g[k + 1] += t[1]; out_g[k + 2] += t[2];
+                out_g[n3] += t[3]; out_g[n3 + 1] += t[4];
+            } else {
+                let (mut tw, mut ts) = (0.0, 0.0);
+                for (uu, &zz) in u[b.a..b.b].iter().zip(&z[b.a..b.b]) {
+                    tw = madd(uu[3], zz, tw);
+                    ts = madd(uu[4], zz, ts);
+                }
+                out_g[n3] += tw; out_g[n3 + 1] += ts;
+            }
+            continue;
+        }
+        if b.i == NONE {
+            let (mut t5, mut t6) = (0.0, 0.0);
+            for (uu, &zz) in u[b.a..b.b].iter().zip(&z[b.a..b.b]) {
+                t5 = madd(uu[5], zz, t5);
+                t6 = madd(uu[6], zz, t6);
+            }
+            let y = &mut out_l[b.p as usize];
+            y[0] += t5; y[1] += t6;
+            continue;
+        }
+        let mut t = [0.0; 7];
+        for (uu, &zz) in u[b.a..b.b].iter().zip(&z[b.a..b.b]) {
+            for c in 0..7 { t[c] = madd(uu[c], zz, t[c]); }
         }
         out_g[n3] += t[3];
         out_g[n3 + 1] += t[4];
-        if b.i != NONE { let k = 3 * b.i as usize; for c in 0..3 { out_g[k + c] += t[c]; } }
-        if b.p != NONE { let y = &mut out_l[b.p as usize]; y[0] += t[5]; y[1] += t[6]; }
+        let k = 3 * b.i as usize;
+        out_g[k] += t[0]; out_g[k + 1] += t[1]; out_g[k + 2] += t[2];
+        let y = &mut out_l[b.p as usize];
+        y[0] += t[5]; y[1] += t[6];
     }
 }
 
-fn gram_slices(b: &Bl, u: &[[f64; 8]], d: &[f64]) -> [[f64; 8]; 7] {
-    let mut h = [[0.0; 8]; 7];
-    for (uu, dd) in u[b.a..b.b].iter().zip(&d[b.a..b.b]) {
+/// Accumulate block `b`'s upper-triangle Gram contribution directly into `h`, `gl`, `ll`.
+#[inline(always)]
+fn accum_gram(
+    b: &Bl,
+    u: &[[f64; 8]],
+    d: &[f64],
+    pairs: &[(u32, u32)],
+    iw: usize,
+    is: usize,
+    at: impl Fn(usize, usize) -> usize,
+    h: &mut [f64],
+    gl: &mut [[[f64; 2]; 8]],
+    ll: &mut [[f64; 3]],
+) {
+    if b.p == NONE {
+        if b.i == NONE {
+            let (mut e33, mut e43, mut e44) = (0.0, 0.0, 0.0);
+            for (uu, &dd) in u[b.a..b.b].iter().zip(&d[b.a..b.b]) {
+                let d3 = dd * uu[3];
+                let d4 = dd * uu[4];
+                e33 = madd(uu[3], d3, e33);
+                e43 = madd(uu[3], d4, e43);
+                e44 = madd(uu[4], d4, e44);
+            }
+            h[at(iw, iw)] += e33; h[at(iw, is)] += e43; h[at(is, is)] += e44;
+        } else {
+            let mut e = [0.0f64; 15]; // 00,01,02,11,12,22, 30,31,32,33, 40,41,42,43,44
+            for (uu, &dd) in u[b.a..b.b].iter().zip(&d[b.a..b.b]) {
+                let (u0, u1, u2, u3, u4) = (uu[0], uu[1], uu[2], uu[3], uu[4]);
+                let d0 = dd * u0; let d1 = dd * u1; let d2 = dd * u2; let d3 = dd * u3; let d4 = dd * u4;
+                e[0] = madd(u0, d0, e[0]); e[1] = madd(u1, d0, e[1]); e[2] = madd(u2, d0, e[2]);
+                e[3] = madd(u1, d1, e[3]); e[4] = madd(u2, d1, e[4]); e[5] = madd(u2, d2, e[5]);
+                e[6] = madd(u0, d3, e[6]); e[7] = madd(u1, d3, e[7]); e[8] = madd(u2, d3, e[8]); e[9] = madd(u3, d3, e[9]);
+                e[10] = madd(u0, d4, e[10]); e[11] = madd(u1, d4, e[11]); e[12] = madd(u2, d4, e[12]); e[13] = madd(u3, d4, e[13]); e[14] = madd(u4, d4, e[14]);
+            }
+            let c = 3 * b.i as usize;
+            h[at(c, c)] += e[0]; h[at(c, c + 1)] += e[1]; h[at(c, c + 2)] += e[2];
+            h[at(c + 1, c + 1)] += e[3]; h[at(c + 1, c + 2)] += e[4]; h[at(c + 2, c + 2)] += e[5];
+            h[at(c, iw)] += e[6]; h[at(c + 1, iw)] += e[7]; h[at(c + 2, iw)] += e[8];
+            h[at(c, is)] += e[10]; h[at(c + 1, is)] += e[11]; h[at(c + 2, is)] += e[12];
+            h[at(iw, iw)] += e[9]; h[at(iw, is)] += e[13]; h[at(is, is)] += e[14];
+        }
+        return;
+    }
+    let p = b.p as usize;
+    if b.i == NONE {
+        let (mut l0, mut l1, mut l2) = (0.0, 0.0, 0.0);
+        for (uu, &dd) in u[b.a..b.b].iter().zip(&d[b.a..b.b]) {
+            let d5 = dd * uu[5];
+            let d6 = dd * uu[6];
+            l0 = madd(uu[5], d5, l0);
+            l1 = madd(uu[6], d5, l1);
+            l2 = madd(uu[6], d6, l2);
+        }
+        ll[p][0] += l0; ll[p][1] += l1; ll[p][2] += l2;
+        return;
+    }
+    // Contact block: both piece `b.i` and pair `b.p` active. Only upper-triangle 7x7 needed (28 FMAs/row).
+    let mut e = [[0.0f64; 7]; 7];
+    for (uu, &dd) in u[b.a..b.b].iter().zip(&d[b.a..b.b]) {
         for k in 0..7 {
             let t = dd * uu[k];
-            for c in 0..8 { h[k][c] = madd(uu[c], t, h[k][c]); }
+            for c in k..7 { e[k][c] = madd(uu[c], t, e[k][c]); }
         }
     }
-    h
+    let c = 3 * b.i as usize;
+    h[at(c, c)] += e[0][0]; h[at(c, c + 1)] += e[0][1]; h[at(c, c + 2)] += e[0][2];
+    h[at(c + 1, c + 1)] += e[1][1]; h[at(c + 1, c + 2)] += e[1][2]; h[at(c + 2, c + 2)] += e[2][2];
+    h[at(c, iw)] += e[0][3]; h[at(c + 1, iw)] += e[1][3]; h[at(c + 2, iw)] += e[2][3];
+    h[at(c, is)] += e[0][4]; h[at(c + 1, is)] += e[1][4]; h[at(c + 2, is)] += e[2][4];
+    h[at(iw, iw)] += e[3][3]; h[at(iw, is)] += e[3][4]; h[at(is, is)] += e[4][4];
+    ll[p][0] += e[5][5]; ll[p][1] += e[5][6]; ll[p][2] += e[6][6];
+    let o = if b.i == pairs[p].0 { 0 } else { 3 };
+    let glp = &mut gl[p];
+    glp[o][0] += e[0][5]; glp[o][1] += e[0][6];
+    glp[o + 1][0] += e[1][5]; glp[o + 1][1] += e[1][6];
+    glp[o + 2][0] += e[2][5]; glp[o + 2][1] += e[2][6];
+    glp[6][0] += e[3][5]; glp[6][1] += e[3][6];
+    glp[7][0] += e[4][5]; glp[7][1] += e[4][6];
 }
 
 impl Lp {
@@ -238,29 +359,7 @@ impl Lp {
             wk.ll[..np].fill([1e-10, 0.0, 1e-10]);
             for k in 0..m { wk.d[k] = wk.z[k] / wk.s[k]; }
             for b in &wk.bl {
-                let e = gram_slices(b, &wk.u, &wk.d[..m]);
-                wk.h[at(iw, iw)] += e[3][3]; wk.h[at(iw, is)] += e[4][3]; wk.h[at(is, is)] += e[4][4];
-                if b.i != NONE {
-                    let c = 3 * b.i as usize;
-                    for u in 0..3 {
-                        for v in u..3 { wk.h[at(c + u, c + v)] += e[u][v]; }
-                        wk.h[at(c + u, iw)] += e[3][u];
-                        wk.h[at(c + u, is)] += e[4][u];
-                    }
-                }
-                if b.p != NONE {
-                    let p = b.p as usize;
-                    wk.ll[p][0] += e[5][5]; wk.ll[p][1] += e[5][6]; wk.ll[p][2] += e[6][6];
-                    if b.i != NONE {
-                        let o = if b.i == self.pairs[p].0 { 0 } else { 3 };
-                        for v in 0..3 {
-                            wk.gl[p][o + v][0] += e[v][5];
-                            wk.gl[p][o + v][1] += e[v][6];
-                        }
-                    }
-                    wk.gl[p][6][0] += e[3][5]; wk.gl[p][6][1] += e[3][6];
-                    wk.gl[p][7][0] += e[4][5]; wk.gl[p][7][1] += e[4][6];
-                }
+                accum_gram(b, &wk.u, &wk.d[..m], &self.pairs, iw, is, at, &mut wk.h[..h_len], &mut wk.gl[..np], &mut wk.ll[..np]);
             }
             for p in 0..np {
                 let [a, b, c] = wk.ll[p];
@@ -340,10 +439,13 @@ impl Lp {
                 }
                 al = (max_step(&wk.s[..m], &wk.ds[..m]), max_step(&wk.z[..m], &wk.dz[..m]));
             }
-            let (ap, ad) = (0.995 * al.0, 0.995 * al.1);
+            let (ap, ad) = ((0.995 * al.0).min(1.0), (0.995 * al.1).min(1.0));
             for c in 0..nn { wk.xg[c] += ap * wk.dxg[c]; }
             for p in 0..np { wk.xl[p][0] += ap * wk.dxl[p][0]; wk.xl[p][1] += ap * wk.dxl[p][1]; }
-            for k in 0..m { wk.s[k] += ap * wk.ds[k]; wk.z[k] += ad * wk.dz[k]; }
+            for k in 0..m {
+                wk.s[k] = (wk.s[k] + ap * wk.ds[k]).max(1e-14);
+                wk.z[k] = (wk.z[k] + ad * wk.dz[k]).max(1e-14);
+            }
         }
         None
     }

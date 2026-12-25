@@ -70,10 +70,15 @@ fn reinsert(inst: &Inst, sep: &mut Separator, mut pks: Vec<PItemKey>) {
 }
 
 /// LNS destroy-repair: take 8-20 % of the pieces around a random point (or the worst collisions) and re-insert them
-pub fn lns(inst: &Inst, sep: &mut Separator) {
+pub fn lns(inst: &Inst, sep: &mut Separator) { lns_at(inst, sep, None) }
+
+/// `lns` centred on the piece `at`, down to that piece alone
+pub fn lns_at(inst: &Inst, sep: &mut Separator, at: Option<PItemKey>) {
     let n = sep.prob.layout().placed_items().len();
     let mut v: Vec<(f32, PItemKey)>;
-    let (cx, cy) = {
+    let (cx, cy) = if let Some(k) = at {
+        sep.prob.layout().placed_items()[k].d_transf().translation()
+    } else {
         let worst = sep.prob.layout().placed_items().keys().max_by(|a, b| sep.ct.get_loss(*a).total_cmp(&sep.ct.get_loss(*b))).unwrap();
         let rnd = sep.rng.random_range(0..n);
         let pk = if sep.ct.get_loss(worst) > 0.0 && sep.rng.random_bool(0.5) { worst } else { sep.prob.layout().placed_items().keys().nth(rnd).unwrap() };
@@ -81,7 +86,12 @@ pub fn lns(inst: &Inst, sep: &mut Separator) {
     };
     v = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| { let t = p.d_transf().translation(); ((t.0 - cx).hypot(t.1 - cy), k) }).collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let m = ((n as f32 * sep.rng.random_range(0.04..0.15)) as usize).max(2);
+    let m = if at.is_some() {
+        let top = (n as f32 * 0.12) as usize;
+        sep.rng.random_range(1..=top.max(3))
+    } else {
+        ((n as f32 * sep.rng.random_range(0.04..0.15)) as usize).max(2)
+    };
     let l = if sep.ct.period.is_some() { inst.inner_l() } else { sep.prob.strip_width() };
     let mut pks = vec![];
     for (_, k) in v.into_iter().take(m) {
@@ -154,19 +164,35 @@ fn centre(inst: &Inst, i: usize, dt: DTransformation) -> (f32, f32) {
 }
 
 /// Exchange two free pieces of different types and similar size, each centred on the other one's place and turned to its long axis
-pub fn exchange_free(inst: &Inst, sep: &mut Separator) {
+pub fn exchange_free(inst: &Inst, sep: &mut Separator, first: Option<PItemKey>) {
     let l = sep.prob.strip_width();
     let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
-    for _ in 0..50 {
-        let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
-        let r = inst.items[a.1].area() / inst.items[b.1].area();
-        if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
+    if v.len() < 2 { return; }
+    let swap = |sep: &mut Separator, a: (PItemKey, usize, DTransformation), b: (PItemKey, usize, DTransformation)| {
         let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
         let (ta, tb) = (axis(inst, a.1).1 + a.2.rotation(), axis(inst, b.1).1 + b.2.rotation());
         let half = |s: &mut Separator| if s.rng.random_bool(0.5) { std::f32::consts::PI } else { 0.0 };
         let (ra, rb) = (tb - axis(inst, a.1).1 + half(sep), ta - axis(inst, b.1).1 + half(sep));
         sep.move_item(a.0, centred(inst, a.1, pb, ra, l));
         sep.move_item(b.0, centred(inst, b.1, pa, rb, l));
+    };
+    if let Some(a) = first.and_then(|k| v.iter().find(|x| x.0 == k)).copied() {
+        let partners: Vec<_> = v.iter().copied().filter(|b| {
+            let r = inst.items[a.1].area() / inst.items[b.1].area();
+            a.1 != b.1 && (0.5..2.0).contains(&r)
+        }).collect();
+        if !partners.is_empty() {
+            let b = partners[sep.rng.random_range(0..partners.len())];
+            swap(sep, a, b);
+            return;
+        }
+        // Fallback if `first` has no area-matched partner among free pieces (e.g. unique largest piece).
+    }
+    for _ in 0..50 {
+        let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
+        let r = inst.items[a.1].area() / inst.items[b.1].area();
+        if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
+        swap(sep, a, b);
         return;
     }
 }
@@ -182,11 +208,13 @@ pub fn turn_in_place(inst: &Inst, i: usize, dt: DTransformation, l: f32, rng: &m
 }
 
 /// Turn one or two free pieces about their centroids
-pub fn flip_free(inst: &Inst, sep: &mut Separator) {
+pub fn flip_free(inst: &Inst, sep: &mut Separator, mut first: Option<PItemKey>) {
     let l = sep.prob.strip_width();
     for _ in 0..sep.rng.random_range(1..=2) {
         let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
-        let (pk, idx, dt) = v[sep.rng.random_range(0..v.len())];
+        if v.is_empty() { return; }
+        let r = sep.rng.random_range(0..v.len());
+        let (pk, idx, dt) = first.take().and_then(|k| v.iter().find(|x| x.0 == k)).copied().unwrap_or(v[r]);
         let to = turn_in_place(inst, idx, dt, l, &mut sep.rng);
         sep.move_item(pk, to);
     }
@@ -463,13 +491,14 @@ pub fn tile(inst: &Inst, seq: &[(&Block, usize)]) -> Vec<Pl> {
 pub fn tile_exact(inst: &Inst, b: &Block) -> Vec<Pl> {
     let l = inst.inner_l();
     let m = (l / b.w).ceil() as i32 + 1;
+    let steps = if sparrow::sample::opt() { 128 } else { 32 };
     let mut best: (usize, Vec<Pl>) = (0, vec![]);
-    for q in 0..32 {
+    for q in 0..steps {
         let mut cnt = vec![0usize; inst.pieces.len()];
         let mut out = vec![];
         for j in -1..=m { for (i, dt) in &b.pls {
             let (x, y) = dt.translation();
-            let p = (*i, DTransformation::new(dt.rotation(), (x + (j as f32 - q as f32 / 32.0) * b.w, y)));
+            let p = (*i, DTransformation::new(dt.rotation(), (x + (j as f32 - q as f32 / steps as f32) * b.w, y)));
             if (clamp(inst, p, l).1.translation().0 - p.1.translation().0).abs() < 1e-3 { cnt[*i] += 1; out.push(p); }
         } }
         let n = cnt.iter().zip(&inst.pieces).filter(|(_, p)| p.qty > 0).map(|(c, p)| c / p.qty).min().unwrap_or(0);

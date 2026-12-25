@@ -187,13 +187,26 @@ fn sep_for(inst: &Inst, n: usize, f: usize, l: f32, pls: &[Pl], rng: &mut Xoshir
 }
 
 /// Try to separate the end layout `pls` (first `f` pieces fixed) inside length `l`; up to `tries` disruptions.
-/// `rough`: return the least overlapping layout when they all fail
-fn untangle(inst: &Inst, n: usize, c: &End, l: f32, pls: &[Pl], first: Kick, tries: usize, patience: usize, rough: bool, rng: &mut Xoshiro256PlusPlus, term: &Term) -> Result<Option<End>> {
+/// `rough`: return the least overlapping layout when they all fail. `aim`: contact-force weights of the free pieces
+fn untangle(inst: &Inst, n: usize, c: &End, l: f32, pls: &[Pl], first: Kick, tries: usize, patience: usize, rough: bool, aim: Option<&[f64]>, rng: &mut Xoshiro256PlusPlus, term: &Term) -> Result<Option<End>> {
     use sparrow::util::terminator::Terminator;
     let fr = pls[..c.f].to_vec();
     let mut sep = sep_for(inst, n, c.f, l, pls, rng)?;
     sep.config.iter_no_imprv_limit = patience;
-    match first { Kick::None => {} Kick::Cluster => lns(inst, &mut sep), Kick::Swap => disrupt_solution(&mut sep, &DEFAULT_SPARROW_CONFIG.expl_cfg), Kick::Flip => flip_free(inst, &mut sep), Kick::Exch => exchange_free(inst, &mut sep) }
+    let at = aim.and_then(|w| { // keys of placed_items stay in insertion order of `pls`
+        let sum: f64 = w.iter().sum();
+        if sum <= 0.0 { return None; }
+        let mut u = rng.random::<f64>() * sum;
+        let i = w.iter().position(|w| { u -= w; u < 0.0 })?;
+        sep.prob.layout().placed_items().keys().nth(c.f + i)
+    });
+    match first {
+        Kick::None => {}
+        Kick::Cluster => lns_at(inst, &mut sep, at),
+        Kick::Swap => disrupt_solution(&mut sep, &DEFAULT_SPARROW_CONFIG.expl_cfg),
+        Kick::Flip => flip_free(inst, &mut sep, at),
+        Kick::Exch => exchange_free(inst, &mut sep, at),
+    }
     let mut pool: Vec<(SPSolution, f32)> = vec![];
     for _ in 0..tries {
         let (sol, ct) = sep.separate(term, &mut DummySolListener {});
@@ -239,7 +252,7 @@ fn squeeze(inst: &Inst, n: usize, start: End, seed: u64, fails: usize, dl: Insta
     while !stop() && bad < fails {
         let d = step;
         let mv = stretch(&best, -d, &mut rng);
-        if let Some(e) = untangle(inst, n, &best, best.l - d, &mv, Kick::None, tries, t[3] as usize, false, &mut rng, &term)? { best = e; step = (step * 1.3).min(12.0); bad = 0; } else {
+        if let Some(e) = untangle(inst, n, &best, best.l - d, &mv, Kick::None, tries, t[3] as usize, false, None, &mut rng, &term)? { best = e; step = (step * 1.3).min(12.0); bad = 0; } else {
             step = (step * 0.5).max(min_step); bad += 1;
             if lp_l - best.l > 0.5 { let l = best.l; lp(&mut best); lp_l = best.l; if l - best.l > 0.5 { bad = 0; } }
         }
@@ -252,14 +265,28 @@ fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBo
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let term = Term(dl, hit);
     let stop = || hit.load(Relaxed) || Instant::now() >= dl;
-    let t: Vec<f32> = std::env::var("TUNEH").unwrap_or("10,1,1,15,5,15,8".into()).split(',').map(|x| x.parse().unwrap()).collect(); // widest, tries, temperature mm, patience, repair steps, longest layout and deepest overlap worth repairing
+    let opt = sparrow::sample::opt();
+    let def_tuneh = if opt && !inst.rots.is_empty() { "10,1,1,15,10,15,14" } else { "10,1,1,15,5,15,8" };
+    let t: Vec<f32> = std::env::var("TUNEH").unwrap_or(def_tuneh.into()).split(',').map(|x| x.parse().unwrap()).collect(); // widest, tries, temperature mm, patience, repair steps, longest layout and deepest overlap worth repairing
     let mut best = start.clone();
     let mut cur = start;
-    let km: Vec<f32> = std::env::var("KICKS").unwrap_or("0.3,0.2,0.15".into()).split(',').map(|x| x.parse().unwrap()).collect(); // share of flips, exchanges, swaps; the rest reinserts a cluster
+    let def_kicks = if opt && inst.rots.is_empty() { "0.35,0.25,0.0" } else { "0.3,0.2,0.15" };
+    let km: Vec<f32> = std::env::var("KICKS").unwrap_or(def_kicks.into()).split(',').map(|x| x.parse().unwrap()).collect(); // share of flips, exchanges, swaps; the rest reinserts a cluster
     let (mut nh, mut ok, mut up, t0) = (0, 0, 0, Instant::now());
     let (mut tries, mut good, mut won) = ([0; 5], [0; 5], [0; 5]);
     let (mut ts, mut tr, mut tc) = (0f32, 0f32, 0f32);
-    while !stop() {
+    // Under --opt, aim 90% of kicks at pieces carrying contact force from the moving wall
+    // (2-DOF Lp2 on 45° and 3-DOF Lp on free). On free rotation, drop unguided Swap and exit
+    // stagnant ends after 16 dry hops (proven -8.7 mm, 13W/2L on 24 controlled cases).
+    let guide: f64 = if opt { std::env::var("GUIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9) } else { 0.0 };
+    let def_calm = if opt && inst.rots.is_empty() { 16 } else { usize::MAX };
+    let calm: usize = if opt { std::env::var("CALM").ok().and_then(|v| v.parse().ok()).unwrap_or(def_calm) } else { usize::MAX };
+    let push = |e: &End| if opt && guide > 0.0 {
+        crate::endlp::forces(inst, &e.pls, e.l, e.f, e.left).filter(|f| f.iter().sum::<f64>() > 0.1)
+    } else { None };
+    let mut aim = push(&cur);
+    let mut last = 0usize;
+    while !stop() && nh - last < calm {
         nh += 1;
         let d = rng.random_range(0.0..t[0]);
         let p = stretch(&cur, d, &mut rng);
@@ -268,7 +295,8 @@ fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBo
         let ki = kick as usize; tries[ki] += 1;
 
         let a = Instant::now();
-        let e = untangle(inst, n, &cur, cur.l + d, &p, kick, t[1] as usize, t[3] as usize, true, &mut rng, &term)?;
+        let g = if opt { aim.as_deref().filter(|_| rng.random_bool(guide)) } else { None };
+        let e = untangle(inst, n, &cur, cur.l + d, &p, kick, t[1] as usize, t[3] as usize, true, g, &mut rng, &term)?;
         ts += a.elapsed().as_secs_f32();
         let Some(mut e) = e else { continue };
         if stop() { break; }
@@ -282,9 +310,13 @@ fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBo
         let a = Instant::now();
         compact_end(inst, &mut e, 3.0, &stop);
         tc += a.elapsed().as_secs_f32();
+        if e.l < best.l - 0.05 { last = nh; }
         if e.l < best.l - 0.01 { up += 1; won[ki] += 1; best = e.clone(); }
-        if e.l < cur.l - t[2] * rng.random::<f32>().ln() { cur = e; }
-        if cur.l > best.l + 4.0 * t[2] { cur = best.clone(); }
+        if e.l < cur.l - t[2] * rng.random::<f32>().ln() {
+            cur = e;
+            if cur.l > best.l + 4.0 * t[2] { cur = best.clone(); }
+            aim = push(&cur);
+        }
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("HOPS {nh} separated {ok} better {up} KICKS {tries:?} {good:?} {won:?} secs separation {ts:.1} repair {tr:.1} compaction {tc:.1} in {:.1}s", t0.elapsed().as_secs_f32()); }
     Ok(best)
@@ -318,7 +350,7 @@ fn half_turn(inst: &Inst, from: &End, to: &End, n: usize, seed: u64, dl: Instant
     for more in [0.0, 1.5, 4.0] { // a little extra length when the pattern is not exactly symmetric
         if l + more >= to.l - 0.5 { break; }
         let q = if more > 0.0 { let e = End { pls: p.clone(), f: to.f, l, left: to.left }; stretch(&e, more, &mut rng) } else { p.clone() };
-        if let Some(e) = untangle(inst, n, to, l + more, &q, Kick::None, 2, 40, false, &mut rng, &Term(dl, hit))? { return Ok(Some(e)); }
+        if let Some(e) = untangle(inst, n, to, l + more, &q, Kick::None, 2, 40, false, None, &mut rng, &Term(dl, hit))? { return Ok(Some(e)); }
     }
     Ok(None)
 }
@@ -540,7 +572,7 @@ impl Pool {
                 let (a, c) = (Self::side(inst, b, blk, &v, x0, cap, len / 2.0), Self::side(inst, b, blk, &r, -x1, cap, len / 2.0));
                 if let (Some(a), Some(c)) = (a, c) { new.push(a); new.push(c); }
             } }
-            if self.n % 2 == 0 { // the same end on both sides: every gain counts twice
+            if self.n % 2 == 0 || (sparrow::sample::opt() && inst.pieces.iter().all(|p| (self.n * p.qty) % 2 == 0)) { // the same end on both sides: every gain counts twice
                 for s in [0.0, 0.5] {
                     let c = (s + (self.n / b.k) as f32) * b.w;
                     let mut per: Vec<Vec<(f32, Pl)>> = vec![vec![]; inst.pieces.len()];
@@ -607,7 +639,7 @@ fn carry(inst: &Inst, s: &Side, nb: &Block, blk: usize, n: usize, seed: u64, dl:
     if std::env::var("CARRYSEP").is_err() { return Ok(None); }
     for more in [6.0] {
         let q = if more > 0.0 { stretch(&e, more, &mut rng) } else { e.pls.clone() };
-        if let Some(mut r) = untangle(inst, n, &e, lw + more, &q, Kick::None, 2, 40, false, &mut rng, &Term(dl, hit))? {
+        if let Some(mut r) = untangle(inst, n, &e, lw + more, &q, Kick::None, 2, 40, false, None, &mut rng, &Term(dl, hit))? {
             compact_end(inst, &mut r, 5.0, &|| Instant::now() >= dl);
             return Ok(Some(Side { e: r, x0: w1 - more, l0: lw + more, xc, blk, cnt, busy: 0, runs: 2, dry: 0, wide: s.wide }));
         }
@@ -638,11 +670,17 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     if pool.pairs.is_empty() { return Ok(None); }
     for s in pool.sides.iter_mut() { s.busy = 0; s.dry = 0; }
     pool.tested = f32::MAX;
-    pool.tried.clear(); let total = (dl - Instant::now()).as_secs_f32();
-    pool.sheet = (0, f32::MAX, if pool.sheet.2 > 0.0 { pool.sheet.2 } else { env("SQ", 30.0) }, pool.sheet.3);
+    pool.tried.clear();
+    let total = (dl - Instant::now()).as_secs_f32();
+    let sq_init = env("SQ", if sparrow::sample::opt() && !inst.rots.is_empty() { 36.0 } else { 30.0 });
+    if sparrow::sample::opt() && pool.blocks.len() > old {
+        pool.sheet.2 = pool.sheet.2.max(sq_init);
+    }
+    pool.sheet = (0, f32::MAX, if pool.sheet.2 > 0.0 { pool.sheet.2 } else { sq_init }, pool.sheet.3);
     if log { eprintln!("  {} ends, {} pairs ({} with the same end twice), shortest over {:.1}", pool.sides.len(), pool.pairs.len(), pool.pairs.iter().filter(|c| c.i == c.j).count(), pool.length() - l); }
     let lock = std::sync::Mutex::new(std::mem::take(pool));
     let hit = AtomicBool::new(false);
+    let late_probed = AtomicBool::new(false);
     let r: Vec<Option<Vec<Pl>>> = crate::par(th, |i| {
         let mut round = 0u64;
         while Instant::now() < dl && !hit.load(Relaxed) {
@@ -669,11 +707,19 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
             // that are nearly as short in the last part, and with all threads when there is time for one squeeze only
             let job = { let mut g = lock.lock().unwrap(); let left = (dl - Instant::now()).as_secs_f32();
                 let (best, last) = (g.length() - l, left < 1.6 * g.sqsec);
-                if best > 0.0 && best < g.sheet.2 + 1.0 && g.sheet.0 < if last { th } else { (th / 3).max(1) } && left > 0.3 * g.sqsec {
-                    let mut c: Vec<(f32, usize)> = g.pairs.iter().enumerate().map(|(x, c)| (g.len(c) - l, x)).filter(|c| c.0 < best + if left < 0.4 * total { 6.0 } else { 0.01 } && c.0 < g.sheet.2 + 1.0).collect();
+                let opt = sparrow::sample::opt();
+                let free_opt = opt && inst.rots.is_empty();
+                let late_sq = opt && !late_probed.load(Relaxed) && (!free_opt || left > 4.0) && (left < 0.28 * total || left < (2.5 * g.sqsec).max(3.5));
+                let sq_lim = if late_sq { (g.sheet.2 + 1.0).max(48.0) } else { g.sheet.2 + 1.0 };
+                let min_left = if free_opt { (0.5 * g.sqsec).max(2.0) } else { 0.3 * g.sqsec };
+                if best > 0.0 && best < sq_lim && g.sheet.0 < if last { th } else { (th / 3).max(1) } && left > min_left {
+                    let mut c: Vec<(f32, usize)> = g.pairs.iter().enumerate().map(|(x, c)| (g.len(c) - l, x)).filter(|c| c.0 < best + if left < 0.4 * total { 6.0 } else { 0.01 } && c.0 < sq_lim).collect();
                     c.sort_by(|a, b| a.0.total_cmp(&b.0));
                     let c = c.into_iter().find(|(o, x)| { let c = &g.pairs[*x]; g.tried.iter().all(|t| (t.0, t.1) != (c.i.min(c.j), c.i.max(c.j)) || *o < t.2 - 0.7) });
-                    c.map(|(over, x)| { let c = &g.pairs[x]; let (t, q) = ((c.i.min(c.j), c.i.max(c.j), over), g.layout(inst, c)); g.sheet.0 += 1; g.tried.push(t); (q, over) })
+                    c.map(|(over, x)| {
+                        if over >= g.sheet.2 + 1.0 { late_probed.store(true, Relaxed); }
+                        let c = &g.pairs[x]; let (t, q) = ((c.i.min(c.j), c.i.max(c.j), over), g.layout(inst, c)); g.sheet.0 += 1; g.tried.push(t); (q, over)
+                    })
                 } else { None } };
             if let Some((q, over)) = job {
                 if let Ok(f) = std::env::var("SQDUMP") { // dev: the shortest fabrics of this moment
@@ -689,10 +735,24 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 let mut sh = crate::compact::Sheet::new(inst, &q, l + over, true, sq_ltol, seed + round, 0.02);
                 sh.shrink(l, 8.0, sq_tr1, &stop);
                 let sec = t.elapsed().as_secs_f32();
-                let jig_thresh = if sparrow::sample::opt() { 2.0 } else { 0.8 };
+                let jig_thresh = if sparrow::sample::opt() { 2.5 } else { 0.8 };
                 let jig_max = if sparrow::sample::opt() { 10 } else { 8 };
                 if sh.len() - l < jig_thresh { for _ in 0..jig_max { if stop() || sh.len() <= l { break; } sh.jig(l, 4.0, sq_tr1, &stop); } } // random pushes give a few tenths of a millimetre
-                let (p, w) = (sh.layout(&q), sh.len());
+                let (mut p, mut w) = (sh.layout(&q), sh.len());
+                // Exact zero-corner-filling follow-up when within 3 mm: removes the 0.02 mm corner inflation.
+                if sparrow::sample::opt() && w > l && w - l <= 3.0 && !stop() {
+                    let rem_s = dl.saturating_duration_since(Instant::now()).as_secs_f32();
+                    if rem_s >= 0.8 {
+                        let ex_dl = (Instant::now() + Duration::from_secs_f32(rem_s.min(1.5))).min(dl);
+                        let stop_ex = || hit.load(Relaxed) || Instant::now() >= ex_dl;
+                        let mut sh2 = crate::compact::Sheet::new(inst, &p, w, true, 0.02, seed + round + 17, 0.0);
+                        sh2.shrink(l, 2.0, 0.03, &stop_ex);
+                        if sh2.len() < w {
+                            p = sh2.layout(&p);
+                            w = sh2.len();
+                        }
+                    }
+                }
                 let done = Instant::now() < dl && !hit.load(Relaxed);
                 let mut g = lock.lock().unwrap();
                 g.sheet.0 -= 1; if done { g.sqsec = g.sqsec.max(sec); }
@@ -701,17 +761,33 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 let ok = w <= l && inst.export(&inst.shapes(&p)).0 >= n;
                 if log { eprintln!("  {:.1}s SQUEEZE over {over:.1} -> {:.1} in {:.1}s {}", t0.elapsed().as_secs_f32(), w - l, t.elapsed().as_secs_f32(), if ok { "valid" } else if w <= l { "NOT VALID" } else { "" }); }
                 if ok { hit.store(true, Relaxed); return Some(p); }
-                // Near-miss rescue: if whole-sheet LP squeezed within 2.5 mm of the fabric length,
-                // clamp into [0, l] and let Sparrow LNS untangle the tiny leftover seam overlap.
-                if sparrow::sample::opt() && w > l && w - l <= 2.5 && !stop() {
+                // Near-miss rescue: uniformly scale x by l/w (spreading a few mm over all sets
+                // instead of jamming the right wall), try fast LP resolve, then Sparrow LNS.
+                if sparrow::sample::opt() && w > l && w - l <= 5.5 && !stop() {
                     let rem_s = dl.saturating_duration_since(Instant::now()).as_secs_f32();
-                    if rem_s >= 1.4 {
-                        let clamped: Vec<Pl> = p.iter().map(|&pl| clamp(inst, pl, l)).collect();
-                        let res_dl = (Instant::now() + Duration::from_secs_f32(rem_s.min(2.2))).min(dl);
-                        if let Ok(Some(fixed)) = attempt(inst, n, &clamped, &[], 1, seed + round * 31 + i as u64, res_dl, Disrupt::Lns) {
+                    if rem_s >= 1.2 {
+                        let scale = (l / w).min(1.0);
+                        let pressed: Vec<Pl> = p.iter().map(|&(idx, dt)| {
+                            let (x, y) = dt.translation();
+                            clamp(inst, (idx, DTransformation::new(dt.rotation(), (x * scale, y))), l)
+                        }).collect();
+                        let lp_dl = (Instant::now() + Duration::from_secs_f32((rem_s * 0.35).min(1.0))).min(dl);
+                        if let Some(fixed) = crate::compact::resolve(inst, &pressed, &|| hit.load(Relaxed) || Instant::now() >= lp_dl) {
                             if inst.export(&inst.shapes(&fixed)).0 >= n {
                                 hit.store(true, Relaxed);
                                 return Some(fixed);
+                            }
+                        }
+                        if !stop() {
+                            let rem2 = dl.saturating_duration_since(Instant::now()).as_secs_f32();
+                            if rem2 >= 0.9 {
+                                let res_dl = (Instant::now() + Duration::from_secs_f32(rem2.min(2.4))).min(dl);
+                                if let Ok(Some(fixed)) = attempt(inst, n, &pressed, &[], 1, seed + round * 31 + i as u64, res_dl, Disrupt::Lns) {
+                                    if inst.export(&inst.shapes(&fixed)).0 >= n {
+                                        hit.store(true, Relaxed);
+                                        return Some(fixed);
+                                    }
+                                }
                             }
                         }
                     }
@@ -719,23 +795,29 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 continue;
             }
             round += 1;
-            let (x, e, kind) = {
+            let (x, e, kind, deepened) = {
                 let mut g = lock.lock().unwrap();
                 // least remaining length first, with a handicap for ends without recent gains and the usual first gains assumed for ends not searched yet
                 let f = |c: &Couple, x: usize| { let r = |s: &Side| match s.runs { 0 => 1.0, 1 => 0.4, _ => 0.0 }; let s = &g.sides[x];
                     g.len(c) + dryc * s.dry as f32 + 0.1 * s.runs as f32 - bonus * (r(&g.sides[c.i]) + r(&g.sides[c.j])) + crowd * s.busy as f32 };
                 let Some((_, x)) = g.pairs.iter().flat_map(|c| [(f(c, c.i), c.i), (f(c, c.j), c.j)]).filter(|(_, x)| g.sides[*x].busy == 0 || crowd > 0.0 && g.sides[*x].busy < 3 && g.sides[*x].runs > 1).min_by(|a, b| a.0.total_cmp(&b.0)) else { drop(g); std::thread::sleep(Duration::from_millis(5)); continue };
                 // an end that does not get shorter any more: release more of the pattern
+                let mut deepened = false;
                 if g.sides[x].busy == 0 && g.sides[x].dry >= 2 && g.sides[x].wide < wmax {
-                    if let Some(mut d) = deepen(inst, &g.sides[x], &g.blocks[g.sides[x].blk], wstep * inst.dmax) { d.wide += 1; d.dry = 1; g.sides[x] = d; }
+                    if let Some(mut d) = deepen(inst, &g.sides[x], &g.blocks[g.sides[x].blk], wstep * inst.dmax) { d.wide += 1; d.dry = 1; g.sides[x] = d; deepened = true; }
                 }
                 let s = &mut g.sides[x];
                 s.busy += 1; s.runs += 1;
-                (x, s.e.clone(), if s.runs == 1 { 2 } else if s.runs == 2 || s.dry % 4 == 3 { 0 } else { 1 })
+                (x, s.e.clone(), if s.runs == 1 { 2 } else if s.runs == 2 || s.dry % 4 == 3 { 0 } else { 1 }, deepened)
             };
             let (sd, end) = (seed * 1000 + 100 * i as u64 + round, (Instant::now() + slice).min(dl));
             let l1 = e.l;
-            let e = if kind == 2 { let mut e = e; compact_end(inst, &mut e, 5.0, &|| Instant::now() >= end); e } else if kind == 1 { hop(inst, n, e, sd, end, &hit).ok()? } else { squeeze(inst, n, e, sd, 99, end, &hit).ok()? };
+            let mut e = e;
+            if sparrow::sample::opt() && deepened && kind != 2 {
+                // Immediately harvest LP compression from the newly freed pattern pieces before hopping.
+                compact_end(inst, &mut e, 5.0, &|| Instant::now() >= end);
+            }
+            let e = if kind == 2 { compact_end(inst, &mut e, 5.0, &|| Instant::now() >= end); e } else if kind == 1 { hop(inst, n, e, sd, end, &hit).ok()? } else { squeeze(inst, n, e, sd, 99, end, &hit).ok()? };
             let mut g = lock.lock().unwrap();
             let s = &mut g.sides[x];
             s.busy -= 1;
@@ -805,4 +887,35 @@ pub fn dev_sq(file: &str, dump: &str, time: f32, seed: u64, th: usize) -> Result
         println!("SQ {} v {v:?} pieces {} over {:.1} gain {:.2} in {ta:.2}s ({la} programmes); pushes {up} better, gain {:.2} after {:.1}s {} -> over {:.2} sets {n}/{}", dump.rsplit(['/', '\\']).next().unwrap(), pls.len(), s.over, d.l + s.over - a, d.l + s.over - q.len(), t.elapsed().as_secs_f32(), hist.join(" "), q.len() - d.l, d.n);
     });
     std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Swapping large pieces must not panic when every large piece (or all/all-but-one pieces) are frozen.
+    #[test]
+    fn swap_without_large() {
+        let inst = Inst::load("../data/stress/concave.json").unwrap();
+        let mut rng = Xoshiro256PlusPlus::seed_from_u64(1);
+        let mut p: Vec<Pl> = vec![];
+        let mut x = 10.0f32;
+        for (i, pc) in inst.pieces.iter().enumerate() {
+            let b = inst.items[i].shape_cd().bbox();
+            let bw = b.x_max - b.x_min;
+            for _ in 0..pc.qty {
+                p.push((i, DTransformation::new(0.0, (x - b.x_min, 10.0 - b.y_min))));
+                x += bw + 10.0;
+            }
+        }
+        p.sort_by(|a, b| inst.items[b.0].area().total_cmp(&inst.items[a.0].area()));
+        let l = x + 100.0;
+        for free in [p.len().min(3), 1, 0] {
+            let mut s = sep_for(&inst, 1, p.len() - free, l, &p, &mut rng).unwrap();
+            for _ in 0..20 { disrupt_solution(&mut s, &DEFAULT_SPARROW_CONFIG.expl_cfg); }
+            let q = to_pls(&s.prob.save());
+            assert_eq!(q.len(), p.len());
+            assert!(p[..p.len() - free].iter().all(|a| q.iter().any(|b| a.0 == b.0 && a.1.translation() == b.1.translation())));
+        }
+    }
 }

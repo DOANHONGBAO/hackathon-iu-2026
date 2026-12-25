@@ -59,6 +59,10 @@ fn frcp(x: F) -> F { F::splat(1.0) / x }
 
 impl Geo {
     pub fn load(&mut self, s: &SPolygon) {
+        self.load_with(s, false);
+    }
+
+    pub fn load_with(&mut self, s: &SPolygon, dop: bool) {
         let v = s.vertices();
         self.n = v.len();
         let len = (self.n + 1).next_multiple_of(L) + L;
@@ -76,17 +80,17 @@ impl Geo {
         self.pr.clear(); self.pr.extend(p.iter().map(|c| c.radius)); self.pr.resize(len, 0.0);
         let b = s.bbox();
         self.bb = [b.x_min, b.y_min, b.x_max, b.y_max];
-        if crate::sample::opt() {
-            let mut dop = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        if dop {
+            let mut d = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
             for p in v {
                 let u = p.0 + p.1;
                 let w = p.0 - p.1;
-                dop[0] = dop[0].min(u);
-                dop[1] = dop[1].min(w);
-                dop[2] = dop[2].max(u);
-                dop[3] = dop[3].max(w);
+                d[0] = d[0].min(u);
+                d[1] = d[1].min(w);
+                d[2] = d[2].max(u);
+                d[3] = d[3].max(w);
             }
-            self.dop = dop;
+            self.dop = d;
         }
         self.poi = (s.poi().center.0, s.poi().center.1);
         self.pen = s.surrogate().convex_hull_area.sqrt().sqrt();
@@ -121,8 +125,13 @@ impl Geo {
     }
 
     #[inline(always)]
-    fn rotate_from(&mut self, r: &Geo, sc: (f32, f32)) {
-        if crate::sample::opt() {
+    pub(crate) fn rotate_from_plain(&mut self, r: &Geo, sc: (f32, f32)) {
+        self.rotate_from_inner::<false>(r, sc);
+    }
+
+    #[inline(always)]
+    fn rotate_from(&mut self, r: &Geo, sc: (f32, f32), dop: bool) {
+        if dop {
             self.rotate_from_inner::<true>(r, sc);
         } else {
             self.rotate_from_inner::<false>(r, sc);
@@ -159,7 +168,7 @@ fn poles_hit(a: &Geo, d: (f32, f32), b: &Geo, m: usize) -> bool {
 
 /// Loss of a collision; None when it exceeds `max`
 #[inline(always)]
-fn quantify(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
+pub(crate) fn quantify(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
     let t = crate::prof::now();
     let r = quantify_(a, d, b, max);
     crate::prof::add(5, t);
@@ -319,7 +328,7 @@ fn collide(a: &Geo, d: (f32, f32), ab: [f32; 4], b: &Geo) -> bool {
 }
 
 #[derive(Default)]
-struct Slot { dt: Option<(usize, DTransformation)>, g: Geo }
+struct Slot { dt: Option<(usize, DTransformation, bool)>, g: Geo }
 struct RotEntry { shape: std::sync::Arc<SPolygon>, base: Geo, rots: Vec<(f32, Geo)> }
 /// Geometry of the placed items by slot number; valid while type and pose are unchanged
 #[derive(Default)]
@@ -339,24 +348,23 @@ fn slot(pk: PItemKey) -> usize { (pk.data().as_ffi() & 0xffff_ffff) as usize }
 impl Scratch {
     /// Geometry of placed item `pk`, loaded on first use
     #[inline(always)]
-    fn load(&mut self, l: &Layout, pk: PItemKey) {
+    fn load(&mut self, l: &Layout, pk: PItemKey, dop: bool) {
         let i = slot(pk);
         if i >= self.slots.len() { self.slots.resize_with(i + 8, Default::default); }
         let pi = &l.placed_items()[pk];
-        let key = (pi.item().idx(), pi.d_transf());
+        let key = (pi.item().idx(), pi.d_transf(), dop);
         let s = &mut self.slots[i];
-        if s.dt != Some(key) { s.g.load(pi.shape()); s.dt = Some(key); }
+        if s.dt != Some(key) { s.g.load_with(pi.shape(), dop); s.dt = Some(key); }
     }
     /// Boxes of all other items and their images: entry (slot, x offset, weight)
-    fn neighbours(&mut self, l: &Layout, me: PItemKey, p: Option<Period>, w: impl Fn(PItemKey) -> f32) {
+    fn neighbours(&mut self, l: &Layout, me: PItemKey, p: Option<Period>, opt: bool, w: impl Fn(PItemKey) -> f32) {
         for b in &mut self.bx { b.clear(); }
         for b in &mut self.bd { b.clear(); }
         self.ent.clear();
         let (lo, hi) = match p { Some(p) => (p.m - p.d, p.m + p.w + p.d), None => (f32::MIN, f32::MAX) };
-        let opt = crate::sample::opt();
         for (pk, _) in l.placed_items() {
             if pk == me { continue; }
-            self.load(l, pk);
+            self.load(l, pk, opt);
             let (i, wt) = (slot(pk), w(pk));
             let b = self.slots[i].g.bb;
             let dp = self.slots[i].g.dop;
@@ -404,12 +412,51 @@ impl Scratch {
     }
 }
 
+/// Pad flat box arrays to a multiple of SIMD width `L` with empty-interval sentinels.
+pub(crate) fn pad_boxes(bx: &mut [Vec<f32>; 4]) {
+    let len = bx[0].len().next_multiple_of(L);
+    for (v, x) in bx.iter_mut().zip([f32::MAX, f32::MAX, f32::MIN, f32::MIN]) { v.resize(len, x); }
+}
+
+/// Container and periodic self-overlap loss for a piece with bounding box `bb`.
+#[inline(always)]
+pub(crate) fn outside(bb: [f32; 4], c: Rect, period: Option<Period>, pen2_wc: f32) -> (f32, bool) {
+    let (mut loss, mut any) = (0.0f32, false);
+    if let Some(p) = period {
+        let over = bb[2] - bb[0] - p.w;
+        if over > 0.0 { any = true; loss += 2.0 * ((over + 1.0) * (bb[3] - bb[1])).sqrt() * pen2_wc; }
+    }
+    if !(c.x_min < bb[0] && bb[2] < c.x_max && c.y_min < bb[1] && bb[3] < c.y_max) {
+        any = true;
+        let (ix, iy) = (bb[2].min(c.x_max) - bb[0].max(c.x_min), bb[3].min(c.y_max) - bb[1].max(c.y_min));
+        let a = (bb[2] - bb[0]) * (bb[3] - bb[1]);
+        let o = if ix > 0.0 && iy > 0.0 { (a - ix * iy).max(0.0) + 0.0001 * a } else {
+            a + (((bb[0] + bb[2]) - (c.x_min + c.x_max)) / 2.0).hypot(((bb[1] + bb[3]) - (c.y_min + c.y_max)) / 2.0)
+        };
+        loss += 2.0 * o.sqrt() * pen2_wc;
+    }
+    (loss, any)
+}
+
+/// Standalone SIMD AABB-only overlap filter over padded flat arrays.
+#[inline(always)]
+pub(crate) fn overlapping_aabb_boxes(bx: &[Vec<f32>; 4], b: [f32; 4], out: &mut [u32]) -> usize {
+    let q = b.map(F::splat);
+    let mut n = 0;
+    for i in (0..bx[0].len()).step_by(L) {
+        let mut m = (ld(&bx[0], i).simd_le(q[2]) & ld(&bx[2], i).simd_ge(q[0]) & ld(&bx[1], i).simd_le(q[3]) & ld(&bx[3], i).simd_ge(q[1])).to_bitmask();
+        while m != 0 { let j = m.trailing_zeros() as usize; m &= m - 1; if n < out.len() { out[n] = (i + j) as u32; n += 1; } }
+    }
+    n
+}
+
 pub struct FastEvaluator<'a> {
     s: Scratch,
     rot: f32,
     bank_slot: usize,
     last_idx: Option<usize>,
     use_bank: bool,
+    use_dop: bool,
     is_continuous: bool,
     cont: Rect,
     wc: f32,
@@ -423,29 +470,30 @@ impl<'a> FastEvaluator<'a> {
     pub fn new(l: &'a Layout, item: &'a Item, me: PItemKey, ct: &'a CollisionTracker) -> Self {
         let t = crate::prof::now();
         let mut s = SCR.with_borrow_mut(|v| v.pop()).unwrap_or_default();
+        let use_dop = crate::sample::opt();
         let is_discrete_small = matches!(item.allowed_orientations().rotations(), jagua_rs::geometry::geo_enums::RotationRange::Discrete(a) if a.len() <= 8);
         let is_continuous = matches!(item.allowed_orientations().rotations(), jagua_rs::geometry::geo_enums::RotationRange::Continuous);
-        let use_bank = crate::sample::opt() && (is_discrete_small || is_continuous);
+        let use_bank = use_dop && (is_discrete_small || is_continuous);
         let bank_slot = item.idx() % 64;
         let pen2 = if use_bank {
             if s.rot_bank.len() < 64 { s.rot_bank.resize_with(64, || None); }
             let slot = &mut s.rot_bank[bank_slot];
             if slot.as_ref().is_none_or(|e| !std::sync::Arc::ptr_eq(&e.shape, item.shape_cd())) {
                 let mut base = Geo::default();
-                base.load(item.shape_cd());
+                base.load_with(item.shape_cd(), use_dop);
                 *slot = Some(RotEntry { shape: item.shape_cd().clone(), base, rots: Vec::with_capacity(16) });
             }
             let pen = slot.as_ref().unwrap().base.pen;
             pen * pen
         } else {
-            s.base.load(item.shape_cd());
+            s.base.load_with(item.shape_cd(), use_dop);
             s.rot.clone_from(&s.base);
             s.base.pen * s.base.pen
         };
-        s.neighbours(l, me, ct.period, |pk| ct.get_pair_weight(me, pk));
+        s.neighbours(l, me, ct.period, use_dop, |pk| ct.get_pair_weight(me, pk));
         crate::prof::add(11, t);
         let init_rot = if use_bank { f32::NAN } else { 0.0 };
-        Self { s, rot: init_rot, bank_slot, last_idx: None, use_bank, is_continuous, cont: l.container().outer_cd().bbox(), wc: ct.get_container_weight(me), pen2, period: ct.period, n: 0, _l: std::marker::PhantomData }
+        Self { s, rot: init_rot, bank_slot, last_idx: None, use_bank, use_dop, is_continuous, cont: l.container().outer_cd().bbox(), wc: ct.get_container_weight(me), pen2, period: ct.period, n: 0, _l: std::marker::PhantomData }
     }
     #[inline(always)]
     fn eval(&mut self, dt: DTransformation, ub: Option<SampleEval>) -> SampleEval {
@@ -472,21 +520,21 @@ impl<'a> FastEvaluator<'a> {
                         Some(pos)
                     } else if entry.rots.len() < 16 {
                         let mut g_rot = entry.base.clone();
-                        if r != 0.0 { g_rot.rotate_from(&entry.base, r.sin_cos()); }
+                        if r != 0.0 { g_rot.rotate_from(&entry.base, r.sin_cos(), self.use_dop); }
                         entry.rots.push((r, g_rot));
                         Some(entry.rots.len() - 1)
                     } else {
                         if s.rot.x.len() != entry.base.x.len() || s.rot.px.len() != entry.base.px.len() {
                             s.rot.clone_from(&entry.base);
                         }
-                        s.rot.rotate_from(&entry.base, r.sin_cos());
+                        s.rot.rotate_from(&entry.base, r.sin_cos(), self.use_dop);
                         None
                     }
                 } else {
                     if s.rot.x.len() != entry.base.x.len() || s.rot.px.len() != entry.base.px.len() {
                         s.rot.clone_from(&entry.base);
                     }
-                    s.rot.rotate_from(&entry.base, r.sin_cos());
+                    s.rot.rotate_from(&entry.base, r.sin_cos(), self.use_dop);
                     None
                 };
                 self.rot = r;
@@ -494,7 +542,7 @@ impl<'a> FastEvaluator<'a> {
                 idx
             }
         } else {
-            if r != self.rot { let (a, b) = (&mut s.rot, &s.base); a.rotate_from(b, r.sin_cos()); self.rot = r; }
+            if r != self.rot { let (a, b) = (&mut s.rot, &s.base); a.rotate_from(b, r.sin_cos(), self.use_dop); self.rot = r; }
             None
         };
         let g: &Geo = match g_idx {
@@ -519,7 +567,7 @@ impl<'a> FastEvaluator<'a> {
         }
         if loss > bound { return SampleEval::Invalid; }
         let mut c = [0u32; 256];
-        let n = if crate::sample::opt() {
+        let n = if self.use_dop {
             let du = d.0 + d.1;
             let dv = d.0 - d.1;
             let gd = [g.dop[0] + du - 1e-3, g.dop[1] + dv - 1e-3, g.dop[2] + du + 1e-3, g.dop[3] + dv + 1e-3];
@@ -576,17 +624,17 @@ impl SampleEvaluator for FastEvaluator<'_> {
 /// Losses of placed item `pk` with every other item it collides with (summed over the periodic images), and with the container
 pub fn losses(l: &Layout, pk: PItemKey, p: Option<Period>, mut f: impl FnMut(PItemKey, f32)) -> f32 {
     let mut s = SCR.with_borrow_mut(|v| v.pop()).unwrap_or_default();
-    s.load(l, pk);
+    let use_dop = crate::sample::opt();
+    s.load(l, pk, use_dop);
     let me = &s.slots[slot(pk)].g;
     let mut a = std::mem::take(&mut s.rot); a.clone_from(me);
     let sh = l.placed_items()[pk].shape();
     let mut cont = p.map_or(0.0, |p| p.self_loss(sh));
     let c = l.container().outer_cd().bbox();
     if !(c.x_min < a.bb[0] && a.bb[2] < c.x_max && c.y_min < a.bb[1] && a.bb[3] < c.y_max) { cont += quantify_collision_poly_container(sh, c); }
-    let use_dop = crate::sample::opt();
     for (q, _) in l.placed_items() {
         if q == pk { continue; }
-        s.load(l, q);
+        s.load(l, q, use_dop);
         let b = &s.slots[slot(q)].g;
         let mut t = 0.0;
         for o in std::iter::once(0.0).chain(p.iter().flat_map(|p| p.offsets())) {
@@ -609,7 +657,7 @@ pub fn losses_all(l: &Layout, p: Option<Period>, ot: &mut CollisionTracker) {
     let c = l.container().outer_cd().bbox();
     let mut items: Vec<(PItemKey, usize, usize)> = Vec::with_capacity(l.placed_items().len());
     for (pk, _) in l.placed_items() {
-        s.load(l, pk);
+        s.load(l, pk, true);
         items.push((pk, slot(pk), ot.pk_idx_map[pk]));
     }
     for (pk, sl, idx) in &items {

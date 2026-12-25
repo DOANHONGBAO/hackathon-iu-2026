@@ -26,6 +26,20 @@ fn main() -> anyhow::Result<()> {
         sparrow::sample::OPT.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let inst = Inst::load(&a[1])?;
+    #[cfg(feature = "simd")]
+    if sparrow::sample::opt()
+        && sparrow::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed)
+        && !inst.rots.is_empty()
+        && inst.rots.iter().all(|&deg| sparrow::eval::nfp45::turned8(deg.to_radians()).is_some())
+        && std::env::var("NFP45").map_or(true, |v| v != "0")
+    {
+        let shapes: Vec<_> = inst.items.iter().map(|i| i.shape_cd().as_ref()).collect();
+        let default_cells = if shapes.len() <= 10 { 4096.0 } else if shapes.len() <= 14 { 2048.0 } else { 1024.0 };
+        let cells: f64 = std::env::var("NFP45_CELLS").ok().and_then(|v| v.parse().ok()).unwrap_or(default_cells);
+        if let Some(tab) = sparrow::eval::nfp45::Tables::new(&shapes, cells) {
+            let _ = sparrow::eval::nfp45::TAB.set(tab);
+        }
+    }
     // Mix cheaper, minimum-bbox 4-angle starts with full-grid starts. Never widen
     // the input's rotation set, even for a temporary search instance.
     let explicit_coarse = a.iter().any(|x| x == "--coarse");
@@ -217,6 +231,7 @@ fn main() -> anyhow::Result<()> {
     let nv = best.0;
     std::fs::write(&out, &best.1)?;
     println!("{}", serde_json::json!({"file": a[1].rsplit(['/', '\\']).next(), "mode": mode, "seed": seed, "n_search": n.max(nv), "n": nv, "ub": ub, "util": nv as f64 / ub, "sec": t0.elapsed().as_secs_f32(), "log": log}));
+    sparrow::prof::show();
     std::process::exit(0); // do not wait for the watchdog
 }
 
@@ -334,7 +349,7 @@ fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u6
     let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let tend = envf("TEND", 0.20);
     let sp1 = envf("SP1", if free { 0.65 } else { 0.55 });
-    let sp2 = envf("SP2", -0.30);
+    let sp2 = envf("SP2", -0.35);
     let stale_lim = std::env::var("STALE").ok().and_then(|v| v.parse().ok()).unwrap_or(if free { 5u32 } else { 4u32 });
     // In free rotation k2 dominates on most files (only small sets benefit from dedicated k4 waves);
     // in discrete rotation k4 frequently unlocks denser basins up to ~96 pieces.
@@ -400,7 +415,18 @@ fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u6
             } else { tile(inst, &[(b0, n / b0.k)]) };
             let fresh: Vec<Pl> = (base.len() / per_set..n).flat_map(|j| extra_set(inst, seed + round * 7 + n as u64 + j as u64)).collect();
             match attempt(inst, n, &base, &fresh, th, seed + round * 7 + n as u64, at((now() + time * 0.025).min(hard_end)), Disrupt::Swap)? {
-                Some(p) => { offer(inst, &p); *best = (n, p); note(format!("n={n}")); }
+                Some(p) => {
+                    let got = offer(inst, &p);
+                    if got >= n {
+                        *best = (got, p); note(format!("n={got}"));
+                    } else if let Some(q) = compact::resolve(inst, &p, &|| now() >= hard_end) {
+                        let got2 = offer(inst, &q);
+                        if got2 > best.0 { *best = (got2, q); note(format!("n={got2}")); } else { miss = n; }
+                    } else {
+                        if got > best.0 { *best = (got, p); }
+                        miss = n;
+                    }
+                }
                 None => miss = n,
             }
         }
@@ -434,10 +460,19 @@ fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u6
         };
         if pool.sets() == n { note(format!("{:.0} mm too long", pool.length() - l)); }
         if let Some(p) = res {
-            offer(inst, &p);
-            *best = (n, p);
-            note(format!("n={n} (ends)"));
-            return Ok(true);
+            let got = offer(inst, &p);
+            if got >= n {
+                *best = (got, p);
+                note(format!("n={got} (ends)"));
+                return Ok(true);
+            } else if let Some(q) = compact::resolve(inst, &p, &|| Instant::now() >= dl) {
+                let got2 = offer(inst, &q);
+                if got2 > best.0 {
+                    *best = (got2, q);
+                    note(format!("n={got2} (ends)"));
+                    return Ok(true);
+                }
+            }
         }
         Ok(false)
     };
@@ -491,8 +526,11 @@ fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u6
         }
 
         // Launch a brand-new independent wave (fresh RNG seed, fresh Arena).
-        let k4_leads = hof.first().is_some_and(|b| b.k > k2);
-        let p0 = if free { 2.00f32 } else { 1.25f32 };
+        #[cfg(feature = "simd")]
+        let fast_nfp = sparrow::eval::nfp45::TAB.get().is_some();
+        #[cfg(not(feature = "simd"))]
+        let fast_nfp = false;
+        let p0 = if free { 2.00f32 } else if fast_nfp { 0.88f32 } else { 1.25f32 };
         let s1_0 = if free { (time * 0.23).clamp(11.0, 26.0) } else { (time * 0.20).clamp(10.0, 22.5) };
         let (ks, probe, s1_len, wave_cap) = if k4_viable {
             match wave {
@@ -504,14 +542,14 @@ fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u6
                 ),
                 1 => (
                     vec![(k2 + 2, true)],
-                    if free { 2.0f32 } else { 1.50f32 },
+                    if free { 2.0f32 } else if fast_nfp { 1.10f32 } else { 1.50f32 },
                     (rem * 0.34).clamp(9.0, 17.5),
                     (time * 0.42).min(rem),
                 ),
                 w => {
-                    let use_k4 = if w == 2 { k4_leads } else { w % 2 == 1 };
+                    let use_k4 = w % 2 == 1;
                     if use_k4 {
-                        (vec![(k2 + 2, true)], if free { 1.80f32 } else { 1.35f32 }, (rem * 0.32).clamp(7.5, 14.5), rem)
+                        (vec![(k2 + 2, true)], if free { 1.80f32 } else if fast_nfp { 1.00f32 } else { 1.35f32 }, (rem * 0.32).clamp(7.5, 14.5), rem)
                     } else {
                         (vec![(k2, true)], if free { 1.50f32 } else { p0 }, (rem * 0.30).clamp(6.5, 13.0), rem)
                     }
@@ -527,7 +565,7 @@ fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u6
                 ),
                 1 => (
                     vec![(k2, true)],
-                    if free { 1.60f32 } else { 1.25f32 },
+                    if free { 1.60f32 } else { p0 },
                     (rem * 0.34).clamp(8.5, 16.5),
                     (time * 0.42).min(rem),
                 ),
@@ -741,8 +779,8 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
     let pooled = sym && std::env::var("OLDENDS").is_err();
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
     let (sp1, sp2) = if pooled {
-        let d_sp1 = if sparrow::sample::quick() || opt_45 { 1.2 } else { 0.2 };
-        let d_sp2 = if opt_45 || sparrow::sample::opt() { -0.25 } else { -0.15 };
+        let d_sp1 = if sparrow::sample::quick() || opt_45 { 1.2 } else if sparrow::sample::opt() { 0.55 } else { 0.2 };
+        let d_sp2 = if opt_45 { -0.35 } else { -0.15 };
         (envf("SP1", d_sp1), envf("SP2", d_sp2))
     } else { (0.2, 0.03) };
     loop {
@@ -753,7 +791,7 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
                     let n = offer(inst, &p);
                     if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); }
                 }
-                if (opt_45 || sparrow::sample::opt()) && best.0 < n_max {
+                if (opt_45 || sparrow::sample::opt()) && best.0 < n_max && time - now() > 2.0 {
                     let need_w = l / ((best.0 + 1) as f32 / b.k as f32);
                     if b.w < need_w * 1.012 {
                         let be = compact::compact_exact(inst, b, Instant::now() + Duration::from_millis(250));
@@ -773,7 +811,22 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
                 // little room: the end stage does this better, and this search would take its time (all of it near the end of the run)
                 let room = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
                 if arena.is_some() && n == best.0 + 1 && best.0 > 0 && room < 2.0 { break; }
-                match go(&blocks, n, seed + round * 7 + n as u64, at((now() + time * 0.025).min(time)), best.0)? { Some(p) => { offer(inst, &p); best = (n, p); note(format!("n={n}")); } None => miss = n }
+                match go(&blocks, n, seed + round * 7 + n as u64, at((now() + time * 0.025).min(time)), best.0)? {
+                    Some(p) if sparrow::sample::opt() => {
+                        let got = offer(inst, &p);
+                        if got >= n {
+                            best = (got, p); note(format!("n={got}"));
+                        } else if let Some(q) = compact::resolve(inst, &p, &|| now() >= time - 1.0) {
+                            let got2 = offer(inst, &q);
+                            if got2 > best.0 { best = (got2, q); note(format!("n={got2}")); } else { miss = n; }
+                        } else {
+                            if got > best.0 { best = (got, p); }
+                            miss = n;
+                        }
+                    }
+                    Some(p) => { offer(inst, &p); best = (n, p); note(format!("n={n}")); }
+                    None => miss = n,
+                }
             }
             let left = time - now();
             if best.0 >= n_max || left < 1.0 { break; }
@@ -786,8 +839,15 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
             let sp1_eff = if sparrow::sample::opt() && !opt_45 && round == 0 { sp1.max(1.0) } else { sp1 };
             if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { (spare > sp1_eff && fresh_early) || (spare > sp2 && final_turn) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
                 last_ends = (n, sw);
-                let end_margin = if opt_45 || sparrow::sample::opt() { 0.85 } else { 0.35 };
-                let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - end_margin));
+                let end_margin = if opt_45 { 0.85 } else if sparrow::sample::opt() { 1.15 } else { 0.35 };
+                let end_chunk = if sparrow::sample::opt() && !opt_45 {
+                    if final_turn { left } else { (time * 0.17).min(19.0).min(left) }
+                } else if left < time * 0.35 {
+                    left
+                } else {
+                    time * 0.2
+                };
+                let dl = at((now() + end_chunk).min(time - end_margin));
                 note(format!("ends n={n} spare {spare:.2}%"));
                 // ends that stay far too long (n not a multiple of k, few large pieces): the whole-fabric search gets the next turn
                 let far = if pooled { pool.sets() == n && pool.length() - l > 60.0 && !was_far } else { plans.0 == n && !plans.1.is_empty() && plans.1[0].length() - l > 40.0 };
@@ -812,13 +872,25 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
                     if plans.0 != n { plans = (n, vec![]); }
                     ends::caps_more(inst, &blocks, n, th, seed * 77 + round, dl, std::env::var("CMPLOG").is_ok(), &mut plans.1)?.map(|x| x.0) }
                 } else { go(&blocks, n, seed * 77 + round, dl, best.0)? };
-                if r.is_none() && opt_45 && pooled && pool.sets() == n && pool.length() - l > 0.0 && pool.length() - l <= 5.0 && (dl - Instant::now()).as_secs_f32() > 0.5 {
+                if r.is_none() && (opt_45 || sparrow::sample::opt()) && pooled && pool.sets() == n && pool.length() - l > 0.0 && pool.length() - l <= 5.0 && (dl - Instant::now()).as_secs_f32() > 0.5 {
                     if let Some(p) = pool.pressed(inst, 1).into_iter().next() {
                         r = compact::resolve(inst, &p, &|| Instant::now() >= dl);
                     }
                 }
                 if pooled && pool.sets() == n { note(format!("{:.0} mm too long", pool.length() - l)); }
-                if let Some(p) = r { offer(inst, &p); best = (n, p); note(format!("n={n} (ends)")); continue; }
+                if let Some(p) = r {
+                    if sparrow::sample::opt() {
+                        let got = offer(inst, &p);
+                        if got >= n {
+                            best = (got, p); note(format!("n={got} (ends)")); continue;
+                        } else if let Some(q) = compact::resolve(inst, &p, &|| Instant::now() >= dl) {
+                            let got2 = offer(inst, &q);
+                            if got2 > best.0 { best = (got2, q); note(format!("n={got2} (ends)")); continue; }
+                        }
+                    } else {
+                        offer(inst, &p); best = (n, p); note(format!("n={n} (ends)")); continue;
+                    }
+                }
                 if let (Some(p), true) = (plans.1.first(), plans.0 == n) { note(format!("{:.0} mm too long", p.length() - l)); }
                 if time - now() < 1.0 { break; }
             }

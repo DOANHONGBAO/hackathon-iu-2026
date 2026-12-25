@@ -353,10 +353,10 @@ pub struct Arena<'a> {
 }
 struct Entry<'a> { run: Option<Run<'a>>, dens: f64 }
 #[derive(Default)]
-struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize }
+struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize, doubled_id: Option<usize> }
 /// A block with the hopping time spent on it and the number of threads working on it now; `id` stays the same while the block is improved
 struct Line { b: Block, secs: f32, busy: usize, id: usize, /** slices since the last real gain */ dry: usize }
-enum Job<'a> { Explore(Run<'a>, usize, f32), Start(usize), Hop(Block, usize, u64) }
+enum Job<'a> { Explore(Run<'a>, usize, f32), Start(usize), Hop(Block, usize, u64, usize) }
 
 impl<'a> Arena<'a> {
     pub fn new(inst: &'a Inst, coarse: Option<&'a Inst>, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize) -> Self {
@@ -369,6 +369,26 @@ impl<'a> Arena<'a> {
         let now = Instant::now();
         if now >= self.hop_at && !s.blocks.is_empty() {
             s.rungs.clear(); s.paused.clear();
+            if sparrow::sample::opt() && !self.inst.rots.is_empty() && s.blocks[0].dry >= 2 {
+                let per_set: usize = self.inst.pieces.iter().map(|p| p.qty).sum();
+                let max_pieces = if self.inst.rots.is_empty() { 72 } else { 96 };
+                let n_cap = (self.inst.l * self.inst.w / self.inst.set_area).floor() as usize;
+                let lead_k = s.blocks[0].b.k;
+                let lead_id = s.blocks[0].id;
+                let lead_d = s.blocks[0].b.density(self.inst);
+                let want_double = lead_k <= 2
+                    && 2 * lead_k <= n_cap
+                    && 2 * lead_k * per_set <= max_pieces
+                    && s.doubled_id != Some(lead_id)
+                    && s.blocks.iter().all(|l| l.b.k != 2 * lead_k || l.b.density(self.inst) + 0.0015 < lead_d);
+                if want_double {
+                    let db = double(&s.blocks[0].b);
+                    let id = 1_000_000 + s.starts + s.blocks.len();
+                    s.doubled_id = Some(lead_id);
+                    s.blocks.push(Line { b: db, secs: 0.0, busy: 0, id, dry: 0 });
+                    self.sort(s);
+                }
+            }
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
             let mut m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
             if sparrow::sample::quick() {
@@ -387,7 +407,7 @@ impl<'a> Arena<'a> {
                 .min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32)));
             if let Some(l) = picked && (tired == usize::MAX || l.busy == 0) {
                 l.busy += 1; s.refined += 1;
-                return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64);
+                return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64, l.dry);
             }
             s.starts += 1;
             return Job::Start(s.starts - 1);
@@ -411,7 +431,7 @@ impl<'a> Arena<'a> {
         let left = || deadline.saturating_duration_since(Instant::now()).as_secs_f32();
         crate::par(th, |_| while left() > 1.0 {
             let (mut r, l, t) = match self.pick() {
-                Job::Hop(b, id, sd) => {
+                Job::Hop(b, id, sd, dry) => {
                     let t = self.slice(b.k).min(left() - 0.7);
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
@@ -434,6 +454,14 @@ impl<'a> Arena<'a> {
                         } else {
                             h.grow = 2.0;
                             h.tmax = 0.008;
+                        }
+                        if !self.inst.rots.is_empty() && dry >= 2 {
+                            // Stagnant local basin (45° fast NFP+lp2): escalate perturbation & uphill acceptance to jump ridges.
+                            h.size = (0.07, 0.24);
+                            h.hi = 0.03;
+                            h.temp = 0.0035;
+                            h.tmax = 0.012;
+                            h.back = 0.02;
                         }
                     }
                     let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), h);

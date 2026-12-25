@@ -252,13 +252,18 @@ impl Ctx<'_> {
 
     /// One LP step inside a trust region of `tr` mm
     fn step(&self, s: &State, tr: f64, shrink: bool) -> Option<State> {
+        self.step_with(s, tr, shrink, None)
+    }
+
+    fn step_with(&self, s: &State, tr: f64, shrink: bool, pressure: Option<&mut [f64]>) -> Option<State> {
         let t0 = Instant::now();
         let n = self.id.len();
         let reach = if self.apart < f64::MAX { rmul() } else { 4.0 } * tr + 1.0;
         let free = self.inst.rots.is_empty();
         // one moving wall: the purpose-built solver, over the free pieces only (its single length variable is the wall that moves)
         let own = self.len && self.walls.0 != self.walls.1 && std::env::var("CLARABEL").is_err();
-        if !free && own && sparrow::sample::opt() {
+        let use_opt = pressure.is_some() || sparrow::sample::opt();
+        if !free && own && use_opt {
             use crate::lp2::{Lp2, Row2, NONE};
             let froz = self.froz;
             let nf = n - froz;
@@ -334,8 +339,16 @@ impl Ctx<'_> {
             q[2 * nf] = if left { -1.0 } else { 1.0 };
             q[2 * nf + 1] = 1000.0;
             let lp = Lp2 { n: nf, rows, q };
-            let y = lp.solve((1e-3 * tr).clamp(1e-5, 1e-3));
-            let x = y?.0;
+            let tol = if pressure.is_some() { 1e-4 } else { (1e-3 * tr).clamp(1e-5, 1e-3) };
+            let (x, _, dual) = lp.solve(tol)?;
+            if let Some(weights) = pressure {
+                for (row, z) in lp.rows.iter().zip(dual) {
+                    if row.s < 0.0 && z > 0.0 {
+                        if row.i != NONE { weights[row.i as usize] += 0.5 * z * row.a[0].hypot(row.a[1]); }
+                        if row.j != NONE { weights[row.j as usize] += 0.5 * z * row.c[0].hypot(row.c[1]); }
+                    }
+                }
+            }
             let g = |i: usize, c: usize| if i < froz { 0.0 } else { x[2 * (i - froz) + c] };
             return Some(State {
                 c: (0..n).map(|i| [s.c[i][0] + g(i, 0), s.c[i][1] + g(i, 1)]).collect(),
@@ -344,7 +357,7 @@ impl Ctx<'_> {
                 x: (if left { s.x.0 + x[2 * nf] } else { s.x.0 }, if !left { s.x.1 + x[2 * nf] } else { s.x.1 }),
             });
         }
-        if free && own && sparrow::sample::opt() {
+        if free && own && use_opt {
             let froz = self.froz;
             let nf = n - froz;
             let left = self.walls.0;
@@ -444,7 +457,15 @@ impl Ctx<'_> {
             q[3 * nf] = if left { -1.0 } else { 1.0 };
             q[3 * nf + 1] = 1000.0;
             let lp = crate::lp::Lp { n: nf, pairs: pair_ids, rows, q };
-            let x = lp.solve_fast((1e-3 * tr).clamp(1e-5, 1e-3))?.0;
+            let tol = if pressure.is_some() { 1e-4 } else { (1e-3 * tr).clamp(1e-5, 1e-3) };
+            let (x, _, dual) = lp.solve_fast(tol)?;
+            if let Some(weights) = pressure {
+                for (row, z) in lp.rows.iter().zip(dual) {
+                    if row.i != crate::lp::NONE && row.s < 0.0 && z > 0.0 {
+                        weights[row.i as usize] += 0.5 * z * row.g[0].hypot(row.g[1]);
+                    }
+                }
+            }
             let g = |i: usize, c: usize| if i < froz { 0.0 } else { x[3 * (i - froz) + c] };
             return Some(State {
                 c: (0..n).map(|i| [s.c[i][0] + g(i, 0), s.c[i][1] + g(i, 1)]).collect(),
@@ -592,6 +613,22 @@ pub fn resolve(inst: &Inst, pls: &[crate::inst::Pl], stop: &dyn Fn() -> bool) ->
     (v < 2e-3).then(|| ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)))).collect())
 }
 
+/// How much of the contact force keeping a compacted end's moving wall from advancing passes through
+/// each free piece `0..(pls.len() - froz)` (0 = none, 1 = full wall load). Works for both fixed-angle
+/// (2-DOF `Lp2`) and free-rotation (3-DOF `Lp`) ends.
+pub fn forces(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: bool) -> Option<Vec<f64>> {
+    let nf = pls.len().saturating_sub(froz);
+    if nf == 0 { return None; }
+    let h = SEP as f64 / 2.0 + 0.01;
+    let (mut ctx, s) = ctx(inst, pls, 1e7, Some((h, l as f64 - h)));
+    ctx.walls = (left, !left);
+    ctx.froz = froz;
+    ctx.apart = apart();
+    let mut f = vec![0.0; nf];
+    ctx.step_with(&s, 0.5, true, Some(&mut f))?;
+    Some(f)
+}
+
 /// Shortens one end of a finite layout of length `l`: its pieces and its wall (`left` or right) move together, the first `froz` pieces are fixed.
 /// Same order of pieces; returns how far the wall moved.
 pub fn shorten(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: bool, tr0: f64, max_it: usize, stop: &dyn Fn() -> bool) -> (Vec<crate::inst::Pl>, f32) {
@@ -671,4 +708,38 @@ pub fn compact(inst: &Inst, b: &Block, deadline: Instant) -> Block {
     if s.w >= w0 - 1e-4 { return b.clone(); }
     let w = s.w as f32;
     Block { k: b.k, w, pls: ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, ((s.c[x][0] as f32).rem_euclid(w), s.c[x][1] as f32)))).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Blocking pieces carry contact force ~1.0 while loose pieces carry ~0.0, in both 45° (2-DOF) and free (3-DOF) modes.
+    #[test]
+    fn forces_identify_blocking_pieces() {
+        let rot45: Vec<f64> = (0..8).map(|k| (45 * k) as f64).collect();
+        for rots in [Some(rot45), None] {
+            let inst = Inst::load_rot("../data/stress/example.json", rots).unwrap();
+            let y = (inst.w / 2.0 - crate::inst::PAD) as f32;
+            let rect = |x, y, a| (0, DTransformation::new(a, (x, y)));
+            // Piece 0 is frozen at right end; piece 1 is sandwiched tightly between left wall (x=0) and frozen piece 0;
+            // piece 2 floats freely far below with huge horizontal clearance.
+            let l = 123.5f32;
+            let mut pls = vec![
+                rect(92.0, y, 0.0),         // fixed (froz = 1)
+                rect(30.8, y, 0.0),         // free 0: carries wall force
+                rect(55.0, y - 400.0, 0.0), // free 1: loose
+            ];
+            let (q, d) = shorten(&inst, &pls, l, 1, true, 4.0, 20, &|| false);
+            let l = l - d;
+            pls = q.into_iter().map(|(i, dt)| {
+                let (x, y) = dt.translation();
+                (i, DTransformation::new(dt.rotation(), (x - d, y)))
+            }).collect();
+            let f = forces(&inst, &pls, l, 1, true).expect("forces must solve");
+            assert_eq!(f.len(), 2);
+            assert!(f[0] > 0.5, "blocking piece should carry wall load, got {f:?}");
+            assert!(f[1] < 0.05, "loose piece should carry ~0 load, got {f:?}");
+        }
+    }
 }

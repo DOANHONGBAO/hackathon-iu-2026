@@ -482,4 +482,77 @@ mod sampler_tests {
             assert_eq!(sample(item, width, false), sample(item, width, true));
         }
     }
+
+    #[cfg(feature = "simd")]
+    #[test]
+    fn nfp45_evaluator_matches_fast_evaluator_across_all_8_angles() {
+        use jagua_rs::probs::spp::entities::{SPPlacement, SPProblem};
+        use rand::RngExt;
+        use sparrow::eval::fast::FastEvaluator;
+        use sparrow::eval::nfp45::{Nfp45Evaluator, Tables};
+        use sparrow::eval::sample_eval::{SampleEval, SampleEvaluator};
+        use sparrow::quantify::tracker::{CollisionTracker, Period};
+
+        let inst = Inst::load_rot("../data/stress/concave.json", Some((0..8).map(|k| (45 * k) as f64).collect())).unwrap();
+        let shapes: Vec<_> = inst.items.iter().map(|i| i.shape_cd().as_ref()).collect();
+        let tab = Tables::new(&shapes, 8192.0).expect("NFP45 tables must build");
+        let per = Period::new(900.0, inst.dmax + 2.0);
+        let mut prob = SPProblem::new(inst.sp(2, per.container_width())).unwrap();
+        let mut rng = Xoshiro256PlusPlus::seed_from_u64(77);
+        for (i, p) in inst.pieces.iter().enumerate() {
+            for _ in 0..(p.qty * 2) {
+                let r = ((rng.random_range(0..8) * 45) as f32).to_radians();
+                let x = per.m + rng.random_range(0.0..per.w);
+                let y = rng.random_range(150.0..(inst.w as f32 - 150.0));
+                prob.place_item(SPPlacement { item_idx: i, d_transf: DTransformation::new(r, (x, y)) });
+            }
+        }
+        let mut ct = CollisionTracker::new(prob.layout());
+        ct.period = Some(per);
+        let keys: Vec<_> = prob.layout().placed_items().keys().collect();
+        let mut checked = 0usize;
+        let mut false_clear = 0usize;
+        let mut false_hit = 0usize;
+        let mut sum_rel = 0.0f64;
+        let mut n_hit = 0usize;
+        let mut worst = (0.0f32, 0.0f32, 0.0f32);
+        for &pk in &keys {
+            let item = prob.layout().placed_items()[pk].item();
+            let mut ev_fast = FastEvaluator::new(prob.layout(), item, pk, &ct);
+            let mut ev_nfp = Nfp45Evaluator::new(&tab, prob.layout(), item, pk, &ct).expect("45-deg layout");
+            for r in 0..8 {
+                let rad = ((r * 45) as f32).to_radians();
+                for _ in 0..100 {
+                    let dt = DTransformation::new(rad, (per.m + rng.random_range(0.0..per.w), rng.random_range(50.0..(inst.w as f32 - 50.0))));
+                    let vf = match ev_fast.evaluate_sample(dt, None) { SampleEval::Collision { loss } => loss, SampleEval::Clear { .. } => 0.0, _ => f32::INFINITY };
+                    let vn = match ev_nfp.evaluate_sample(dt, None) { SampleEval::Collision { loss } => loss, SampleEval::Clear { .. } => 0.0, _ => f32::INFINITY };
+                    checked += 1;
+                    if vf > 0.0 && vn == 0.0 { false_clear += 1; }
+                    if vf == 0.0 && vn > 0.0 { false_hit += 1; }
+                    if vf > 0.0 && vn > 0.0 {
+                        let rel = (vf - vn).abs() / vf.max(1e-3);
+                        sum_rel += rel as f64;
+                        n_hit += 1;
+                        if rel > worst.0 { worst = (rel, vf, vn); }
+                    }
+                }
+            }
+            // Also verify nfp45::losses matches fast::losses for this placed item.
+            let mut lf = std::collections::HashMap::new();
+            let cf = sparrow::eval::fast::losses(prob.layout(), pk, Some(per), |q, v| { lf.insert(q, v); });
+            let mut ln = std::collections::HashMap::new();
+            let cn = sparrow::eval::nfp45::losses(&tab, prob.layout(), pk, Some(per), &mut |q, v| { ln.insert(q, v); }).unwrap();
+            assert!((cf - cn).abs() < 1e-2 * cf.max(1.0), "cont loss {cf} vs {cn}");
+            for (&q, &vf) in &lf {
+                let vn = ln.get(&q).copied().unwrap_or(0.0);
+                assert!(vn > 0.0, "nfp45::losses missed collision {vf}");
+                assert!((vf - vn).abs() / vf.max(1.0) < 0.05, "pair loss {vf} vs {vn}");
+            }
+        }
+        let mean_rel = sum_rel / n_hit.max(1) as f64;
+        eprintln!("NFP45 verified {checked} poses ({n_hit} hits) across 8 angles: false_clear={false_clear} false_hit={false_hit} mean_rel={mean_rel:.5} worst={worst:?} mem={} KB", tab.bytes() / 1024);
+        assert_eq!(false_clear, 0, "NFP45 missed {false_clear}/{checked} real overlaps");
+        assert!(false_hit * 200 < checked, "too many boundary false hits: {false_hit}/{checked}");
+        assert!(mean_rel < 0.005, "mean loss interpolation error too large: {mean_rel:.5}");
+    }
 }
