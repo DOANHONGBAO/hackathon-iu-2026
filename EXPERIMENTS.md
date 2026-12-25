@@ -237,6 +237,35 @@ Trên bốn bài (594, 888, 913, 522), bước tìm vị trí cho từng mảnh 
 
 Ước tính giả định bản riêng cho 180° giải quy hoạch tuyến tính nhanh gấp 10 và tìm cặp nhanh gấp 3, còn NFP kiểm tra nhanh gấp 3. Bước nén hiện dùng chung cho xoay tự do: mỗi mảnh có biến góc dù góc bị khóa ở 180°, mỗi cặp phần lồi có thêm hai biến cho đường ngăn cách và một ràng buộc cho mỗi đỉnh gần đó. Khi góc cố định, mỗi cặp chỉ cần một ràng buộc và không cần biến phụ.
 
+### 180°: bước nén riêng cho góc cố định
+
+[fix.rs](solver/src/fix.rs) thay bài toán nén dùng chung khi luật chỉ cho 0° và 180°: mỗi mảnh hai biến, mỗi cặp phần lồi một ràng buộc. Nghiệm tối ưu không đổi, vì khi góc bị khóa thì xoay đường ngăn cách không nới thêm được gì. Unit test so hai bài toán qua 816 bước nén liên tiếp trên ba bài: chiều dài lệch dưới 0,02 mm. Khoảng cách giữa hai phần lồi lấy từ NFP tính một lần cho mỗi cặp loại mảnh. Xoay tự do vẫn dùng bài toán cũ; `FIXLP=0` (biến thể `genlp-180`) dùng bài toán cũ cho cả 180°.
+
+~~~sh
+python kaggle/push.py run --name prof180fix --variants spade-180 genlp-180 --ids <4 bài 594, 888, 913, 522> --shards 1 --prof
+python kaggle/push.py run --name fix180 --variants spade-180 --ids bench/tune180.txt --seed 1 2 --shards 4
+~~~
+
+Thời gian từng phần, hai bản chạy trên cùng một máy (CPU 2,2 GHz), một lượt mỗi bài:
+
+| Bài | Bước nén, % thời gian máy | Số lần nén khối | Mỗi lần nén | Số lượt kiểm tra chồng lấn | Kiểm tra chồng lấn, % thời gian máy |
+|---|---:|---:|---:|---:|---:|
+| 594 | 44 → 9 | 1.017 → 2.797 | 189 → 14 ms | +59% | 38 → 63 |
+| 888 | 36 → 6 | 854 → 1.593 | 183 → 16 ms | +45% | 44 → 66 |
+| 913 | 42 → 6 | 605 → 797 | 303 → 35 ms | +64% | 36 → 58 |
+| 522 | 12 → 6 | 674 → 2.947 | 75 → 9 ms | +33% | 49 → 67 |
+
+Kết quả ở 112 giây trên 40 bài chỉnh tham số, hai seed. Mốc là `spade-180` đã lưu trong [sheet1_tune180](bench/v4/sheet1_tune180.jsonl), cùng loại CPU:
+
+| | Seed 1 | Seed 2 | Tổng | Mật độ khối cuối cùng | Sau giai đoạn 1 |
+|---|---:|---:|---:|---:|---:|
+| Bài toán cũ | 774 | 774 | 1.548 | 84,99% | 84,50% |
+| Bài toán riêng cho 180° | 774 | 779 | **1.553** | **85,27%** | 84,53% |
+
+Khối dày hơn 0,28 ± 0,06 điểm, khoảng một nửa mức có được khi chạy lâu gấp 3 trên 20 bài. Số bộ thêm 5 (+0,3%), tức 2,5 bộ mỗi seed trên 40 bài, khoảng tin cậy 95% từ 0 đến 5,5: bảy bài hơn, hai bài kém, chưa đủ để chắc chắn về số bộ. 80/80 bố cục hợp lệ, lâu nhất 111,9 giây. Giữ làm mặc định cho 180° vì cùng nghiệm tối ưu mà nhanh hơn. Giai đoạn 1 gần như không đổi, vì ở đó bước nén vốn chiếm ít thời gian. [Log](bench/v4/fix180_tune180.jsonl).
+
+Phần còn lại lớn nhất bây giờ là kiểm tra chồng lấn. Nếu NFP làm bước này nhanh gấp 3, cả solver nhanh thêm khoảng 1,6 đến 1,8 lần (ước tính).
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.

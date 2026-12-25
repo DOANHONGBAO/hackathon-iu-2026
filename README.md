@@ -94,6 +94,7 @@ Hình trên vẽ bản vòng loại, gồm các bước 1, 2 và cách thêm b�
 | [block.rs](solver/src/block.rs) | Tìm khối lặp, chạy đua các lượt khởi đầu, làm chặt khối |
 | [compact.rs](solver/src/compact.rs) | Ép khối và ép cả tấm bằng quy hoạch tuyến tính |
 | [lp.rs](solver/src/lp.rs) | Bộ giải quy hoạch tuyến tính viết riêng cho bước ép |
+| [fix.rs](solver/src/fix.rs) | Bước ép rút gọn khi chỉ được xoay 0°/180°, dùng NFP của các phần lồi |
 | [ends.rs](solver/src/ends.rs), [endlp.rs](solver/src/endlp.rs) | Tìm và ghép hai đầu vải |
 | [global.rs](solver/src/global.rs) | Các kiểu di chuyển mảnh, chèn thêm bộ, tách chồng lấn trên cả tấm |
 | [rko.rs](solver/src/rko.rs) | BRKGA, chỉ dùng để so sánh |
