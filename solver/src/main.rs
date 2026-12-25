@@ -4,6 +4,7 @@ mod endlp;
 mod ends;
 mod fix;
 mod global;
+mod grid;
 mod lp;
 mod inst;
 mod rko;
@@ -218,11 +219,11 @@ fn n_plus_1(inst: &Inst, mut best: (usize, Vec<Pl>), th: usize, seed: u64, end: 
 /// Blocks gain up to about 3 points after stage 1 (30 % of the time). Checked with bench/stop_sim.py on the logs of 1000 files
 fn give_up(gap: f64, share: f32) -> bool { gap > 3.0 - 2.5 * ((share as f64 - 0.3) / 0.7).clamp(0.0, 1.0) }
 
-fn mix_arg() -> String { let a: Vec<String> = std::env::args().collect(); a.iter().position(|x| x == "--mix").map_or("0,0,2,0".into(), |i| a.get(i + 1).cloned().unwrap_or_default()) }
+pub fn mix_arg() -> String { let a: Vec<String> = std::env::args().collect(); a.iter().position(|x| x == "--mix").map_or("0,0,2,0".into(), |i| a.get(i + 1).cloned().unwrap_or_default()) }
 
 /// Block sizes of the starts, used in turn. Each entry is added to the smallest even number of sets that covers `kmin`;
 /// a trailing `a` starts without the 180-degree symmetry. "0,0,2,0" with kmin <= 2: three starts with 2 sets, then one with 4
-fn block_mix(mix: &str, kmin: usize) -> anyhow::Result<Vec<(usize, bool)>> {
+pub fn block_mix(mix: &str, kmin: usize) -> anyhow::Result<Vec<(usize, bool)>> {
     let base = 2 * kmin.div_ceil(2);
     mix.split(',').map(|e| {
         let (e, sym) = e.trim().strip_suffix('a').map_or((e.trim(), true), |e| (e, false));

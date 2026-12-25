@@ -35,7 +35,7 @@ for k, i in enumerate(CFG['ids']):
     for seed in CFG['seeds'] if CFG.get('lab') else []:
         blk = '/tmp/blocks.json'; a = [exe, f, '--rot', CFG['rot'], '--threads', str(TH), '--seed', str(seed)]
         if os.path.exists(blk): os.remove(blk)
-        subprocess.run([*a, '--mode', 'periodic', '--time', str(CFG['lab']), '--out', '/tmp/o.json', '--blocks-only', *CFG['block_args']], capture_output=True, env={**os.environ, 'SAVEBLK': blk}, timeout=300)
+        if CFG['lab_method'] != 'fresh': subprocess.run([*a, '--mode', 'periodic', '--time', str(CFG['lab']), '--out', '/tmp/o.json', '--blocks-only', *CFG['block_args']], capture_output=True, env={**os.environ, 'SAVEBLK': blk}, timeout=300)
         for name, v in CFG['variants'].items():
             env = v.get('env', {}); t = time.time()
             try:

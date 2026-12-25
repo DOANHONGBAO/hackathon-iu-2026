@@ -65,5 +65,9 @@
   "fite6-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FITE": "6"}},
   "fitej3-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FITE": "3", "FITJ": "1"}},
   "fita-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FIT": "3", "AIM": "0.5"}},
-  "fite12-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FITE": "12"}}
+  "fite12-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FITE": "12"}},
+  "grid1-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1"}},
+  "grid5-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "0.5"}},
+  "gridl-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1", "GRIDS": "3"}},
+  "gridb-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GRID": "1", "GRIDB": "10"}}
 }

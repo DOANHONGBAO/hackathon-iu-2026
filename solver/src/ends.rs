@@ -38,6 +38,7 @@ fn start_old(inst: &Inst, blocks: &[Block], n: usize) -> Vec<Pl> {
 /// Dev mode: only the end stage, on saved blocks. The fabric length is set so that the block leaves `margin` % of spare density for n sets.
 pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, margins: &str, bi: usize, out: &str) -> Result<()> {
     let mut inst = Inst::load(file)?;
+    if method == "fresh" { return fresh(&inst, file, th, seed, time); }
     let mut blocks = load_blocks(bf)?;
     let m = blocks.len(); blocks.rotate_left(bi % m);
     let b = blocks[0].clone();
@@ -128,6 +129,26 @@ pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, 
         let v = r.map(|p| { let e = inst.export(&inst.shapes(&p)); let _ = std::fs::write(out, &e.1); e.0 });
         println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "k": b.k, "dens": b.density(&inst) * 100.0, "n": n, "margin": mg, "l": inst.l, "seed": seed, "method": method, "ok": ok && v == Some(n), "nv": v, "sec": s}));
     }
+    std::process::exit(0);
+}
+
+/// Dev mode: only the block search, from nothing: new starts for 33 s as in a run of 112 s, then hops. Cost: mm that `n` sets are longer than at 85 % density
+fn fresh(inst: &Inst, file: &str, th: usize, seed: u64, time: f32) -> Result<()> {
+    let set_w = inst.set_area / inst.w;
+    let kmin = ((inst.min_w as f64 / (set_w * 1.12)).ceil() as usize).max(1);
+    let n = (inst.l / set_w * 0.83) as usize;
+    let t = Instant::now(); let at = |s: f32| t + Duration::from_secs_f32(s);
+    let a = crate::block::Arena::new(inst, None, crate::block_mix(&crate::mix_arg(), kmin)?, seed, 2.0, at(33.0f32.min(time * 0.6)), at(time), th);
+    let turns = (time / 8.7).round().max(1.0) as u32;
+    for i in 1..=turns { a.advance(th, at(time * i as f32 / turns as f32)); }
+    let (tr, slices, _) = a.trace(t);
+    let c = a.blocks()[0].clone();
+    let mut big = Inst::load(file)?; big.l = c.w as f64 / c.k as f64 * n as f64 + 1500.0 + 2.0 * c.w as f64;
+    let ok = big.export(&big.shapes(&crate::global::tile_exact(&big, &c))).0 >= n;
+    let len = |d: f64| n as f64 * set_w / d;
+    let h: Vec<u64> = crate::block::HOPS.iter().map(|x| x.swap(0, Relaxed)).collect();
+    println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "k": 2 * kmin.div_ceil(2), "n": n, "dens": tr[0].1 * 100.0, "best_k": c.k, "best": c.density(inst) * 100.0, "seed": seed, "sec": t.elapsed().as_secs_f32(), "ok": ok,
+        "trace": tr.iter().map(|x| (x.0, len(x.1) - len(0.85))).collect::<Vec<_>>(), "born": a.born(), "slices": slices, "hops": h[0], "clean": h[1], "better": h[2], "setup": 0.0, "separate": h[3] as f64 / 1e6, "repair": 0.0, "compact": h[4] as f64 / 1e6}));
     std::process::exit(0);
 }
 
