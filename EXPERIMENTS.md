@@ -298,6 +298,14 @@ Khối dày hơn bản gốc 0,53 ± 0,08 điểm, và hơn bản chỉ có bư�
 
 Lý do là hai đầu vải. "Hao ở hai đầu" là phần chiều dài mà bố cục n+1 bộ tốt nhất cần thêm so với một khối lặp vô hạn. Khối của bản NFP đủ ngắn để thêm một bộ ở 35/80 lượt nếu hai đầu không hao gì, trong đó 16 lượt còn dư hơn 60 mm (bản gốc 25 và 4 lượt). Nhưng hai đầu vẫn cần khoảng 120–150 mm, nên phần dư đó không thành bộ. Mức hao có giảm khi tăng thời gian: trên 13 cặp bài và số bộ có ở cả hai log của 20 bài đo chính, từ 157 mm ở 112 giây xuống 105 mm ở 1.168 giây. Việc nên làm tiếp cho 180° vì thế là giai đoạn hai đầu vải, không phải khối.
 
+Chạy lại 20 bài đo chính với cả ba seed, dùng cả bước nén riêng và bảng NFP:
+
+~~~sh
+python kaggle/push.py run --name nfp180-f20 --variants spade-180 --ids bench/files20.txt --seed 1 2 3 --shards 5
+~~~
+
+Được 439, 441 và 439 bộ, trung bình 439,7 so với 438,7 của bản gốc: +1,0 (khoảng tin cậy 95% −1,3 đến 3,7), bốn bài hơn và ba bài kém, tức **chưa chắc là tăng**. Khối dày hơn 0,38 ± 0,11 điểm. 60/60 bố cục hợp lệ, lâu nhất 111,9 giây. Ở bộ bài này hao hai đầu vải lại giảm, trung vị từ 139 xuống 115 mm, nên mức tăng 138 → 146 mm ở bảng trên không cho thấy NFP làm hai đầu vải kém đi. [Log](bench/v4/nfp180_files20.jsonl).
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.
