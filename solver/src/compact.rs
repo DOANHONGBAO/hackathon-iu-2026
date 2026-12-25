@@ -189,6 +189,21 @@ impl Ctx<'_> {
     /// `step_dir` for fixed angles: the same optimum from two variables per piece and one row per pair of parts
     fn step_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
         let n = self.id.len();
+        let nr = if self.sym.is_some() { n / 2 } else { n };
+        let (mut lp, ix) = self.lp_fix(fx, s, tr, shrink);
+        if let (Some(d), None) = (dir, &self.sym) { for i in 0..n { for c in 0..2 { lp.q[2 * ix[i] as usize + c] = d[3 * i + c]; } } }
+        let t = sparrow::prof::now();
+        let y = lp.solve((self.o.ltol * tr).clamp(1e-5, self.o.ltol));
+        sparrow::prof::add(16, t);
+        if std::env::var("CMPLOG").is_ok_and(|v| v == "3") { eprintln!("FIX pieces {n} rows {} tr {tr:.2} | {:?}", lp.rows.len(), y.as_ref().map(|y| (y.1, y.0[2 * nr], y.0[2 * nr + 1]))); }
+        let x = y?.0;
+        let mut t = State { c: (0..n).map(|i| { let k = 2 * ix[i] as usize; [s.c[i][0] + x[k], s.c[i][1] + x[k + 1]] }).collect(), th: s.th.clone(), w: s.w + x[2 * nr] };
+        self.mirror(&mut t);
+        Some(t)
+    }
+    /// The programme of `step_fix` and the number of every piece in it
+    fn lp_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool) -> (fix::Lp, Vec<u32>) {
+        let n = self.id.len();
         let reach = self.o.rf * tr + 1.0 + self.gap;
         let nr = if self.sym.is_some() { n / 2 } else { n };
         // neighbours get close numbers: from left to right; a symmetric block repeats itself mirrored, so it is folded first
@@ -222,15 +237,7 @@ impl Ctx<'_> {
         lp.one(crate::lp::NONE, [0.0; 2], 1.0, 0.0, if shrink || fixed { 0.0 } else { 4.0 * tr });
         lp.one(crate::lp::NONE, [0.0; 2], -1.0, 0.0, if fixed { 0.0 } else if self.sheet { 20.0 * tr } else { (4.0 * tr).min((s.w - self.inst.min_w as f64).max(0.0)) });
         lp.one(crate::lp::NONE, [0.0; 2], 0.0, -1.0, 0.0);
-        if let (Some(d), None) = (dir, &self.sym) { for i in 0..n { for c in 0..2 { lp.q[2 * ix[i] as usize + c] = d[3 * i + c]; } } }
-        let t = sparrow::prof::now();
-        let y = lp.solve((self.o.ltol * tr).clamp(1e-5, self.o.ltol));
-        sparrow::prof::add(16, t);
-        if std::env::var("CMPLOG").is_ok_and(|v| v == "3") { eprintln!("FIX pieces {n} rows {} tr {tr:.2} | {:?}", lp.rows.len(), y.as_ref().map(|y| (y.1, y.0[2 * nr], y.0[2 * nr + 1]))); }
-        let x = y?.0;
-        let mut t = State { c: (0..n).map(|i| { let k = 2 * ix[i] as usize; [s.c[i][0] + x[k], s.c[i][1] + x[k + 1]] }).collect(), th: s.th.clone(), w: s.w + x[2 * nr] };
-        self.mirror(&mut t);
-        Some(t)
+        (lp, ix)
     }
     /// `dir`: push every piece in the given direction (x, y, turn) instead of only shortening the period
     fn step_dir(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
@@ -471,6 +478,20 @@ fn compact_(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block {
     let w = s.w as f32;
     Block { k: b.k, w, pls: ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, ((s.c[x][0] as f32).rem_euclid(w), s.c[x][1] as f32)))).collect() }
 }
+
+/// How much of the force that keeps the period of a compacted block from shrinking goes through each piece (0 = none); the image of a piece in a
+/// symmetric block gets the same value. The period cannot shrink as long as the pieces with force stay. None when the pieces turn freely.
+pub fn forces(inst: &Inst, b: &Block, sym: bool) -> Option<Vec<f64>> {
+    let (mut ctx, mut s) = ctx(inst, &b.pls, b.w, None);
+    if sym { ctx.find_sym(&mut s); }
+    let (lp, ix) = ctx.lp_fix(ctx.fix.as_ref()?, &s, 0.5, true);
+    let f = lp.load(&lp.solve_dual(1e-4)?.2);
+    Some(ix.iter().map(|i| f[*i as usize]).collect())
+}
+
+/// Deepest overlap (mm) in a block
+#[cfg(test)]
+pub fn overlap(inst: &Inst, b: &Block) -> f64 { let (c, s) = ctx(inst, &b.pls, b.w, None); c.viol(&s) }
 
 /// Every piece has a partner under a half turn of the block
 pub fn is_sym(inst: &Inst, b: &Block) -> bool { let (mut c, mut s) = ctx(inst, &b.pls, b.w, None); c.find_sym(&mut s) }

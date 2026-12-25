@@ -161,7 +161,7 @@ def config(a, shard):
     smoke = a.action == 'smoke'
     return dict(bundle=code_id(), shard=shard, ids=ids[:2] if smoke else ids[shard::a.shards], seconds=20 if smoke else a.seconds,
                 rot=a.rot, seeds=a.seed, variants={v: VARIANTS[v] for v in a.variants},
-                features='simd,prof' if a.prof else 'simd', **(dict(lab=112, block_args=VARIANTS['spade-180']['args']) if a.lab else {}))
+                features='simd,prof' if a.prof else 'simd', **(dict(lab=112, lab_method={'ends': 'cost'}.get(a.lab, a.lab), block_args=VARIANTS['spade-180']['args']) if a.lab else {}))
 
 
 def main():
@@ -176,7 +176,8 @@ def main():
     p.add_argument('--seconds', type=float, default=112)
     p.add_argument('--long', action='store_true', help='Allow more --seconds than the contest does, to see what a faster solver could gain')
     p.add_argument('--prof', action='store_true', help='Build with cycle counters and keep the profile in "stderr" (slower, not for comparing results)')
-    p.add_argument('--lab', action='store_true', help='Only the end stage: every variant (its env) searches the fabric ends of the same saved blocks for --seconds; needs --rot 180')
+    p.add_argument('--lab', nargs='?', const='ends', choices=['ends', 'blocks'], help='Only one stage, on the same saved blocks for every variant (its env), for --seconds: '
+                   'the fabric ends (default) or the block search after stage 1; needs --rot 180')
     p.add_argument('--shards', type=int, default=6)
     p.add_argument('--shard', type=int, help='Only this shard, counted from 0')
     p.add_argument('--retry', type=float, default=300, help='Seconds between tries while all Kaggle sessions are busy')
@@ -224,7 +225,7 @@ def main():
             cfg = config(a, shard)
             if not cfg['ids']:
                 p.error(f'Shard {shard} is empty; use fewer --shards.')
-            hours = len(cfg['ids']) * len(cfg['seeds']) * (len(cfg['variants']) * (cfg['seconds'] + 1) + 36 * a.lab) / 3600
+            hours = len(cfg['ids']) * len(cfg['seeds']) * (len(cfg['variants']) * (cfg['seconds'] + 1) + 36 * bool(a.lab)) / 3600
             print(f"{name}: {len(cfg['ids'])} files x {len(cfg['variants'])} variants x {len(cfg['seeds'])} seeds, about {hours:.1f} h"
                   + (f', only the first {HOURS} h will finish: use more --shards' if hours > HOURS else ''))
             dest = HERE / 'out' / name

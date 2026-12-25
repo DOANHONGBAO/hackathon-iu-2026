@@ -31,7 +31,7 @@ for k, i in enumerate(CFG['ids']):
             except Exception as e: wall = time.time() - t; r = {'file': os.path.basename(f), 'mode': v['mode'], 'error': repr(e)[:300]}
             r.update(variant=name, rot=rot, seed=seed, wall=round(wall, 2), threads=TH, bundle=bundle); out.write(json.dumps(r) + '\n'); out.flush()
             print(k + 1, '/', len(CFG['ids']), f'{(time.time() - T0) / 3600:.2f} h', i, name, r.get('n', r.get('error')), flush=True)
-    # lab: one set of blocks per file and seed, then every variant searches the fabric ends of these same blocks for SEC seconds
+    # lab: one set of blocks per file and seed, then every variant works on these same blocks for SEC seconds: their fabric ends or the block search itself
     for seed in CFG['seeds'] if CFG.get('lab') else []:
         blk = '/tmp/blocks.json'; a = [exe, f, '--rot', CFG['rot'], '--threads', str(TH), '--seed', str(seed)]
         if os.path.exists(blk): os.remove(blk)
@@ -39,7 +39,7 @@ for k, i in enumerate(CFG['ids']):
         for name, v in CFG['variants'].items():
             env = v.get('env', {}); t = time.time()
             try:
-                p = subprocess.run([*a, '--mode', 'ends', '--method', 'cost', '--blocks', blk, '--margins', '1.5', '--time', str(SEC), '--out', '/tmp/o.json', '--fast'], capture_output=True, text=True, timeout=SEC + 90, env={**os.environ, **env})
+                p = subprocess.run([*a, '--mode', 'ends', '--method', CFG['lab_method'], '--blocks', blk, '--margins', '1.5', '--time', str(SEC), '--out', '/tmp/o.json', '--fast'], capture_output=True, text=True, timeout=SEC + 90, env={**os.environ, **env})
                 r = json.loads(p.stdout)
                 if 'CMPLOG' in env: r['stderr'] = '\n'.join(l for l in p.stderr.splitlines() if not l.startswith(('SHORTEN', 'COMPACT', 'RESOLVE')))
             except Exception as e: r = {'file': os.path.basename(f), 'error': (repr(e) + p.stderr[-300:])[:600]}

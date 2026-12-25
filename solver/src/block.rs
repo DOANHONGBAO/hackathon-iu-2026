@@ -18,7 +18,14 @@ use sparrow::util::terminator::BasicTerminator;
 #[derive(Clone, Debug)]
 pub struct Block { pub k: usize, pub w: f32, /** x in [0,w) */ pub pls: Vec<Pl> }
 
-impl Block { pub fn density(&self, i: &Inst) -> f64 { self.k as f64 * i.set_area / (self.w as f64 * i.w) } }
+impl Block {
+    pub fn density(&self, i: &Inst) -> f64 { self.k as f64 * i.set_area / (self.w as f64 * i.w) }
+    /// The same pattern with every piece twice, in a period twice as long: more room for improvements. A symmetric block stays symmetric
+    pub fn double(&self) -> Block {
+        let far = self.pls.iter().map(|p| { let (x, y) = p.1.translation(); (p.0, DTransformation::new(p.1.rotation(), (x + self.w, y))) });
+        Block { k: 2 * self.k, w: 2.0 * self.w, pls: self.pls.iter().copied().chain(far).collect() }
+    }
+}
 
 pub fn until(t: Instant) -> BasicTerminator { BasicTerminator { timeout: Some(t) } }
 
@@ -215,8 +222,12 @@ pub fn refine_hop(inst: &Inst, init: &Block, seed: u64, deadline: Instant) -> Re
 /// lo..hi: random extra length before the separation; retry: extra length after a failed separation; swap: share of moves that exchange large pieces;
 /// flip: share of moves that turn one or two pieces by 180 degrees in place
 #[derive(Clone, Copy, Debug)]
-pub struct Hop { pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64 }
-impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5 } } }
+pub struct Hop { pub lo: f32, pub hi: f32, pub retry: f32, pub swap: f64, pub flip: f64, pub temp: f32, /* leftover overlaps up to this depth (mm) go to the linear programme */ pub deep: f64, pub tr1: f64, /* separation gives up after this many iterations without progress */ pub pat: usize, /* keep symmetric blocks symmetric */ pub sym: bool, /* share of the pieces re-placed by one move */ pub size: (f32, f32), /* share of the re-placements around an empty spot */ pub hole: f64, /* symmetric exchange */ pub xch: f64, /* small piece into an empty spot */ pub fill: f64, /* share of moves that push the pieces around an empty spot away and put a piece there */ pub dig: f64, pub lazy: f64, pub ltol: f64, pub tr0: f64, pub rf: f64, /* share of the moves that start at a piece that keeps the period from shrinking (fixed angles only) */ pub aim: f64 }
+impl Default for Hop { fn default() -> Self { Hop { lo: 0.0, hi: 0.02, retry: 0.02, swap: 0.15, flip: 0.3, temp: 0.002, deep: 0.0, tr1: 0.1, pat: 15, sym: true, size: (0.04, 0.15), hole: 0.5, xch: 0.4, fill: 0.0, dig: 0.0, lazy: 0.0, ltol: 1e-2, tr0: 8.0, rf: 1.5, aim: 0.0 } } }
+impl Hop {
+    /// The same moves in mm and in pieces for a block `m` times as long
+    fn longer(self, m: f32) -> Hop { Hop { lo: self.lo / m, hi: self.hi / m, retry: self.retry / m, temp: self.temp / m, size: (self.size.0 / m, self.size.1 / m), ..self } }
+}
 
 pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop) -> Result<Block> {
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
@@ -232,6 +243,8 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     let (mut tries, mut ok, mut up) = ([0; 4], [0; 4], [0; 4]); // per kind of move: reinsertion, exchange, flip, filling
     let sym = h.sym && crate::compact::is_sym(inst, init);
     let sym_h = if sym { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
+    let push = |b: &Block| if h.aim > 0.0 { crate::compact::forces(inst, b, sym).filter(|f| f.iter().sum::<f64>() > 0.1) } else { None };
+    let mut load = push(&cur);
     while Instant::now() < deadline {
         let u: f64 = rng.random();
         let mv = if u < h.flip { 2 } else if u < h.flip + if sym { h.xch } else { h.swap } { 1 } else if sym && u < h.flip + h.xch + h.fill + h.dig { 3 } else { 0 };
@@ -246,12 +259,19 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         let mut sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
         let split = rng.random_range(0.0..cur.w);
         sep.change_period(cur.w * (1.0 + rng.random_range(h.lo..h.hi)), split)?;
+        let aim = load.as_deref().filter(|_| rng.random_bool(h.aim)).and_then(|w| { // the pieces are still in the order of `cur.pls`
+            let mut u = rng.random::<f64>() * w.iter().sum::<f64>();
+            let i = w.iter().position(|w| { u -= w; u < 0.0 })?;
+            sep.prob.layout().placed_items().iter().nth(i).filter(|p| p.1.item().idx() == cur.pls[i].0).map(|p| (i, p.0))
+        });
+        let at = aim.map(|a| a.1);
         match mv {
-            0 => if sym { crate::global::lns_sym_with(inst, &mut sep, h.size.0, h.size.1, h.hole) } else { crate::global::lns(inst, &mut sep) },
-            1 => if sym { crate::global::exchange_sym(inst, &mut sep) } else { disrupt_solution(&mut sep, &cfg.expl_cfg) },
+            0 => if sym { crate::global::lns_sym_with(inst, &mut sep, h.size.0, h.size.1, h.hole, at) } else { crate::global::lns_at(inst, &mut sep, at) },
+            1 => if sym { crate::global::exchange_sym(inst, &mut sep, at) } else { disrupt_solution(&mut sep, &cfg.expl_cfg) },
             3 => if h.dig > 0.0 { crate::global::dig_sym(inst, &mut sep) } else { crate::global::fill_sym(inst, &mut sep) },
-            _ => for _ in 0..rng.random_range(1..=2) {
+            _ => for j in 0..rng.random_range(1..=2) {
                 let i = rng.random_range(0..sep.prob.layout().placed_items().len());
+                let i = aim.filter(|_| j == 0).map_or(i, |a| a.0);
                 let (pk, idx, dt) = sep.prob.layout().placed_items().iter().nth(i).map(|(k, p)| (k, p.item().idx(), p.d_transf())).unwrap();
                 let c = inst.items[idx].shape_cd().centroid(); // turn about the piece's own centre
                 let (a, (x, y)) = (dt.rotation(), dt.translation());
@@ -283,7 +303,8 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         };
         t_cmp += t2.elapsed().as_secs_f32();
         if b.w < best.w - 1e-3 { up[mv] += 1; best = b.clone(); }
-        if b.w < cur.w * (1.0 + h.temp * rng.random::<f32>()) { cur = b; } else if rng.random_bool(0.05) { cur = best.clone(); }
+        if b.w < cur.w * (1.0 + h.temp * rng.random::<f32>()) { cur = b; } else if rng.random_bool(0.05) { cur = best.clone(); } else { continue; }
+        load = push(&cur);
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("HOP k{} {:.2} -> {:.2} tries {tries:?} separated {ok:?} better {up:?} secs separated {t_ok:.1} failed {t_fail:.1} compaction {t_cmp:.1}", init.k, init.density(inst) * 100.0, best.density(inst) * 100.0); }
     Ok(best)
@@ -294,19 +315,49 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
 /// After `hop_at` no new starts are made: the leading blocks are improved by hopping (`hop_with`) in short slices, and the number of blocks that
 /// still get slices shrinks until `end`. Work can be paused at any deadline and resumed later.
 pub struct Arena<'a> {
-    inst: &'a Inst, search: &'a Inst, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize, free: f32,
+    inst: &'a Inst, search: &'a Inst, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize, free: f32, /** aimed share of the moves */ aim: f64, twice: Twice,
     st: std::sync::Mutex<ArenaState<'a>>,
 }
+/// Doubling of the best blocks: from this part of the hopping time on, how many blocks, share of the hops that the doubled blocks get, most pieces
+#[derive(Clone, Copy)]
+struct Twice { from: f32, top: usize, share: f64, max: usize }
 struct Entry<'a> { run: Option<Run<'a>>, dens: f64 }
 #[derive(Default)]
-struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize }
-/// A block with the hopping time spent on it and the number of threads working on it now; `id` stays the same while the block is improved
-struct Line { b: Block, secs: f32, busy: usize, id: usize }
-enum Job<'a> { Explore(Run<'a>, usize, f32), Start(usize), Hop(Block, usize, u64) }
+struct ArenaState<'a> { rungs: Vec<Vec<Entry<'a>>>, paused: Vec<(Run<'a>, usize, f32)>, blocks: Vec<Line>, starts: usize, refined: usize, gained: usize, /** hops on doubled blocks and their gains */ twice: (usize, usize), /** time and density at every gain of the densest block */ trace: Vec<(Instant, f64)> }
+/// A block with the hopping time spent on it and the number of threads working on it now; `id` stays the same while the block is improved.
+/// `of`: this block began as two copies of that one
+#[derive(Clone)]
+struct Line { b: Block, secs: f32, busy: usize, id: usize, of: Option<usize> }
+enum Job<'a> { Explore(Run<'a>, usize, f32), Start(usize), Hop(Block, usize, u64, f32) }
+const COPY: usize = 1 << 40; // added to the id of a block for its doubled version
 
 impl<'a> Arena<'a> {
     pub fn new(inst: &'a Inst, coarse: Option<&'a Inst>, ks: Vec<(usize, bool)>, seed: u64, probe: f32, hop_at: Instant, end: Instant, th: usize) -> Self {
-        Arena { inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: std::env::var("FREEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0), st: Default::default() }
+        let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+        let twice = Twice { from: env("DBL", 9.0) as f32, top: env("DBLTOP", 2.0) as usize, share: env("DBLSHARE", 0.5), max: env("DBLMAX", 1e9) as usize };
+        Arena { inst, search: coarse.unwrap_or(inst), ks, seed, probe, hop_at, end, th, free: env("FREEAT", 2.0) as f32, aim: env("AIM", 0.0), twice, st: Default::default() }
+    }
+
+    /// Goes on from finished blocks; call before the first `advance`
+    pub fn load(&self, blocks: &[Block]) {
+        let mut s = self.st.lock().unwrap();
+        for (i, b) in blocks.iter().enumerate() { self.add(&mut s, b.clone(), i); }
+    }
+    /// Seconds after `t0` and density at every gain of the densest block; hops, hops on doubled blocks and their gains
+    pub fn trace(&self, t0: Instant) -> (Vec<(f32, f64)>, usize, (usize, usize)) { let s = self.st.lock().unwrap(); (s.trace.iter().map(|t| (t.0.saturating_duration_since(t0).as_secs_f32(), t.1)).collect(), s.refined, s.twice) }
+
+    /// Doubled versions of the best blocks; one that is behind its original starts again from two copies
+    fn double(&self, s: &mut ArenaState<'a>) -> bool {
+        let per = self.inst.pieces.iter().map(|p| p.qty).sum::<usize>();
+        let top: Vec<(Block, usize)> = s.blocks.iter().filter(|l| l.of.is_none() && 2 * l.b.k * per <= self.twice.max).take(self.twice.top).map(|l| (l.b.clone(), l.id)).collect();
+        for (b, id) in &top {
+            match s.blocks.iter_mut().find(|l| l.of == Some(*id)) {
+                Some(l) => if l.b.density(self.inst) < b.density(self.inst) - 1e-6 { l.b = b.double(); },
+                None => s.blocks.push(Line { b: b.double(), secs: 0.0, busy: 0, id: id + COPY, of: Some(*id) }),
+            }
+        }
+        self.sort(s);
+        !top.is_empty()
     }
 
     fn pick(&self) -> Job<'a> {
@@ -317,9 +368,13 @@ impl<'a> Arena<'a> {
             s.rungs.clear(); s.paused.clear();
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
             let m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
-            let l = s.blocks.iter_mut().take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))).unwrap();
-            l.busy += 1; s.refined += 1;
-            return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64);
+            s.refined += 1;
+            // every 1 / share-th hop goes to a doubled block
+            let twice = p >= self.twice.from && (s.refined as f64 * self.twice.share).fract() + self.twice.share >= 1.0 && self.double(s);
+            let (l, m) = if twice { s.twice.0 += 1; (s.blocks.iter_mut().filter(|l| l.of.is_some()).take(self.twice.top).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))).unwrap(), 2.0) }
+                else { (s.blocks.iter_mut().filter(|l| l.of.is_none()).take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))).unwrap(), 1.0) };
+            l.busy += 1;
+            return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64, m);
         }
         if let Some((r, l, t)) = s.paused.pop() { return Job::Explore(r, l, t); }
         // promote: highest level first, only from the best third of that level
@@ -340,19 +395,21 @@ impl<'a> Arena<'a> {
         let left = || deadline.saturating_duration_since(Instant::now()).as_secs_f32();
         crate::par(th, |_| while left() > 1.0 {
             let (mut r, l, t) = match self.pick() {
-                Job::Hop(b, id, sd) => {
+                Job::Hop(b, id, sd, m) => {
                     let t = self.slice(b.k).min(left() - 0.7);
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
                     let c = sparrow::prof::now();
-                    let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, ..Hop::default() });
+                    let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), Hop { sym: p < self.free, aim: self.aim, ..Hop::default().longer(m) });
                     sparrow::prof::add(13, c);
                     let mut s = self.st.lock().unwrap();
                     if let Some(l) = s.blocks.iter_mut().find(|l| l.id == id) {
                         l.busy -= 1; l.secs += t;
-                        if let Ok(n) = n && n.density(self.inst) > l.b.density(self.inst) + 1e-6 { l.b = n; s.gained += 1; }
+                        if let Ok(n) = n && n.density(self.inst) > l.b.density(self.inst) + 1e-6 { l.b = n; s.gained += 1; if m > 1.0 { s.twice.1 += 1; } }
                     }
                     self.sort(&mut s);
+                    let d = s.blocks[0].b.density(self.inst);
+                    if s.trace.last().is_none_or(|t| d > t.1 + 1e-6) { s.trace.push((Instant::now(), d)); }
                     continue;
                 }
                 Job::Start(i) => { let (k, sym) = self.ks[i % self.ks.len()]; match Run::new(self.search, k, self.seed * 1000 + i as u64, 0.0, None, sym) { Ok(mut r) => { r.id = i; (r, 0, self.probe * (r_scale(self.inst, k))) }, Err(_) => continue } }
@@ -381,15 +438,91 @@ impl<'a> Arena<'a> {
     fn add(&self, s: &mut ArenaState<'a>, b: Block, id: usize) {
         match s.blocks.iter_mut().find(|l| l.id == id) {
             Some(l) => if b.density(self.inst) > l.b.density(self.inst) { l.b = b; },
-            None => s.blocks.push(Line { b, secs: 0.0, busy: 0, id }),
+            None => s.blocks.push(Line { b, secs: 0.0, busy: 0, id, of: None }),
         }
         self.sort(s);
         if s.blocks.len() > 4 * self.th.max(6) { let n = 4 * self.th.max(6); s.blocks.truncate(n); }
     }
 
-    pub fn blocks(&self) -> Vec<Block> { self.st.lock().unwrap().blocks.iter().map(|b| b.b.clone()).collect() }
-    pub fn stats(&self) -> String { let s = self.st.lock().unwrap(); format!("starts {} levels {:?} hops {} gained {}", s.starts, s.rungs.iter().map(|r| r.len()).collect::<Vec<_>>(), s.refined, s.gained) }
+    /// The blocks by density; doubled ones only once they are better than their originals
+    pub fn blocks(&self) -> Vec<Block> {
+        let s = self.st.lock().unwrap();
+        let new = |l: &Line| l.of.is_none_or(|o| s.blocks.iter().find(|p| p.id == o).is_none_or(|p| l.b.density(self.inst) > p.b.density(self.inst) + 1e-6));
+        s.blocks.iter().filter(|l| new(l)).map(|b| b.b.clone()).collect()
+    }
+    pub fn stats(&self) -> String { let s = self.st.lock().unwrap(); format!("starts {} levels {:?} hops {} gained {}{}", s.starts, s.rungs.iter().map(|r| r.len()).collect::<Vec<_>>(), s.refined, s.gained, if s.twice.0 > 0 { format!(", doubled {} gained {}", s.twice.0, s.twice.1) } else { String::new() }) }
 }
 
 /// Larger blocks need longer to show their quality
 fn r_scale(inst: &Inst, k: usize) -> f32 { ((inst.pieces.iter().map(|p| p.qty).sum::<usize>() * k) as f32 / 50.0).clamp(0.5, 2.5) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compact::{compact_with, forces, is_sym, Opt};
+    use crate::fix::tests::{inst, layout};
+    use rand::rngs::SmallRng;
+
+    /// A compacted symmetric block of real pieces
+    fn block(t: &Inst, seed: u64) -> Block {
+        let (mut p, w) = layout(t, &mut SmallRng::seed_from_u64(seed), 0.4);
+        let (w, h) = (2.0 * w as f32, (t.w - 0.02) as f32);
+        for i in 0..p.len() { let (x, y) = p[i].1.translation(); p.push((p[i].0, DTransformation::new(if p[i].1.rotation() > 1.0 { 0.0 } else { std::f32::consts::PI }, (w - x, h - y)))); }
+        compact_with(t, &Block { k: 2, w, pls: p }, Instant::now() + std::time::Duration::from_secs(20), Opt { sym: true, ..Default::default() })
+    }
+
+    /// Twice the pattern: same density, still symmetric, no new overlaps, nothing to gain by compaction alone, half of the force in every copy
+    #[test]
+    fn doubled() {
+        let t = inst("real100/real_000.json");
+        for seed in 1..4 {
+            let b = block(&t, seed); let d = b.double();
+            assert!(d.k == 2 * b.k && d.pls.len() == 2 * b.pls.len() && (d.density(&t) - b.density(&t)).abs() < 1e-6);
+            assert!(is_sym(&t, &b) && is_sym(&t, &d));
+            assert!(crate::compact::overlap(&t, &d) < 3e-3, "{}", crate::compact::overlap(&t, &d));
+            let c = compact_with(&t, &d, Instant::now() + std::time::Duration::from_secs(20), Opt { sym: true, ..Default::default() });
+            assert!(is_sym(&t, &c) && c.w <= d.w && c.w > d.w * 0.995, "{} -> {}", d.w, c.w);
+        }
+    }
+
+    /// Taking out a piece without force (and its image) does not let the period shrink, taking out some piece with force does
+    #[test]
+    fn force() {
+        let t = inst("real100/real_000.json");
+        let r = crate::par(3, |seed| {
+            let (mut none, mut most) = (0, 0.0f32);
+            let b = block(&t, seed as u64 + 1);
+            let f = forces(&t, &b, true).unwrap();
+            assert!(f.len() == b.pls.len() && f.iter().cloned().fold(0.0, f64::max) > 0.1);
+            let h = b.pls.len() / 2;
+            for i in 0..h {
+                let j = (0..2 * h).filter(|j| *j != i && b.pls[*j].0 == b.pls[i].0).min_by(|a, c| { let d = |j: usize| { let (p, q) = (b.pls[i].1.translation(), b.pls[j].1.translation()); let x = p.0 + q.0; (x - (x / b.w).round() * b.w).abs() + ((t.w - 0.02) as f32 - p.1 - q.1).abs() }; d(*a).total_cmp(&d(*c)) }).unwrap();
+                assert!((f[i] - f[j]).abs() < 1e-9);
+                let q = Block { pls: (0..2 * h).filter(|k| *k != i && *k != j).map(|k| b.pls[k]).collect(), ..b.clone() };
+                let d = b.w - compact_with(&t, &q, Instant::now() + std::time::Duration::from_secs(5), Opt { sym: true, tr0: 0.2, tr1: 0.1, ..Default::default() }).w;
+                if f[i] < 1e-3 { none += 1; assert!(d < 0.1, "piece {i} carries {:.5} but the period gets {d} shorter without it", f[i]); } else { most = most.max(d); }
+            }
+            (none, most)
+        });
+        let (none, most) = r.iter().fold((0, 0.0f32), |a, b| (a.0 + b.0, a.1.max(b.1)));
+        assert!(none > 5 && most > 0.2, "{none} pieces without force, best gain {most}");
+    }
+
+    /// The pieces keep their order when the period changes: `hop_with` finds the piece it aims at by its place
+    #[test]
+    fn order() {
+        let t = inst("real100/real_000.json");
+        let b = block(&t, 1).double();
+        let per = Period::new(b.w, t.dmax + 2.0).with_sym((t.w - 2.0 * crate::inst::PAD) as f32);
+        let mut prob = SPProblem::new(t.sp(b.k, per.container_width())).unwrap();
+        for &(item_idx, dt) in &b.pls { let (x, y) = dt.translation(); prob.place_item(SPPlacement { item_idx, d_transf: per.wrap(DTransformation::new(dt.rotation(), (x + per.m, y))) }); }
+        let mut sc = DEFAULT_SPARROW_CONFIG.expl_cfg.separator_config; sc.n_workers = 1;
+        let mut sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(1), sc, Some(per));
+        for (w, split) in [(1.01, 0.3), (1.02, 0.9)] {
+            sep.change_period(b.w * w, b.w * split).unwrap();
+            let v: Vec<Pl> = sep.prob.layout().placed_items().values().map(|p| (p.item().idx(), p.d_transf())).collect();
+            assert_eq!(v.len(), b.pls.len());
+            for (a, c) in v.iter().zip(&b.pls) { assert!(a.0 == c.0 && a.1.rotation() == c.1.rotation() && a.1.translation().1 == c.1.translation().1); }
+        }
+    }
+}

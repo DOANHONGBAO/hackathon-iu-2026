@@ -189,12 +189,13 @@ pub fn flip_free(inst: &Inst, sep: &mut Separator, mut first: Option<PItemKey>) 
     }
 }
 
-/// Symmetric block: two pieces of different types but similar size (and their images) exchange places
-pub fn exchange_sym(inst: &Inst, sep: &mut Separator) {
+/// Symmetric block: two pieces of different types but similar size (and their images) exchange places; `first`: one of the two
+pub fn exchange_sym(inst: &Inst, sep: &mut Separator, first: Option<PItemKey>) {
     let l = sep.ct.period.unwrap().container_width();
     let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
     for _ in 0..50 {
         let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
+        let a = first.and_then(|k| v.iter().find(|x| x.0 == k)).copied().unwrap_or(a);
         let r = inst.items[a.1].area() / inst.items[b.1].area();
         if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
         let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
@@ -258,12 +259,13 @@ pub fn dig_sym(inst: &Inst, sep: &mut Separator) {
     sep.move_pair(k, centred(inst, i, c, b.1, l));
 }
 
-pub fn lns_sym(inst: &Inst, sep: &mut Separator) { lns_sym_with(inst, sep, 0.04, 0.15, 0.0) }
+pub fn lns_sym(inst: &Inst, sep: &mut Separator) { lns_sym_with(inst, sep, 0.04, 0.15, 0.0, None) }
 
 /// LNS for a 180-degree symmetric block: pieces are moved together with their partners.
 /// `lo`..`hi`: how many pairs are re-placed, as a share of all pieces
 /// `hole`: how often the re-placed pieces are those around a large empty spot instead of around a random piece
-pub fn lns_sym_with(inst: &Inst, sep: &mut Separator, lo: f32, hi: f32, hole: f64) {
+/// `at`: re-place the pieces around this one
+pub fn lns_sym_with(inst: &Inst, sep: &mut Separator, lo: f32, hi: f32, hole: f64, at: Option<PItemKey>) {
     let per = sep.ct.period.unwrap();
     let n = sep.prob.layout().placed_items().len();
     let rnd = sep.rng.random_range(0..n);
@@ -271,7 +273,8 @@ pub fn lns_sym_with(inst: &Inst, sep: &mut Separator, lo: f32, hi: f32, hole: f6
     // without any overlap there is no worst piece (it would always be the same one)
     let pk = if sep.ct.get_loss(worst) > 0.0 && sep.rng.random_bool(0.5) { worst } else { sep.prob.layout().placed_items().keys().nth(rnd).unwrap() };
     let mut c = sep.prob.layout().placed_items()[pk].d_transf().translation();
-    if hole > 0.0 && sep.rng.random_bool(hole) { if let Some((p, _)) = empty_spot(inst, sep, 60) { c = p; } }
+    if let Some(k) = at { c = sep.prob.layout().placed_items()[k].d_transf().translation(); }
+    else if hole > 0.0 && sep.rng.random_bool(hole) { if let Some((p, _)) = empty_spot(inst, sep, 60) { c = p; } }
     let mut v: Vec<(f32, usize, DTransformation)> = sep.prob.layout().placed_items().values().map(|p| { let t = p.d_transf().translation(); ({ let d = (t.0 - c.0).rem_euclid(per.w); d.min(per.w - d).hypot(t.1 - c.1) }, p.item().idx(), p.d_transf()) }).collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
     let m = ((n as f32 * sep.rng.random_range(lo..hi)) as usize).max(if lo < 0.04 { 1 } else { 2 });
