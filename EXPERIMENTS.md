@@ -361,6 +361,21 @@ python kaggle/push.py run --name ends180 --variants far0-180 turn12-180 --ids be
 
 Một lượt (`far0-180`, bài 289, seed 1) dừng ở giây 99 vì bước đổi chỗ hai mảnh lớn của Sparrow giả định luôn có mảnh lớn được phép dời; lớp bảo vệ vẫn ghi ra bố cục hợp lệ. Lỗi có từ trước (một lượt trong `pick180`), nay đã sửa và có unit test.
 
+**Xác nhận trên 20 bài đo chính**, không dùng để chỉnh, với bản mặc định mới:
+
+~~~sh
+python kaggle/push.py run --name ends180-f20 --variants spade-180 --ids bench/files20.txt --seed 1 2 3 --shards 5
+~~~
+
+| 20 bài, 3 seed | Seed 1 | Seed 2 | Seed 3 | Trung bình | So với bản gốc (95%) | Bài hơn/kém |
+|---|---:|---:|---:|---:|---:|---:|
+| Bản gốc | 440 | 438 | 438 | 438,7 | | |
+| Bước nén riêng + bảng NFP | 439 | 441 | 439 | 439,7 | +1,0 (−1,3 đến 3,7) | 4/3 |
+| Thêm cách tìm hai đầu mới | 444 | 444 | 442 | **443,3** | **+4,7 (2,0 đến 7,3)** | **9/0** |
+| Bản gốc, thời gian gấp 3 | 442 | 441 | 442 | 441,7 | +3,0 (0,3 đến 6,0) | 5/1 |
+
+60/60 bố cục hợp lệ, lâu nhất 111,9 giây, không lượt nào dừng sớm. Gộp cả 60 bài: 1.212,7 → 1.225,3 bộ mỗi seed, +1,04% (95% +7,8 đến +18,0 bộ), 20 bài hơn và không bài nào kém. [Log](bench/v4/ends180_files20.jsonl).
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.
