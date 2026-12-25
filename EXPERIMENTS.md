@@ -402,6 +402,23 @@ python kaggle/push.py run --name blk2 --lab blocks --rot 180 --variants spade-18
 
 Tất cả để tắt (`DBL`, `AIM`, `FIT`). Ở hai đầu vải, ưu tiên mạnh cặp khớp hình dạng (`FITE=6`) giảm 4,6 ± 2,5 mm trên 20 bài; chưa chạy lại nên cũng tắt. [Log 1](bench/v4/blk1.jsonl), [log 2](bench/v4/blk2.jsonl), [hai đầu vải](bench/v4/fite1.jsonl).
 
+### 180°: mỗi loại mảnh một vùng riêng (không lợi)
+
+Xếp một loại mảnh xen kẽ 0°/180° trên vải vô hạn đạt trung bình 92,3% trên 7 bài (`bench/double_lattice.py`, tính bằng hình học, khe 1 mm, có thể lạc quan khoảng 0,4 điểm), trong khi khối trộn chỉ khoảng 85,5%. Trước khi viết solver chia vùng, đo mật độ của từng vùng trên khổ 1.500 mm bằng solver hiện có: `only1`–`only3` là riêng loại lớn thứ 1–3 (30 giây), `rest1`–`rest3` là các loại còn lại sau khi bỏ 1–3 loại lớn nhất (90 giây).
+
+~~~sh
+python kaggle/push.py run --name one1 --lab fresh --rot 180 --variants only1-180 rest1-180 only2-180 rest2-180 only3-180 rest3-180 --ids bench/tune180_half.txt --seconds 90 --shards 5
+python bench/split.py bench/v4/one1.jsonl
+~~~
+
+| Số loại tách riêng | Mật độ so với khối trộn (điểm), chưa trừ ranh giới | Số bài chặt hơn |
+|---:|---:|---:|
+| 1 | −2,33 ± 0,58 | 2/20 |
+| 2 | −3,91 ± 0,60 | 0/20 |
+| 3 | −5,07 ± 0,69 | 0/20 |
+
+Bỏ loại lớn nhất thì phần còn lại chặt hơn (86,3% so với 85,4%), nhưng riêng loại đó chỉ đạt 78,6%. Lý do là hai mép vải: lưới một loại bị cắt ở mép mất trung bình khoảng một chiều cao mảnh (160 mm trên 1.500 mm), từ 92,6% còn 82,8% với 21 loại đã đối chiếu. Solver đạt 79,1% trên các loại này, nhưng kể cả đạt 82,8% thì vẫn kém khối trộn. Khối trộn lấp mép vải bằng mảnh nhỏ và mảnh có cạnh thẳng. [Log](bench/v4/one1.jsonl).
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.
