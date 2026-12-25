@@ -37,5 +37,20 @@
   "p26-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "2,6"}},
   "p04-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "0,4"}},
   "p08-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"PICK": "0,8", "NPLAN": "6"}},
-  "n24-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"NPLAN": "24"}}
+  "n24-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"NPLAN": "24"}},
+  "log-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"CMPLOG": "1"}},
+  "g0-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0"}},
+  "g0c-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0", "CALM": "40"}},
+  "g9c-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "40"}},
+  "g9ct-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "40", "TUNEH": "6,1,1,15,5,15,8,-4"}},
+  "g9h-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "40", "TUNEH": "10,1,4,15,5,15,8"}},
+  "c12-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "12"}},
+  "c20-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "20"}},
+  "c20b8-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "20", "PICK": "8,0"}},
+  "c20b44-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "20", "PICK": "4,4"}},
+  "c20n24-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"GUIDE": "0.9", "CALM": "20", "NPLAN": "24"}},
+  "far0-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FARMM": "1e9"}},
+  "turn12-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FARMM": "1e9", "TURN": "0.12"}},
+  "sp5-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FARMM": "1e9", "SP1": "0.5"}},
+  "st20-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FARMM": "1e9", "STAGE1": "0.2", "HOPAT": "0.2"}}
 }

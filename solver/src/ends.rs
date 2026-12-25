@@ -83,6 +83,25 @@ pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, 
                     match caps_more(&inst, &first, n, th, sd, mid, true, &mut p)? { Some(r) => Some(r.0), None => { eprintln!("SECOND"); caps_more(&inst, &blocks, n, th, sd + 1, dl, true, &mut p)?.map(|r| r.0) } }
                 }
             }
+            "cost" => { // how much longer than an endless pattern the shortest fabric is, over the whole time; never stops early
+                let mut p = Pool { less: 3000.0, ..Default::default() };
+                caps_pool(&inst, &blocks, n, th, sd, dl, std::env::var("CMPLOG").is_ok(), &mut p)?;
+                let sec = t.elapsed().as_secs_f32();
+                let free = n as f32 * b.w / b.k as f32; // of the densest block
+                let tr: Vec<_> = p.trace.iter().map(|x| (x.0, x.1 + inst.inner_l() - 3000.0 - free)).collect();
+                // the shortest layout has to be a real one
+                let mut ok = false; let c = p.pairs.iter().min_by(|a, b| p.len(a).total_cmp(&p.len(b)));
+                if let Some(c) = c {
+                    let lay = p.layout(&inst, c);
+                    let l1 = inst.l; inst.l += p.len(c) as f64 - inst.inner_l() as f64;
+                    if let Some(q) = attempt(&inst, n, &lay, &[], 1, sd, Instant::now() + Duration::from_secs(5), Disrupt::Lns)? { ok = inst.export(&inst.shapes(&q)).0 >= n; }
+                    inst.l = l1;
+                }
+                let h: Vec<u64> = HOPS.iter().map(|x| x.swap(0, Relaxed)).collect();
+                println!("{}", serde_json::json!({"file": file.rsplit(['/', '\\']).next(), "k": b.k, "n": n, "dens": b.density(&inst) * 100.0, "margin": mg, "seed": seed, "sec": sec, "ok": ok, "from": p.origin(), "trace": tr,
+                    "sides": p.sides.len(), "runs": p.sides.iter().map(|s| s.runs).sum::<usize>(), "hops": h[0], "setup": h[1] as f64 / 1e6, "separate": h[2] as f64 / 1e6, "repair": h[3] as f64 / 1e6, "compact": h[4] as f64 / 1e6}));
+                continue;
+            }
             "pool" => caps_pool(&inst, &blocks, n, th, sd, dl, true, &mut Pool::default())?,
             "caps" => caps(&inst, &blocks, n, th, sd, dl, true)?.map(|(p, _)| p),
             _ => anyhow::bail!("method"),
@@ -94,6 +113,10 @@ pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, 
     }
     std::process::exit(0);
 }
+
+/// Totals of all threads: hops, then microseconds spent on setting up the separation, separating, repairing and compacting
+static HOPS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+fn count(i: usize, t: Instant) { HOPS[i].fetch_add(t.elapsed().as_micros() as u64, Relaxed); }
 
 /// One end of the fabric: the first `f` pieces are fixed (the periodic pattern begins there), the others may move.
 /// The wall is at x = 0 (`left`) or at x = `l`; the other side is open.
@@ -187,13 +210,20 @@ fn sep_for(inst: &Inst, n: usize, f: usize, l: f32, pls: &[Pl], rng: &mut Xoshir
 }
 
 /// Try to separate the end layout `pls` (first `f` pieces fixed) inside length `l`; up to `tries` disruptions.
-/// `rough`: return the least overlapping layout when they all fail
-fn untangle(inst: &Inst, n: usize, c: &End, l: f32, pls: &[Pl], first: Kick, tries: usize, patience: usize, rough: bool, rng: &mut Xoshiro256PlusPlus, term: &Term) -> Result<Option<End>> {
+/// `rough`: return the least overlapping layout when they all fail. `aim`: weights of the free pieces, where the first kick starts
+fn untangle(inst: &Inst, n: usize, c: &End, l: f32, pls: &[Pl], first: Kick, tries: usize, patience: usize, rough: bool, aim: Option<&[f64]>, rng: &mut Xoshiro256PlusPlus, term: &Term) -> Result<Option<End>> {
     use sparrow::util::terminator::Terminator;
     let fr = pls[..c.f].to_vec();
+    let t = Instant::now();
     let mut sep = sep_for(inst, n, c.f, l, pls, rng)?;
+    count(1, t);
     sep.config.iter_no_imprv_limit = patience;
-    match first { Kick::None => {} Kick::Cluster => lns(inst, &mut sep), Kick::Swap => disrupt_solution(&mut sep, &DEFAULT_SPARROW_CONFIG.expl_cfg), Kick::Flip => flip_free(inst, &mut sep), Kick::Exch => exchange_free(inst, &mut sep) }
+    let at = aim.and_then(|w| { // the keys of the pieces are still in the order of `pls`
+        let mut u = rng.random::<f64>() * w.iter().sum::<f64>();
+        let i = w.iter().position(|w| { u -= w; u < 0.0 })?;
+        sep.prob.layout().placed_items().keys().nth(c.f + i)
+    });
+    match first { Kick::None => {} Kick::Cluster => lns_at(inst, &mut sep, at), Kick::Swap => disrupt_solution(&mut sep, &DEFAULT_SPARROW_CONFIG.expl_cfg), Kick::Flip => flip_free(inst, &mut sep, at), Kick::Exch => exchange_free(inst, &mut sep, at) }
     let mut pool: Vec<(SPSolution, f32)> = vec![];
     for _ in 0..tries {
         let (sol, ct) = sep.separate(term, &mut DummySolListener {});
@@ -239,7 +269,7 @@ fn squeeze(inst: &Inst, n: usize, start: End, seed: u64, fails: usize, dl: Insta
     while !stop() && bad < fails {
         let d = step;
         let mv = stretch(&best, -d, &mut rng);
-        if let Some(e) = untangle(inst, n, &best, best.l - d, &mv, Kick::None, tries, t[3] as usize, false, &mut rng, &term)? { best = e; step = (step * 1.3).min(12.0); bad = 0; } else {
+        if let Some(e) = untangle(inst, n, &best, best.l - d, &mv, Kick::None, tries, t[3] as usize, false, None, &mut rng, &term)? { best = e; step = (step * 1.3).min(12.0); bad = 0; } else {
             step = (step * 0.5).max(min_step); bad += 1;
             if lp_l - best.l > 0.5 { let l = best.l; lp(&mut best); lp_l = best.l; if l - best.l > 0.5 { bad = 0; } }
         }
@@ -259,32 +289,40 @@ fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBo
     let (mut nh, mut ok, mut up, t0) = (0, 0, 0, Instant::now());
     let (mut tries, mut good, mut won) = ([0; 5], [0; 5], [0; 5]);
     let (mut ts, mut tr, mut tc) = (0f32, 0f32, 0f32);
-    while !stop() {
+    // kicks start at the pieces that keep the end from getting shorter; without them the wall would not move however the others are placed
+    let guide: f64 = std::env::var("GUIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9);
+    // hops without a gain after which another end gets the time; not tried with free rotation yet
+    let calm: usize = std::env::var("CALM").ok().and_then(|v| v.parse().ok()).unwrap_or(if crate::compact::fixed(inst, &cur.pls).is_some() { 40 } else { usize::MAX });
+    let push = |e: &End| if guide > 0.0 { crate::endlp::forces(inst, &e.pls, e.l, e.f, e.left).filter(|f| f.iter().sum::<f64>() > 0.1) } else { None };
+    let mut aim = push(&cur);
+    let mut last = 0;
+    while !stop() && nh - last < calm {
         nh += 1;
-        let d = rng.random_range(0.0..t[0]);
+        let d = rng.random_range(t.get(7).copied().unwrap_or(0.0)..t[0]);
         let p = stretch(&cur, d, &mut rng);
         let u: f32 = rng.random();
         let kick = if u < km[0] { Kick::Flip } else if u < km[0] + km[1] { Kick::Exch } else if u < km[0] + km[1] + km[2] { Kick::Swap } else { Kick::Cluster };
         let ki = kick as usize; tries[ki] += 1;
 
         let a = Instant::now();
-        let e = untangle(inst, n, &cur, cur.l + d, &p, kick, t[1] as usize, t[3] as usize, true, &mut rng, &term)?;
-        ts += a.elapsed().as_secs_f32();
+        let g = aim.as_deref().filter(|_| rng.random_bool(guide));
+        let e = untangle(inst, n, &cur, cur.l + d, &p, kick, t[1] as usize, t[3] as usize, true, g, &mut rng, &term)?;
+        ts += a.elapsed().as_secs_f32(); count(2, a); HOPS[0].fetch_add(1, Relaxed);
         let Some(mut e) = e else { continue };
         if stop() { break; }
         // small overlaps that are left disappear when all pieces and the wall move together
         let a = Instant::now();
         let rp = crate::endlp::repair(inst, &e.pls, e.l, e.f, e.left, 4.0, t[4] as usize, cur.l + t[5], t[6] as f64, &stop);
-        tr += a.elapsed().as_secs_f32();
+        tr += a.elapsed().as_secs_f32(); count(3, a);
         let Some((p, g)) = rp else { continue };
         e.pls = if e.left { p.iter().map(|p| shift(p, g)).collect() } else { p }; e.l += g;
         ok += 1; good[ki] += 1;
         let a = Instant::now();
         compact_end(inst, &mut e, 3.0, &stop);
-        tc += a.elapsed().as_secs_f32();
+        tc += a.elapsed().as_secs_f32(); count(4, a);
+        if e.l < best.l - 0.05 { last = nh; }
         if e.l < best.l - 0.01 { up += 1; won[ki] += 1; best = e.clone(); }
-        if e.l < cur.l - t[2] * rng.random::<f32>().ln() { cur = e; }
-        if cur.l > best.l + 4.0 * t[2] { cur = best.clone(); }
+        if e.l < cur.l - t[2] * rng.random::<f32>().ln() { cur = e; if cur.l > best.l + 4.0 * t[2] { cur = best.clone(); } aim = push(&cur); }
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("HOPS {nh} separated {ok} better {up} KICKS {tries:?} {good:?} {won:?} secs separation {ts:.1} repair {tr:.1} compaction {tc:.1} in {:.1}s", t0.elapsed().as_secs_f32()); }
     Ok(best)
@@ -318,7 +356,7 @@ fn half_turn(inst: &Inst, from: &End, to: &End, n: usize, seed: u64, dl: Instant
     for more in [0.0, 1.5, 4.0] { // a little extra length when the pattern is not exactly symmetric
         if l + more >= to.l - 0.5 { break; }
         let q = if more > 0.0 { let e = End { pls: p.clone(), f: to.f, l, left: to.left }; stretch(&e, more, &mut rng) } else { p.clone() };
-        if let Some(e) = untangle(inst, n, to, l + more, &q, Kick::None, 2, 40, false, &mut rng, &Term(dl, hit))? { return Ok(Some(e)); }
+        if let Some(e) = untangle(inst, n, to, l + more, &q, Kick::None, 2, 40, false, None, &mut rng, &Term(dl, hit))? { return Ok(Some(e)); }
     }
     Ok(None)
 }
@@ -411,7 +449,8 @@ impl Side { fn wall(&self) -> f32 { self.x0 + self.l0 - self.e.l } }
 struct Couple { i: usize, j: usize, base: f32 }
 
 #[derive(Default)]
-pub struct Pool { n: usize, blocks: Vec<Block>, /** per block: place in the density order and mm too long when cut along the outlines */ from: Vec<(usize, f32)>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, mm too long at its last start, start when at most this much too long, best gain */ sheet: (bool, f32, f32, f32) }
+pub struct Pool { n: usize, blocks: Vec<Block>, /** per block: place in the density order and mm too long when cut along the outlines */ from: Vec<(usize, f32)>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, mm too long at its last start, start when at most this much too long, best gain */ sheet: (bool, f32, f32, f32),
+    /** dev: mm the fabric is taken shorter than it is, so that the search never ends early */ less: f32, /** seconds and mm over the fabric length at every gain */ trace: Vec<(f32, f32)> }
 
 const FAR: f32 = 3.0; // the two centres of the counts are this many periods behind the wall
 
@@ -599,7 +638,7 @@ fn carry(inst: &Inst, s: &Side, nb: &Block, blk: usize, n: usize, seed: u64, dl:
     if std::env::var("CARRYSEP").is_err() { return Ok(None); }
     for more in [6.0] {
         let q = if more > 0.0 { stretch(&e, more, &mut rng) } else { e.pls.clone() };
-        if let Some(mut r) = untangle(inst, n, &e, lw + more, &q, Kick::None, 2, 40, false, &mut rng, &Term(dl, hit))? {
+        if let Some(mut r) = untangle(inst, n, &e, lw + more, &q, Kick::None, 2, 40, false, None, &mut rng, &Term(dl, hit))? {
             compact_end(inst, &mut r, 5.0, &|| Instant::now() >= dl);
             return Ok(Some(Side { e: r, x0: w1 - more, l0: lw + more, xc, blk, cnt, busy: 0, runs: 2, dry: 0, wide: s.wide }));
         }
@@ -609,7 +648,7 @@ fn carry(inst: &Inst, s: &Side, nb: &Block, blk: usize, n: usize, seed: u64, dl:
 
 /// N+1 search on the two fabric ends of symmetric patterns; `pool` keeps the ends of earlier calls for the same `n`
 pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, dl: Instant, log: bool, pool: &mut Pool) -> Result<Option<Vec<Pl>>> {
-    let l = inst.inner_l();
+    let l = inst.inner_l() - pool.less;
     let env = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let (cap, np, var) = (env("CAPW", 0.9) * inst.dmax, env("NPLAN", 12.0) as usize, env("NVAR", 1.0) as usize);
     let (dryc, bonus, crowd) = (env("DRY", 20.0), env("BONUS", 45.0), env("CROWD", 30.0));
@@ -617,7 +656,7 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     let t0 = Instant::now();
     let slice = (dl - t0).mul_f32(env("SLICE", 0.12)).min(Duration::from_secs_f32(env("SLICEMAX", 4.0)));
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-    if pool.n != n { *pool = Pool { n, ..Default::default() }; }
+    if pool.n != n { *pool = Pool { n, less: pool.less, ..Default::default() }; }
     // the best ends found so far are carried over to the new blocks first
     let old = pool.blocks.len();
     let mut top: Vec<usize> = vec![];
@@ -698,6 +737,7 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
             if gain > 0.3 || kind == 2 { s.dry = 0; } else { s.dry += 1; }
             if gain > 0.0 { s.e = e; }
             let over = g.length() - l;
+            if g.trace.last().is_none_or(|t| over < t.1 - 0.05) { g.trace.push((t0.elapsed().as_secs_f32(), over)); }
             if log { eprintln!("  {:.1}s end {x} run {} kind {kind}: -{:.1} (kept {:.1}) -> over {over:.1}", t0.elapsed().as_secs_f32(), g.sides[x].runs, l1 - g.sides[x].e.l, gain.max(0.0)); }
             let near = env("NEAR", 6.0);
             if over <= near && (over <= 0.0 || over < g.tested - 0.05) {

@@ -162,7 +162,17 @@ impl Lp {
         v
     }
     /// Interior-point method as in `lp.rs`. Returns the moves, the period and the slack; None if it does not converge
-    pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize)> {
+    pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize)> { self.solve_dual(tol).map(|r| (r.0, r.1)) }
+    /// Contact force on every piece for the multipliers of `solve_dual`, as a share of the force that pushes the wall: half of the sum over its contacts
+    pub fn load(&self, z: &[f64]) -> Vec<f64> {
+        let mut f = vec![0.0; self.n];
+        for (r, z) in self.rows.iter().zip(z).filter(|(r, _)| r.u[5] != 0.0) { // rows with slack are contacts, the others limit the step
+            for (p, o) in [(r.i, 0), (r.j, 2)] { if p != NONE { f[p as usize] += 0.5 * z * r.u[o].hypot(r.u[o + 1]); } }
+        }
+        f
+    }
+    /// `solve` with the multipliers of the rows
+    pub fn solve_dual(&self, tol: f64) -> Option<(Vec<f64>, usize, Vec<f64>)> {
         let (m, nn) = (self.rows.len(), 2 * self.n + 2);
         let (iw, is) = (nn - 2, nn - 1);
         let mut bl: Vec<Bl> = vec![];
@@ -188,7 +198,7 @@ impl Lp {
             let rd: Vec<f64> = self.atz(&bl, &z).iter().zip(&self.q).map(|(a, q)| -q - a).collect();
             let dinf = rd.iter().map(|v| v.abs()).fold(0.0, f64::max);
             if !mu.is_finite() { return None; }
-            if mu * m as f64 <= tol && pinf <= 1e-6 && dinf <= 1e-4 { return Some((x, it)); }
+            if mu * m as f64 <= tol && pinf <= 1e-6 && dinf <= 1e-4 { return Some((x, it, z)); }
             // normal matrix; outside the band it stays zero
             if banded { for k in 0..nn { let r = &mut h[k * nn..(k + 1) * nn]; r[k..(k + band + 4).min(nn)].fill(0.0); r[iw.max(k)..].fill(0.0); } } else { h.fill(0.0); }
             for k in 0..m { d[k] = z[k] / s[k]; }

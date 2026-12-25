@@ -66,8 +66,8 @@ impl Ctx<'_> {
         } }
         sparrow::prof::add(19, t);
     }
-    /// `step` for fixed angles and one moving wall: the same optimum from two variables per piece and one row per pair of parts
-    fn step_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool) -> Option<State> {
+    /// The programme of `step_fix` and the number of every piece in it
+    fn lp_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool) -> (fix::Lp, Vec<u32>) {
         let (n, left) = (self.id.len(), self.walls.0);
         let nf = n - self.froz;
         let reach = if self.apart < f64::MAX { rmul() } else { 4.0 } * tr + 1.0;
@@ -93,6 +93,13 @@ impl Ctx<'_> {
         lp.one(crate::lp::NONE, [0.0; 2], -1.0, 0.0, if left { more } else { less });
         lp.one(crate::lp::NONE, [0.0; 2], 0.0, -1.0, 0.0);
         if left { lp.q[2 * nf] = -1.0; }
+        (lp, ix)
+    }
+    /// `step` for fixed angles and one moving wall: the same optimum from two variables per piece and one row per pair of parts
+    fn step_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool) -> Option<State> {
+        let (n, left) = (self.id.len(), self.walls.0);
+        let nf = n - self.froz;
+        let (lp, ix) = self.lp_fix(fx, s, tr, shrink);
         let c = sparrow::prof::now();
         let y = lp.solve((1e-3 * tr).clamp(1e-5, 1e-3));
         sparrow::prof::add(18, c);
@@ -265,6 +272,17 @@ pub fn shorten(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: 
     (ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)))).collect(), (l0 - len(&s)) as f32)
 }
 
+/// How much of the force that keeps the wall of a compacted end from moving goes through each free piece (0 = none). The end cannot get shorter
+/// as long as the pieces that carry force stay where they are. None when the pieces turn freely.
+pub fn forces(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: bool) -> Option<Vec<f64>> {
+    let h = SEP as f64 / 2.0 + 0.01;
+    let (mut ctx, s) = ctx(inst, pls, 1e7, Some((h, l as f64 - h)));
+    ctx.walls = (left, !left); ctx.froz = froz; ctx.apart = apart();
+    let (lp, ix) = ctx.lp_fix(ctx.fix.as_ref()?, &s, 0.5, true);
+    let f = lp.load(&lp.solve_dual(1e-4)?.2);
+    Some((froz..pls.len()).map(|i| f[ix[i] as usize]).collect())
+}
+
 /// Removes overlaps of one end by moving all its pieces and its wall together (the end may get longer). Returns the layout and how much longer
 /// the end got; None when overlaps stay or the end would become longer than `max_l`.
 pub fn repair(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: bool, tr0: f64, max_it: usize, max_l: f32, deep: f64, stop: &dyn Fn() -> bool) -> Option<(Vec<crate::inst::Pl>, f32)> {
@@ -340,5 +358,26 @@ mod tests {
                 s = a;
             }
         }
+    }
+    /// Taking out a piece without force does not let the wall move, taking out some piece with force does
+    #[test]
+    fn force() {
+        let t = inst("real100/real_000.json");
+        let mut rng = SmallRng::seed_from_u64(6);
+        let (mut none, mut most) = (0, 0.0f32);
+        for left in [false, true] {
+            let (p, w) = layout(&t, &mut rng, 0.4);
+            let (mut p, mut l) = (p, (w + 10.0) as f32);
+            let sh = |v: Vec<crate::inst::Pl>, d: f32| -> Vec<crate::inst::Pl> { v.into_iter().map(|q| { let (x, y) = q.1.translation(); (q.0, DTransformation::new(q.1.rotation(), (x + d, y))) }).collect() };
+            for (tr, it) in [(8.0, 60), (1.0, 30), (0.2, 30)] { let (q, d) = shorten(&t, &p, l, 0, left, tr, it, &|| false); p = if left { sh(q, -d) } else { q }; l -= d; }
+            let f = forces(&t, &p, l, 0, left).unwrap();
+            assert!(f.iter().cloned().fold(0.0, f64::max) > 0.2);
+            for i in 0..p.len() {
+                let mut q = p.clone(); q.remove(i);
+                let d = shorten(&t, &q, l, 0, left, 0.2, 4, &|| false).1;
+                if f[i] < 1e-3 { none += 1; assert!(d < 0.1, "piece {i} carries {:.5} but the end gets {d} shorter without it", f[i]); } else { most = most.max(d); }
+            }
+        }
+        assert!(none > 5 && most > 0.3, "{none} pieces without force, best gain {most}");
     }
 }

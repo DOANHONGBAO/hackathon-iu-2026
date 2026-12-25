@@ -19,7 +19,7 @@ out = open(f"{W}/results_{CFG['shard']}.jsonl", 'a')
 for k, i in enumerate(CFG['ids']):
     if time.time() - T0 > HOURS * 3600: print('time guard, files done:', k); break
     f = f'{train}/set_{i:06d}.json'
-    for seed in CFG['seeds']:
+    for seed in CFG['seeds'] if not CFG.get('lab') else []:
         for name, v in CFG['variants'].items():
             o = f'/tmp/{name}.json'; t = time.time(); rot = v.get('rot', CFG['rot'])
             try:
@@ -31,3 +31,17 @@ for k, i in enumerate(CFG['ids']):
             except Exception as e: wall = time.time() - t; r = {'file': os.path.basename(f), 'mode': v['mode'], 'error': repr(e)[:300]}
             r.update(variant=name, rot=rot, seed=seed, wall=round(wall, 2), threads=TH, bundle=bundle); out.write(json.dumps(r) + '\n'); out.flush()
             print(k + 1, '/', len(CFG['ids']), f'{(time.time() - T0) / 3600:.2f} h', i, name, r.get('n', r.get('error')), flush=True)
+    # lab: one set of blocks per file and seed, then every variant searches the fabric ends of these same blocks for SEC seconds
+    for seed in CFG['seeds'] if CFG.get('lab') else []:
+        blk = '/tmp/blocks.json'; a = [exe, f, '--rot', CFG['rot'], '--threads', str(TH), '--seed', str(seed)]
+        if os.path.exists(blk): os.remove(blk)
+        subprocess.run([*a, '--mode', 'periodic', '--time', str(CFG['lab']), '--out', '/tmp/o.json', '--blocks-only', *CFG['block_args']], capture_output=True, env={**os.environ, 'SAVEBLK': blk}, timeout=300)
+        for name, v in CFG['variants'].items():
+            env = v.get('env', {}); t = time.time()
+            try:
+                p = subprocess.run([*a, '--mode', 'ends', '--method', 'cost', '--blocks', blk, '--margins', '1.5', '--time', str(SEC), '--out', '/tmp/o.json', '--fast'], capture_output=True, text=True, timeout=SEC + 90, env={**os.environ, **env})
+                r = json.loads(p.stdout)
+                if 'CMPLOG' in env: r['stderr'] = '\n'.join(l for l in p.stderr.splitlines() if not l.startswith(('SHORTEN', 'COMPACT', 'RESOLVE')))
+            except Exception as e: r = {'file': os.path.basename(f), 'error': (repr(e) + p.stderr[-300:])[:600]}
+            r.update(variant=name, seed=seed, wall=round(time.time() - t, 2), bundle=bundle); out.write(json.dumps(r) + '\n'); out.flush()
+            print(k + 1, '/', len(CFG['ids']), f'{(time.time() - T0) / 3600:.2f} h', i, name, r.get('trace', [[0, r.get('error')]])[-1], flush=True)

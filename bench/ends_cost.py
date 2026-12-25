@@ -10,8 +10,18 @@ def ends(r):
     out = []
     for m in re.finditer(r'ends n=(\d+) spare (-?[\d.]+)%(.*?)(?=ends n=|$)', r['log']):
         t, sp = re.findall(r'(-?\d+) mm too long', m[3]), float(m[2])
-        if t: out.append((int(m[1]), L * sp / (100 + sp) + int(t[-1])))
+        if t: out.append((int(m[1]), L * sp / (100 + sp) + int(t[-1]), L * sp / (100 + sp)))
     return out
+
+
+def reach(r):
+    """Sets plus the share of the next one that was reached: less noisy than whole sets. A run that never tried the next set is taken to need 100 mm
+    for the ends on top of what its pattern lacks."""
+    n, d = r['check']['n'], float(re.findall(r'(?:stage1|round\d+) k\d+ ([\d.]+)%', r['log'])[-1]) / 100
+    e = [x for x in ends(r) if x[0] == n + 1]
+    free = L * (1 - (n + 1) / r['check']['ub'] / d)
+    miss = min([100 - free] + [c - s for _, c, s in e]) if e else 100 - free
+    return n + 1 - min(max(miss / (L / (n + 1)), 0), 1)
 
 
 if __name__ == '__main__':
@@ -27,3 +37,4 @@ if __name__ == '__main__':
             room.append(L - (r['check']['n'] + 1) / r['check']['ub'] * L / d)
         print(f"{f}: {len(R)} runs, {len(last)} with an end attempt, ends cost {S.median(last):.0f} mm (median) {S.mean(last):.0f} mm (mean); "
               f"one more set would fit with free ends in {sum(x > 0 for x in room)}, by more than 60 mm in {sum(x > 60 for x in room)}")
+        print(f"    sets {sum(r['check']['n'] for r in R)}, with the part of the next set that was reached {sum(map(reach, R)):.1f}")

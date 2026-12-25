@@ -273,7 +273,8 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         Ok(compact::compact(inst, &b, dl))
     };
     // stage 1 (30 % of the time): two short independent starts per thread, k sets per block
-    let t1 = time * 0.30;
+    let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let t1 = time * envf("STAGE1", 0.30);
     let ks: Vec<(usize, bool)> = if sym { block_mix(&mix_arg(), kmin)? } else { vec![(kmin, false), (kmin + 1, false)] };
     let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
     let mut blocks: Vec<Block> = if let Some(a) = &arena {
@@ -289,6 +290,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     rank(&mut blocks);
     if blocks.is_empty() { return Ok((0, vec![])); }
     note(format!("stage1 {}", show(&blocks)));
+    if let (Ok(f), true) = (std::env::var("SAVEBLK"), has("--blocks-only")) { ends::save_blocks(&f, &blocks); std::process::exit(0); } // dev: for `--mode ends`
     let start = |blocks: &[Block], n: usize| -> Vec<Pl> {
         let b = &blocks[0];
         if n % b.k != 0 { // fill up with copies of the best block of another size
@@ -320,9 +322,9 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let mut was_far = false;
     // --sheet one|par: the whole-fabric turns start from the ends found so far, in one search with all threads or in one search per thread
     let sheet = match std::env::args().skip_while(|a| a != "--sheet").nth(1).as_deref() { None if !has("--sheet") => 0, Some("one") => 1, Some("par") => th, _ => anyhow::bail!("--sheet takes one or par") };
-    let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let farmm = envf("FARMM", 60.0); // the whole-fabric search gets every other turn while the ends are more than this (mm) too long
     let tend = envf("TEND", 0.22); // share of the time kept for the last end stage
+    let (turn, hopt) = (envf("TURN", 0.2), envf("ROUND", 0.08)); // share of the time for one turn of the end stage / of the block search between two turns
     let pooled = sym && std::env::var("OLDENDS").is_err();
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
     let (sp1, sp2) = if pooled { (envf("SP1", 0.2), envf("SP2", -0.15)) } else { (0.2, 0.03) };
@@ -345,7 +347,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
             if stop && best.0 > 0 && give_up(n as f64 * inst.set_area / (inst.l * inst.w) * 100.0 - blocks[0].density(inst) * 100.0, now() / time) { note(format!("stop: n={n} out of reach")); break; }
             let spare = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0; // % of the fabric the pattern does not need for n sets
             if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { spare > sp1 || spare > sp2 && left < time * (tend + 0.01) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
-                let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - 0.3));
+                let dl = at((now() + if left < time * (turn + 0.15) { left } else { time * turn }).min(time - 0.3));
                 note(format!("ends n={n} spare {spare:.2}%"));
                 // ends that stay far too long (n not a multiple of k, few large pieces): the whole-fabric search gets the next turn
                 let far = if pooled { pool.sets() == n && pool.length() - l > farmm && !was_far } else { plans.0 == n && !plans.1.is_empty() && plans.1[0].length() - l > 40.0 };
@@ -395,7 +397,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         let room = (l / ((best.0 + 1) as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
         let keep = if room > sp2 { tend } else { 0.15 };
         let last = if best.0 < n_max && room > sp2 - 0.3 && now() < time * (0.95 - keep) { time * (1.0 - keep) } else { time * 0.97 };
-        let t2 = at(if arena.is_none() { (now() + time * 0.16).min(time - 0.3) } else if last - now() > time * 0.12 { now() + time * 0.08 } else { last });
+        let t2 = at(if arena.is_none() { (now() + time * 0.16).min(time - 0.3) } else if last - now() > time * (hopt * 1.5) { now() + time * hopt } else { last });
         if let (Some(_), true) = (&arena, now() > time * 0.96) { break; }
         if let Some(a) = &arena { a.advance(th, t2); blocks = a.blocks(); if let Ok(f) = std::env::var("SAVEBLK") { ends::save_blocks(&f, &blocks); if has("--saveall") { ends::save_blocks(&format!("{f}.{round}"), &blocks); } } note(format!("round{round} {} ({})", show(&blocks), a.stats())); continue; }
         let top = blocks.len().min(std::env::var("TOP").ok().and_then(|v| v.parse().ok()).unwrap_or((th / 2).max(1))); // TOP=1: every refining thread works on the best block

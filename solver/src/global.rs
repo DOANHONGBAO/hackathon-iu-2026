@@ -70,10 +70,13 @@ fn reinsert(inst: &Inst, sep: &mut Separator, mut pks: Vec<PItemKey>) {
 }
 
 /// LNS destroy-repair: take 8-20 % of the pieces around a random point (or the worst collisions) and re-insert them
-pub fn lns(inst: &Inst, sep: &mut Separator) {
+pub fn lns(inst: &Inst, sep: &mut Separator) { lns_at(inst, sep, None) }
+
+/// `lns` around the piece `at`, down to that piece alone
+pub fn lns_at(inst: &Inst, sep: &mut Separator, at: Option<PItemKey>) {
     let n = sep.prob.layout().placed_items().len();
     let mut v: Vec<(f32, PItemKey)>;
-    let (cx, cy) = {
+    let (cx, cy) = if let Some(k) = at { sep.prob.layout().placed_items()[k].d_transf().translation() } else {
         let worst = sep.prob.layout().placed_items().keys().max_by(|a, b| sep.ct.get_loss(*a).total_cmp(&sep.ct.get_loss(*b))).unwrap();
         let rnd = sep.rng.random_range(0..n);
         let pk = if sep.ct.get_loss(worst) > 0.0 && sep.rng.random_bool(0.5) { worst } else { sep.prob.layout().placed_items().keys().nth(rnd).unwrap() };
@@ -81,7 +84,7 @@ pub fn lns(inst: &Inst, sep: &mut Separator) {
     };
     v = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| { let t = p.d_transf().translation(); ((t.0 - cx).hypot(t.1 - cy), k) }).collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let m = ((n as f32 * sep.rng.random_range(0.04..0.15)) as usize).max(2);
+    let m = if at.is_some() { let top = (n as f32 * 0.12) as usize; sep.rng.random_range(1..=top.max(3)) } else { ((n as f32 * sep.rng.random_range(0.04..0.15)) as usize).max(2) };
     let l = if sep.ct.period.is_some() { inst.inner_l() } else { sep.prob.strip_width() };
     let mut pks = vec![];
     for (_, k) in v.into_iter().take(m) {
@@ -154,11 +157,12 @@ fn centre(inst: &Inst, i: usize, dt: DTransformation) -> (f32, f32) {
 }
 
 /// Exchange two free pieces of different types and similar size, each centred on the other one's place and turned to its long axis
-pub fn exchange_free(inst: &Inst, sep: &mut Separator) {
+pub fn exchange_free(inst: &Inst, sep: &mut Separator, first: Option<PItemKey>) {
     let l = sep.prob.strip_width();
     let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
     for _ in 0..50 {
         let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
+        let a = first.and_then(|k| v.iter().find(|x| x.0 == k)).copied().unwrap_or(a);
         let r = inst.items[a.1].area() / inst.items[b.1].area();
         if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
         let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
@@ -172,11 +176,12 @@ pub fn exchange_free(inst: &Inst, sep: &mut Separator) {
 }
 
 /// Turn one or two free pieces by 180 degrees in place
-pub fn flip_free(inst: &Inst, sep: &mut Separator) {
+pub fn flip_free(inst: &Inst, sep: &mut Separator, mut first: Option<PItemKey>) {
     let l = sep.prob.strip_width();
     for _ in 0..sep.rng.random_range(1..=2) {
         let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
-        let (pk, idx, dt) = v[sep.rng.random_range(0..v.len())];
+        let r = sep.rng.random_range(0..v.len());
+        let (pk, idx, dt) = first.take().and_then(|k| v.iter().find(|x| x.0 == k)).copied().unwrap_or(v[r]);
         let c = inst.items[idx].shape_cd().centroid();
         let (a, (x, y)) = (dt.rotation(), dt.translation());
         let (gx, gy) = (c.0 * a.cos() - c.1 * a.sin(), c.0 * a.sin() + c.1 * a.cos());
