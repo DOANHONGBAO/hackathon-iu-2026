@@ -226,6 +226,17 @@ python kaggle/push.py run --name prof180 --variants spade-180 --ids bench/files2
 
 Trên bốn bài (594, 888, 913, 522), bước tìm vị trí cho từng mảnh (`separate`) chỉ chiếm 43–61% thời gian của bốn luồng, và 80–84% của bước này là kiểm tra, đo chồng lấn. Kiểm tra chồng lấn tức chiếm khoảng 35–51% tổng thời gian: dù NFP nhanh đến đâu, cả solver cũng chỉ nhanh hơn tối đa khoảng 1,5 đến 2 lần. `prof180b` đo tiếp phần thời gian còn lại, gồm bước nén khối bằng quy hoạch tuyến tính.
 
+`prof180b` có thêm bộ đếm cho bước nén. Tỷ lệ tính trên thời gian của cả bốn luồng (CPU 2,2 GHz); ba cột cuối là ước tính cả solver nhanh hơn bao nhiêu lần, chưa phải số đo:
+
+| Bài | Kiểm tra, đo chồng lấn | Giải quy hoạch tuyến tính | Tìm cặp mảnh gần nhau khi nén khối | Chỉ viết bước nén 180° | Chỉ viết NFP | Cả hai |
+|---|---:|---:|---:|---:|---:|---:|
+| 594 | 43% | 27% | 10% | 1,5 | 1,4 | 2,5 |
+| 888 | 41% | 24% | 13% | 1,4 | 1,4 | 2,4 |
+| 913 | 29% | 39% | 4% | 1,6 | 1,2 | 2,3 |
+| 522 | 43% | 13% | 2% | 1,1 | 1,4 | 1,7 |
+
+Ước tính giả định bản riêng cho 180° giải quy hoạch tuyến tính nhanh gấp 10 và tìm cặp nhanh gấp 3, còn NFP kiểm tra nhanh gấp 3. Bước nén hiện dùng chung cho xoay tự do: mỗi mảnh có biến góc dù góc bị khóa ở 180°, mỗi cặp phần lồi có thêm hai biến cho đường ngăn cách và một ràng buộc cho mỗi đỉnh gần đó. Khi góc cố định, mỗi cặp chỉ cần một ràng buộc và không cần biến phụ.
+
 ### Dừng sớm cho SPaDe v4
 
 `--stop` kết thúc khi khối dày nhất còn quá mỏng để thêm một bộ: thiếu hơn 3 điểm mật độ ở cuối giai đoạn 1, giảm dần còn 0,5 điểm ở cuối giờ. Mục đích là giảm thời gian chạy khi số bộ bằng nhau. Solver mặc định tắt; lệnh xếp bài trong README có bật.
