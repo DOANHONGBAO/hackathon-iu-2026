@@ -64,7 +64,17 @@ impl SeparatorWorker {
                 let q = partner(self.prob.layout(), &self.ct, pk);
                 crate::prof::add(10, t);
                 let t = crate::prof::now();
-                let new_pk = self.move_item(pk, new_dt);
+                #[cfg(feature = "simd")]
+                let skip_losses = crate::sample::opt()
+                    && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed)
+                    && _eval == crate::eval::sample_eval::SampleEval::Clear { loss: 0.0 };
+                #[cfg(not(feature = "simd"))]
+                let skip_losses = false;
+                let new_pk = if skip_losses {
+                    self.move_item_clear(pk, new_dt)
+                } else {
+                    self.move_item(pk, new_dt)
+                };
                 if let Some(q) = q { let im = self.ct.period.unwrap().image(self.prob.layout().placed_items()[new_pk].d_transf()); self.move_item(q, im); }
                 crate::prof::add(6, t);
                 total_moves += 1;
@@ -97,6 +107,15 @@ impl SeparatorWorker {
         debug_assert!(new_w_l <= old_w_l * 1.001, "weighted loss should never increase: {} > {}", FMT().fmt2(old_w_l), FMT().fmt2(new_w_l));
         debug_assert!(tracker_matches_layout(&self.ct, self.prob.layout()));
 
+        new_pk
+    }
+
+    pub fn move_item_clear(&mut self, pk: PItemKey, d_transf: DTransformation) -> PItemKey {
+        let old_placement = self.prob.remove_item(pk);
+        let d_transf = match self.ct.period { Some(p) => p.wrap(d_transf), None => d_transf };
+        let new_placement = SPPlacement { d_transf, item_idx: old_placement.item_idx };
+        let new_pk = self.prob.place_item(new_placement);
+        self.ct.register_item_move_clear(pk, new_pk);
         new_pk
     }
 }

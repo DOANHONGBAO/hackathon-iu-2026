@@ -150,7 +150,16 @@ impl CoordinateDescent {
 
         // Every time a state is not improved, the axis gets changed to a new random one.
         if !better {
-            self.axis = CDAxis::random(rng, self.wiggle);
+            if super::opt() {
+                self.axis = CDAxis::random_active(
+                    rng,
+                    self.t_steps.0 >= self.t_step_limit,
+                    self.t_steps.1 >= self.t_step_limit,
+                    self.wiggle && self.r_step >= self.r_step_limit,
+                );
+            } else {
+                self.axis = CDAxis::random(rng, self.wiggle);
+            }
         }
     }
 }
@@ -184,5 +193,22 @@ impl CDAxis {
             4..6 => CDAxis::Wiggle,
             _ => unreachable!(),
         }
+    }
+
+    /// Under `--opt`, pick only from axes whose step size has not yet reached its limit.
+    fn random_active(rng: &mut impl Rng, ax: bool, ay: bool, ar: bool) -> Self {
+        let mut choices = [CDAxis::Horizontal; 6];
+        let mut n = 0usize;
+        if ax { choices[n] = CDAxis::Horizontal; n += 1; }
+        if ay { choices[n] = CDAxis::Vertical; n += 1; }
+        if ax && ay {
+            choices[n] = CDAxis::ForwardDiag; n += 1;
+            choices[n] = CDAxis::BackwardDiag; n += 1;
+        }
+        if ar {
+            choices[n] = CDAxis::Wiggle; n += 1;
+            choices[n] = CDAxis::Wiggle; n += 1;
+        }
+        if n == 0 { CDAxis::Horizontal } else { choices[rng.random_range(0..n)] }
     }
 }

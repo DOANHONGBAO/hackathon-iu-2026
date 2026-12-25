@@ -29,7 +29,7 @@ def main():
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--rot45', action='store_true', help='Restrict rotations to multiples of 45 degrees')
     p.add_argument('--quick', action='store_true', help='Use fast translation LP, dual-guided relocation and restart search (for --rot45)')
-    p.add_argument('--opt', action='store_true', help='Enable 2-DOF pure-translation LP, adaptive multi-wave search, and fast discrete sampling (for --rot45)')
+    p.add_argument('--opt', action='store_true', help='Enable fast zero-alloc compaction (2-DOF/3-DOF), DOP-8 + register-unrolled SIMD eval, active-axis CD, and improved end stage (works for both free rotation and --rot45)')
     p.add_argument('--exe', type=Path, default=EXE)
     a = p.parse_args()
     if not a.exe.is_file():

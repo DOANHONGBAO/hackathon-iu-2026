@@ -60,7 +60,294 @@ impl Packed {
     }
 }
 
+struct LpWork {
+    bl: Vec<Bl>,
+    u: Vec<[f64; 8]>,
+    rhs: Vec<f64>,
+    xg: Vec<f64>,
+    xl: Vec<[f64; 2]>,
+    s: Vec<f64>,
+    z: Vec<f64>,
+    ax: Vec<f64>,
+    adx: Vec<f64>,
+    tm: Vec<f64>,
+    d: Vec<f64>,
+    rp: Vec<f64>,
+    ds: Vec<f64>,
+    dz: Vec<f64>,
+    rc: Vec<f64>,
+    h: Vec<f64>,
+    gl: Vec<[[f64; 2]; 8]>,
+    ll: Vec<[f64; 3]>,
+    atz_g: Vec<f64>,
+    atz_l: Vec<[f64; 2]>,
+    rd_g: Vec<f64>,
+    rd_l: Vec<[f64; 2]>,
+    dxg: Vec<f64>,
+    dxl: Vec<[f64; 2]>,
+    u_buf: Vec<[f64; 2]>,
+}
+
+impl LpWork {
+    fn new() -> Self {
+        Self {
+            bl: vec![], u: vec![], rhs: vec![], xg: vec![], xl: vec![], s: vec![], z: vec![],
+            ax: vec![], adx: vec![], tm: vec![], d: vec![], rp: vec![], ds: vec![], dz: vec![],
+            rc: vec![], h: vec![], gl: vec![], ll: vec![], atz_g: vec![], atz_l: vec![],
+            rd_g: vec![], rd_l: vec![], dxg: vec![], dxl: vec![],
+            u_buf: vec![],
+        }
+    }
+}
+
+thread_local! {
+    static LP_WORK: std::cell::RefCell<LpWork> = std::cell::RefCell::new(LpWork::new());
+}
+
+fn ax_slices(bl: &[Bl], u: &[[f64; 8]], n3: usize, xg: &[f64], xl: &[[f64; 2]], out: &mut [f64]) {
+    let (w, s) = (xg[n3], xg[n3 + 1]);
+    for b in bl {
+        let mut y = [0.0, 0.0, 0.0, w, s, 0.0, 0.0, 0.0];
+        if b.i != NONE { let k = 3 * b.i as usize; y[..3].copy_from_slice(&xg[k..k + 3]); }
+        if b.p != NONE { y[5..7].copy_from_slice(&xl[b.p as usize]); }
+        for (uu, o) in u[b.a..b.b].iter().zip(&mut out[b.a..b.b]) {
+            let mut t = [0.0; 4];
+            for c in 0..4 { t[c] = madd(uu[c + 4], y[c + 4], uu[c] * y[c]); }
+            *o = (t[0] + t[1]) + (t[2] + t[3]);
+        }
+    }
+}
+
+fn atz_slices(bl: &[Bl], u: &[[f64; 8]], n3: usize, z: &[f64], out_g: &mut [f64], out_l: &mut [[f64; 2]]) {
+    out_g.fill(0.0);
+    out_l.fill([0.0; 2]);
+    for b in bl {
+        let mut t = [0.0; 8];
+        for (uu, zz) in u[b.a..b.b].iter().zip(&z[b.a..b.b]) {
+            for c in 0..8 { t[c] = madd(uu[c], *zz, t[c]); }
+        }
+        out_g[n3] += t[3];
+        out_g[n3 + 1] += t[4];
+        if b.i != NONE { let k = 3 * b.i as usize; for c in 0..3 { out_g[k + c] += t[c]; } }
+        if b.p != NONE { let y = &mut out_l[b.p as usize]; y[0] += t[5]; y[1] += t[6]; }
+    }
+}
+
+fn gram_slices(b: &Bl, u: &[[f64; 8]], d: &[f64]) -> [[f64; 8]; 7] {
+    let mut h = [[0.0; 8]; 7];
+    for (uu, dd) in u[b.a..b.b].iter().zip(&d[b.a..b.b]) {
+        for k in 0..7 {
+            let t = dd * uu[k];
+            for c in 0..8 { h[k][c] = madd(uu[c], t, h[k][c]); }
+        }
+    }
+    h
+}
+
 impl Lp {
+    /// Zero-allocation-per-iteration solver reusing thread-local scratch buffers (`--opt`).
+    pub fn solve_fast(&self, tol: f64) -> Option<(Vec<f64>, usize, Vec<f64>)> {
+        let nn = 3 * self.n + 2;
+        let band = 3 * (self.pairs.iter().map(|(i, j)| i.abs_diff(*j) as usize).max().unwrap_or(0) + 1);
+        LP_WORK.with_borrow_mut(|wk| {
+            if band + 40 < nn { self.solve_fast_as::<true>(tol, band, wk) }
+            else { self.solve_fast_as::<false>(tol, band, wk) }
+        })
+    }
+
+    fn solve_fast_as<const BAND: bool>(&self, tol: f64, band: usize, wk: &mut LpWork) -> Option<(Vec<f64>, usize, Vec<f64>)> {
+        let (m, np, nn, n3) = (self.rows.len(), self.pairs.len(), 3 * self.n + 2, 3 * self.n);
+        let st = if BAND { band + 3 } else { nn };
+        let edge = (nn - 2) * (band + 4);
+        let at = |r: usize, c: usize| if BAND && c >= nn - 2 { edge + 2 * r + c + 2 - nn } else { r * st + c };
+
+        wk.bl.clear();
+        wk.u.clear();
+        wk.rhs.clear();
+        for (k, r) in self.rows.iter().enumerate() {
+            match wk.bl.last_mut() {
+                Some(b) if b.i == r.i && b.p == r.p => b.b = k + 1,
+                _ => wk.bl.push(Bl { i: r.i, p: r.p, a: k, b: k + 1 }),
+            }
+            wk.u.push([r.g[0], r.g[1], r.g[2], r.w, r.s, r.l[0], r.l[1], 0.0]);
+            wk.rhs.push(r.b);
+        }
+
+        wk.xg.clear(); wk.xg.resize(nn, 0.0);
+        wk.xl.clear(); wk.xl.resize(np, [0.0; 2]);
+        let sl0 = self.rows.iter().filter(|r| r.s != 0.0).map(|r| -r.b).fold(0.0, f64::max) + 0.1;
+        wk.xg[nn - 1] = sl0;
+        let l1 = if BAND { 0.5 } else { 0.05 };
+        wk.s.clear();
+        let mut sum_s = 0.0f64;
+        for r in &self.rows {
+            let sv = (r.b - r.s * sl0).max(l1);
+            wk.s.push(sv);
+            sum_s += -r.s / sv;
+        }
+        let mu0 = self.q[nn - 1] / sum_s.max(1e-9);
+        wk.z.clear();
+        for &sv in &wk.s { wk.z.push(mu0 / sv); }
+
+        wk.ax.resize(m, 0.0); wk.adx.resize(m, 0.0);
+        wk.tm.resize(m, 0.0); wk.d.resize(m, 0.0);
+        wk.rp.resize(m, 0.0); wk.ds.resize(m, 0.0);
+        wk.dz.resize(m, 0.0); wk.rc.resize(m, 0.0);
+        let h_len = if BAND { edge + 2 * nn } else { nn * nn };
+        wk.h.resize(h_len, 0.0);
+        wk.gl.resize(np, [[0.0; 2]; 8]);
+        wk.ll.resize(np, [0.0; 3]);
+        wk.atz_g.resize(nn, 0.0); wk.atz_l.resize(np, [0.0; 2]);
+        wk.rd_g.resize(nn, 0.0); wk.rd_l.resize(np, [0.0; 2]);
+        wk.dxg.resize(nn, 0.0); wk.dxl.resize(np, [0.0; 2]);
+        wk.u_buf.resize(np, [0.0; 2]);
+
+        let (iw, is) = (nn - 2, nn - 1);
+        for it in 0..50 {
+            ax_slices(&wk.bl, &wk.u, n3, &wk.xg, &wk.xl, &mut wk.ax[..m]);
+            let mut pinf = 0.0f64;
+            for k in 0..m {
+                let rv = wk.rhs[k] - wk.ax[k] - wk.s[k];
+                wk.rp[k] = rv;
+                let av = rv.abs();
+                if av > pinf { pinf = av; }
+            }
+            let mu = dot(&wk.s[..m], &wk.z[..m]) / m as f64;
+            atz_slices(&wk.bl, &wk.u, n3, &wk.z[..m], &mut wk.atz_g[..nn], &mut wk.atz_l[..np]);
+            let mut dinf = 0.0f64;
+            for c in 0..nn {
+                let v = -self.q[c] - wk.atz_g[c];
+                wk.rd_g[c] = v;
+                let av = v.abs();
+                if av > dinf { dinf = av; }
+            }
+            for p in 0..np {
+                let v0 = -wk.atz_l[p][0];
+                let v1 = -wk.atz_l[p][1];
+                wk.rd_l[p] = [v0, v1];
+                let av = v0.abs().max(v1.abs());
+                if av > dinf { dinf = av; }
+            }
+            if !mu.is_finite() { return None; }
+            if mu * m as f64 <= tol && pinf <= 1e-6 && dinf <= 1e-4 {
+                return Some((wk.xg[..nn].to_vec(), it, wk.z[..m].to_vec()));
+            }
+
+            wk.h[..h_len].fill(0.0);
+            wk.gl[..np].fill([[0.0; 2]; 8]);
+            wk.ll[..np].fill([1e-10, 0.0, 1e-10]);
+            for k in 0..m { wk.d[k] = wk.z[k] / wk.s[k]; }
+            for b in &wk.bl {
+                let e = gram_slices(b, &wk.u, &wk.d[..m]);
+                wk.h[at(iw, iw)] += e[3][3]; wk.h[at(iw, is)] += e[4][3]; wk.h[at(is, is)] += e[4][4];
+                if b.i != NONE {
+                    let c = 3 * b.i as usize;
+                    for u in 0..3 {
+                        for v in u..3 { wk.h[at(c + u, c + v)] += e[u][v]; }
+                        wk.h[at(c + u, iw)] += e[3][u];
+                        wk.h[at(c + u, is)] += e[4][u];
+                    }
+                }
+                if b.p != NONE {
+                    let p = b.p as usize;
+                    wk.ll[p][0] += e[5][5]; wk.ll[p][1] += e[5][6]; wk.ll[p][2] += e[6][6];
+                    if b.i != NONE {
+                        let o = if b.i == self.pairs[p].0 { 0 } else { 3 };
+                        for v in 0..3 {
+                            wk.gl[p][o + v][0] += e[v][5];
+                            wk.gl[p][o + v][1] += e[v][6];
+                        }
+                    }
+                    wk.gl[p][6][0] += e[3][5]; wk.gl[p][6][1] += e[3][6];
+                    wk.gl[p][7][0] += e[4][5]; wk.gl[p][7][1] += e[4][6];
+                }
+            }
+            for p in 0..np {
+                let [a, b, c] = wk.ll[p];
+                let det = a * c - b * b;
+                if !(det > 0.0) { return None; }
+                let inv = [c / det, -b / det, a / det];
+                wk.ll[p] = inv;
+                let (i, j) = (3 * self.pairs[p].0 as usize, 3 * self.pairs[p].1 as usize);
+                let ix = [i, i + 1, i + 2, j, j + 1, j + 2, iw, is];
+                let glp = &wk.gl[p];
+                for u in 0..8 {
+                    let f0 = glp[u][0] * inv[0] + glp[u][1] * inv[1];
+                    let f1 = glp[u][0] * inv[1] + glp[u][1] * inv[2];
+                    let ixu = ix[u];
+                    for v in 0..8 {
+                        if ix[v] >= ixu { wk.h[at(ixu, ix[v])] -= f0 * glp[v][0] + f1 * glp[v][1]; }
+                    }
+                }
+            }
+            if !(if BAND { cholesky_band(&mut wk.h[..h_len], nn, band) } else { cholesky(&mut wk.h[..h_len], nn) }) {
+                return None;
+            }
+            let mut al = (0.0, 0.0);
+            for pass in 0..2 {
+                if pass == 0 {
+                    for k in 0..m { wk.rc[k] = -wk.s[k] * wk.z[k]; }
+                } else {
+                    let mut t = [0.0; 4];
+                    for k in 0..m / 4 {
+                        for c in 0..4 {
+                            let k = 4 * k + c;
+                            t[c] += (wk.s[k] + al.0 * wk.ds[k]) * (wk.z[k] + al.1 * wk.dz[k]);
+                        }
+                    }
+                    for k in m / 4 * 4..m { t[0] += (wk.s[k] + al.0 * wk.ds[k]) * (wk.z[k] + al.1 * wk.dz[k]); }
+                    let aff = t.iter().sum::<f64>() / m as f64;
+                    let sg = (aff / mu).powi(3) * mu;
+                    for k in 0..m { wk.rc[k] = sg - wk.s[k] * wk.z[k] - wk.ds[k] * wk.dz[k]; }
+                }
+                for k in 0..m {
+                    wk.rc[k] /= wk.s[k];
+                    wk.tm[k] = wk.rc[k] - wk.d[k] * wk.rp[k];
+                }
+                atz_slices(&wk.bl, &wk.u, n3, &wk.tm[..m], &mut wk.atz_g[..nn], &mut wk.atz_l[..np]);
+                for c in 0..nn { wk.dxg[c] = wk.rd_g[c] - wk.atz_g[c]; }
+                for p in 0..np {
+                    let rl0 = wk.rd_l[p][0] - wk.atz_l[p][0];
+                    let rl1 = wk.rd_l[p][1] - wk.atz_l[p][1];
+                    let inv = wk.ll[p];
+                    let u0 = inv[0] * rl0 + inv[1] * rl1;
+                    let u1 = inv[1] * rl0 + inv[2] * rl1;
+                    wk.u_buf[p] = [u0, u1];
+                    let (i, j) = (3 * self.pairs[p].0 as usize, 3 * self.pairs[p].1 as usize);
+                    let ix = [i, i + 1, i + 2, j, j + 1, j + 2, iw, is];
+                    let glp = &wk.gl[p];
+                    for c in 0..8 { wk.dxg[ix[c]] -= glp[c][0] * u0 + glp[c][1] * u1; }
+                }
+                if BAND { back_band(&wk.h[..h_len], nn, band, &mut wk.dxg[..nn]) }
+                else { back(&wk.h[..h_len], nn, &mut wk.dxg[..nn]) }
+                for p in 0..np {
+                    let (i, j) = (3 * self.pairs[p].0 as usize, 3 * self.pairs[p].1 as usize);
+                    let ix = [i, i + 1, i + 2, j, j + 1, j + 2, iw, is];
+                    let glp = &wk.gl[p];
+                    let mut v0 = 0.0; let mut v1 = 0.0;
+                    for c in 0..8 {
+                        let g = wk.dxg[ix[c]];
+                        v0 += glp[c][0] * g;
+                        v1 += glp[c][1] * g;
+                    }
+                    let inv = wk.ll[p];
+                    wk.dxl[p] = [wk.u_buf[p][0] - inv[0] * v0 - inv[1] * v1, wk.u_buf[p][1] - inv[1] * v0 - inv[2] * v1];
+                }
+                ax_slices(&wk.bl, &wk.u, n3, &wk.dxg[..nn], &wk.dxl[..np], &mut wk.adx[..m]);
+                for k in 0..m {
+                    wk.ds[k] = wk.rp[k] - wk.adx[k];
+                    wk.dz[k] = wk.rc[k] - wk.d[k] * wk.ds[k];
+                }
+                al = (max_step(&wk.s[..m], &wk.ds[..m]), max_step(&wk.z[..m], &wk.dz[..m]));
+            }
+            let (ap, ad) = (0.995 * al.0, 0.995 * al.1);
+            for c in 0..nn { wk.xg[c] += ap * wk.dxg[c]; }
+            for p in 0..np { wk.xl[p][0] += ap * wk.dxl[p][0]; wk.xl[p][1] += ap * wk.dxl[p][1]; }
+            for k in 0..m { wk.s[k] += ap * wk.ds[k]; wk.z[k] += ad * wk.dz[k]; }
+        }
+        None
+    }
+
     /// Returns the primal solution, iteration count and row multipliers; None if it does not converge
     pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize, Vec<f64>)> {
         let nn = 3 * self.n + 2;
@@ -292,4 +579,45 @@ fn back_band(h: &[f64], n: usize, band: usize, g: &mut [f64]) {
 fn back(h: &[f64], n: usize, g: &mut [f64]) {
     for i in 0..n { let u = &h[i * n + i..i * n + n]; g[i] /= u[0]; let f = -g[i]; for (y, x) in g[i + 1..n].iter_mut().zip(&u[1..]) { *y = madd(f, *x, *y); } }
     for i in (0..n).rev() { let u = &h[i * n + i..i * n + n]; g[i] = (g[i] - dot(&u[1..], &g[i + 1..n])) / u[0]; }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solve_fast_matches_solve_exact() {
+        for n in [4usize, 24usize] {
+            let mut pairs = vec![];
+            let mut rows = vec![];
+            for i in 0..(n - 1) {
+                let p = pairs.len() as u32;
+                pairs.push((i as u32, (i + 1) as u32));
+                rows.push(Row { i: i as u32, p, g: [1.0, 0.2, 0.1], w: 0.0, s: -1.0, l: [0.05, -1.0], b: 1.5 });
+                rows.push(Row { i: (i + 1) as u32, p, g: [-1.0, -0.2, -0.1], w: -0.2, s: -1.0, l: [-0.05, 1.0], b: 1.5 });
+                rows.push(Row { i: NONE, p, g: [0.0; 3], w: 0.0, s: 0.0, l: [1.0, 0.0], b: 10.0 });
+                rows.push(Row { i: NONE, p, g: [0.0; 3], w: 0.0, s: 0.0, l: [-1.0, 0.0], b: 10.0 });
+            }
+            for i in 0..n {
+                for c in 0..3 {
+                    let mut g1 = [0.0; 3]; g1[c] = 1.0;
+                    let mut g2 = [0.0; 3]; g2[c] = -1.0;
+                    rows.push(Row { i: i as u32, p: NONE, g: g1, w: 0.0, s: 0.0, l: [0.0; 2], b: 2.0 });
+                    rows.push(Row { i: i as u32, p: NONE, g: g2, w: 0.0, s: 0.0, l: [0.0; 2], b: 2.0 });
+                }
+            }
+            rows.push(Row { i: NONE, p: NONE, g: [0.0; 3], w: 1.0, s: 0.0, l: [0.0; 2], b: 0.0 });
+            rows.push(Row { i: NONE, p: NONE, g: [0.0; 3], w: -1.0, s: 0.0, l: [0.0; 2], b: 5.0 });
+            rows.push(Row { i: NONE, p: NONE, g: [0.0; 3], w: 0.0, s: -1.0, l: [0.0; 2], b: 0.0 });
+            let mut q = vec![0.0; 3 * n + 2];
+            q[3 * n] = 1.0;
+            q[3 * n + 1] = 1000.0;
+            let lp = Lp { n, pairs, rows, q };
+            let (x1, it1, z1) = lp.solve(1e-5).unwrap();
+            let (x2, it2, z2) = lp.solve_fast(1e-5).unwrap();
+            assert_eq!(it1, it2);
+            for (a, b) in x1.iter().zip(&x2) { assert!((a - b).abs() < 1e-11, "x diff {a} vs {b}"); }
+            for (a, b) in z1.iter().zip(&z2) { assert!((a - b).abs() < 1e-9, "z diff {a} vs {b}"); }
+        }
+    }
 }

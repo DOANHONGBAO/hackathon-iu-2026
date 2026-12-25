@@ -98,8 +98,17 @@ struct Shape { /** convex hull */ conv: Vec<P2>, hull: Vec<P2>, parts: Vec<Vec<P
 struct State { c: Vec<P2>, th: Vec<f64>, w: f64, /** walls of the finite fabric */ x: (f64, f64) }
 struct Pair { i: usize, j: usize, k: f64, a: Vec<P2>, b: Vec<P2>, d: f64, n: P2, o: P2 }
 
+#[derive(Default)]
+struct RotPiece {
+    th: f64,
+    conv: Option<crate::lp2::PartData>,
+    parts: Vec<crate::lp2::PartData>,
+    hull_bb: [f64; 4],
+    bb: [f64; 4],
+}
+
 /// `len`: Some(x limits) for the finite fabric, None for a periodic block
-struct Ctx<'a> { inst: &'a Inst, id: Vec<usize>, sh: Vec<Shape>, lo: f64, hi: f64, /** finite fabric */ len: bool, /** the left / right wall may move */ walls: (bool, bool), /** the first `froz` pieces stay where they are */ froz: usize, /** one line for pieces whose convex hulls are apart by more than this */ apart: f64 }
+struct Ctx<'a> { inst: &'a Inst, id: Vec<usize>, sh: Vec<Shape>, rot: std::cell::RefCell<Vec<RotPiece>>, lo: f64, hi: f64, /** finite fabric */ len: bool, /** the left / right wall may move */ walls: (bool, bool), /** the first `froz` pieces stay where they are */ froz: usize, /** one line for pieces whose convex hulls are apart by more than this */ apart: f64 }
 
 fn pose(v: &[P2], c: P2, th: f64) -> Vec<P2> { let (s, k) = th.sin_cos(); v.iter().map(|p| [p[0] * k - p[1] * s + c[0], p[0] * s + p[1] * k + c[1]]).collect() }
 fn bbox(v: &[P2]) -> [f64; 4] { v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]) }
@@ -136,20 +145,117 @@ impl Ctx<'_> {
         } }
         out
     }
+    fn with_rot<R>(&self, s: &State, f: impl FnOnce(&[RotPiece]) -> R) -> R {
+        let mut rps = self.rot.borrow_mut();
+        let n = self.id.len();
+        if rps.len() != n {
+            rps.clear();
+            rps.resize_with(n, || RotPiece { th: f64::NAN, ..Default::default() });
+        }
+        for i in 0..n {
+            let rp = &mut rps[i];
+            let th = s.th[i];
+            if rp.th != th {
+                let sh = &self.sh[self.id[i]];
+                if rp.parts.len() == sh.parts.len() {
+                    for (pd, verts) in rp.parts.iter_mut().zip(&sh.parts) { pd.set_rot(verts, th); }
+                } else {
+                    rp.parts = sh.parts.iter().map(|v| crate::lp2::PartData::from_rot(v, th)).collect();
+                }
+                match &mut rp.conv {
+                    Some(cv) => cv.set_rot(&sh.conv, th),
+                    None => rp.conv = Some(crate::lp2::PartData::from_rot(&sh.conv, th)),
+                }
+                let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+                for pd in &rp.parts {
+                    bb[0] = bb[0].min(pd.bb[0]); bb[1] = bb[1].min(pd.bb[1]);
+                    bb[2] = bb[2].max(pd.bb[2]); bb[3] = bb[3].max(pd.bb[3]);
+                }
+                rp.bb = bb;
+                let (sn, cs) = th.sin_cos();
+                let mut hbb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+                for p in &sh.hull {
+                    let x = p[0] * cs - p[1] * sn;
+                    let y = p[0] * sn + p[1] * cs;
+                    hbb[0] = hbb[0].min(x); hbb[1] = hbb[1].min(y);
+                    hbb[2] = hbb[2].max(x); hbb[3] = hbb[3].max(y);
+                }
+                rp.hull_bb = hbb;
+                rp.th = th;
+            }
+        }
+        f(&rps)
+    }
+
     fn viol(&self, s: &State) -> f64 {
+        if sparrow::sample::opt() {
+            return self.viol_fast(s);
+        }
         let p = self.pairs(s, 0.5).iter().map(|p| GAP - p.d).fold(0.0, f64::max);
         (self.froz..self.id.len()).map(|i| { let b = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i])); (self.lo - b[1]).max(b[3] - self.hi).max(if self.len { (s.x.0 - b[0]).max(b[2] - s.x.1) } else { f64::MIN }) }).fold(p, f64::max)
     }
+
+    fn viol_fast(&self, s: &State) -> f64 {
+        self.with_rot(s, |rps| {
+            let n = self.id.len();
+            let mut max_v = 0.0f64;
+            for i in self.froz..n {
+                let ci = s.c[i];
+                let hb = rps[i].hull_bb;
+                let b = [hb[0] + ci[0], hb[1] + ci[1], hb[2] + ci[0], hb[3] + ci[1]];
+                let mut v = (self.lo - b[1]).max(b[3] - self.hi);
+                if self.len { v = v.max(s.x.0 - b[0]).max(b[2] - s.x.1); }
+                if v > max_v { max_v = v; }
+            }
+            for i in 0..n {
+                let ci = s.c[i];
+                let bi = [rps[i].bb[0] + ci[0], rps[i].bb[1] + ci[1], rps[i].bb[2] + ci[0], rps[i].bb[3] + ci[1]];
+                for j in i..n {
+                    let (k0, k1) = if self.len {
+                        if i == j || j < self.froz { continue } else { (0, 0) }
+                    } else {
+                        let cj = s.c[j];
+                        (((bi[0] - GAP - (rps[j].bb[2] + cj[0])) / s.w).ceil() as i64, ((bi[2] + GAP - (rps[j].bb[0] + cj[0])) / s.w).floor() as i64)
+                    };
+                    let cj = s.c[j];
+                    let bj = [rps[j].bb[0] + cj[0], rps[j].bb[1] + cj[1], rps[j].bb[2] + cj[0], rps[j].bb[3] + cj[1]];
+                    if bi[1] > bj[3] + GAP || bj[1] > bi[3] + GAP { continue; }
+                    for k in k0..=k1 {
+                        if i == j && k <= 0 { continue; }
+                        let dx = k as f64 * s.w;
+                        if bi[0] > bj[2] + dx + GAP || bj[0] + dx > bi[2] + GAP { continue; }
+                        let pb = [cj[0] + dx, cj[1]];
+                        if let (Some(ca), Some(cb)) = (&rps[i].conv, &rps[j].conv) {
+                            if crate::lp2::sep_sat_far(ca, ci, cb, pb, GAP) { continue; }
+                        }
+                        for pa_part in &rps[i].parts {
+                            let ba0 = pa_part.bb[0] + ci[0];
+                            let ba1 = pa_part.bb[1] + ci[1];
+                            let ba2 = pa_part.bb[2] + ci[0];
+                            let ba3 = pa_part.bb[3] + ci[1];
+                            for pb_part in &rps[j].parts {
+                                if ba1 > pb_part.bb[3] + pb[1] + GAP || pb_part.bb[1] + pb[1] > ba3 + GAP
+                                    || ba0 > pb_part.bb[2] + pb[0] + GAP || pb_part.bb[0] + pb[0] > ba2 + GAP { continue; }
+                                let lim = GAP - max_v;
+                                if let Some(d) = crate::lp2::sep_part_dist_lt(pa_part, ci, pb_part, pb, lim) {
+                                    let viol = GAP - d;
+                                    if viol > max_v { max_v = viol; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            max_v
+        })
+    }
+
     /// One LP step inside a trust region of `tr` mm
     fn step(&self, s: &State, tr: f64, shrink: bool) -> Option<State> {
         let t0 = Instant::now();
         let n = self.id.len();
         let reach = if self.apart < f64::MAX { rmul() } else { 4.0 } * tr + 1.0;
-        let pairs = self.pairs(s, reach);
         let free = self.inst.rots.is_empty();
-        let (vw, sl) = (3 * n, 3 * n + 1);
-        let nv = 3 * n + 2 + 2 * pairs.len() + 1;
-        let vl = nv - 1; // left wall; the right wall uses `vw`
         // one moving wall: the purpose-built solver, over the free pieces only (its single length variable is the wall that moves)
         let own = self.len && self.walls.0 != self.walls.1 && std::env::var("CLARABEL").is_err();
         if !free && own && sparrow::sample::opt() {
@@ -157,32 +263,65 @@ impl Ctx<'_> {
             let froz = self.froz;
             let nf = n - froz;
             let left = self.walls.0;
-            let mut rows: Vec<Row2> = Vec::with_capacity(pairs.len() + 8 * nf + 4);
-            for p in &pairs {
-                let m = p.n;
-                let ha = p.a.iter().map(|v| dot(*v, m)).fold(f64::MIN, f64::max);
-                let hb = p.b.iter().map(|v| dot(*v, m)).fold(f64::MAX, f64::min);
-                let mut r = Row2::empty(0.0, -1.0, hb - ha - GAP);
-                if p.i >= froz { r.add_piece((p.i - froz) as u32, m[0], m[1]); }
-                if p.j >= froz { r.add_piece((p.j - froz) as u32, -m[0], -m[1]); }
-                if r.i != NONE { rows.push(r); }
-            }
-            for i in froz..n {
-                let rep = (i - froz) as u32;
-                let bounds = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i]));
-                let mut r = Row2::empty(if left { 1.0 } else { 0.0 }, -1.0, bounds[0] - s.x.0);
-                r.add_piece(rep, -1.0, 0.0); rows.push(r);
-                let mut r = Row2::empty(if left { 0.0 } else { -1.0 }, -1.0, s.x.1 - bounds[2]);
-                r.add_piece(rep, 1.0, 0.0); rows.push(r);
-                let mut r = Row2::empty(0.0, -1.0, bounds[1] - self.lo);
-                r.add_piece(rep, 0.0, -1.0); rows.push(r);
-                let mut r = Row2::empty(0.0, -1.0, self.hi - bounds[3]);
-                r.add_piece(rep, 0.0, 1.0); rows.push(r);
-                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 1.0, 0.0); rows.push(r);
-                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, -1.0, 0.0); rows.push(r);
-                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, 1.0); rows.push(r);
-                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, -1.0); rows.push(r);
-            }
+            let mut rows: Vec<Row2> = Vec::with_capacity(8 * nf + 128);
+            self.with_rot(s, |rps| {
+                for i in 0..n {
+                    let ci = s.c[i];
+                    let bi = [rps[i].bb[0] + ci[0], rps[i].bb[1] + ci[1], rps[i].bb[2] + ci[0], rps[i].bb[3] + ci[1]];
+                    for j in (i + 1).max(froz)..n {
+                        let cj = s.c[j];
+                        let bj = [rps[j].bb[0] + cj[0], rps[j].bb[1] + cj[1], rps[j].bb[2] + cj[0], rps[j].bb[3] + cj[1]];
+                        if bi[0] > bj[2] + reach || bj[0] > bi[2] + reach || bi[1] > bj[3] + reach || bj[1] > bi[3] + reach { continue; }
+                        if self.apart < f64::MAX {
+                            if let (Some(ca), Some(cb)) = (&rps[i].conv, &rps[j].conv) {
+                                let Some((d, m, _o)) = crate::lp2::sep_part_shifted(ca, ci, cb, cj, reach) else { continue };
+                                if d > self.apart {
+                                    let gap_n = crate::lp2::support_gap(ca, ci, cb, cj, m);
+                                    let mut r = Row2::empty(0.0, -1.0, gap_n - GAP);
+                                    if i >= froz { r.add_piece((i - froz) as u32, m[0], m[1]); }
+                                    if j >= froz { r.add_piece((j - froz) as u32, -m[0], -m[1]); }
+                                    if r.i != NONE { rows.push(r); }
+                                    continue;
+                                }
+                            }
+                        }
+                        for pa_part in &rps[i].parts {
+                            let ba0 = pa_part.bb[0] + ci[0];
+                            let ba1 = pa_part.bb[1] + ci[1];
+                            let ba2 = pa_part.bb[2] + ci[0];
+                            let ba3 = pa_part.bb[3] + ci[1];
+                            for pb_part in &rps[j].parts {
+                                if ba1 > pb_part.bb[3] + cj[1] + reach || pb_part.bb[1] + cj[1] > ba3 + reach
+                                    || ba0 > pb_part.bb[2] + cj[0] + reach || pb_part.bb[0] + cj[0] > ba2 + reach { continue; }
+                                let Some((_d, m, _o)) = crate::lp2::sep_part_shifted(pa_part, ci, pb_part, cj, reach) else { continue };
+                                let gap_n = crate::lp2::support_gap(pa_part, ci, pb_part, cj, m);
+                                let mut r = Row2::empty(0.0, -1.0, gap_n - GAP);
+                                if i >= froz { r.add_piece((i - froz) as u32, m[0], m[1]); }
+                                if j >= froz { r.add_piece((j - froz) as u32, -m[0], -m[1]); }
+                                if r.i != NONE { rows.push(r); }
+                            }
+                        }
+                    }
+                }
+                for i in froz..n {
+                    let rep = (i - froz) as u32;
+                    let ci = s.c[i];
+                    let hb = rps[i].hull_bb;
+                    let bounds = [hb[0] + ci[0], hb[1] + ci[1], hb[2] + ci[0], hb[3] + ci[1]];
+                    let mut r = Row2::empty(if left { 1.0 } else { 0.0 }, -1.0, bounds[0] - s.x.0);
+                    r.add_piece(rep, -1.0, 0.0); rows.push(r);
+                    let mut r = Row2::empty(if left { 0.0 } else { -1.0 }, -1.0, s.x.1 - bounds[2]);
+                    r.add_piece(rep, 1.0, 0.0); rows.push(r);
+                    let mut r = Row2::empty(0.0, -1.0, bounds[1] - self.lo);
+                    r.add_piece(rep, 0.0, -1.0); rows.push(r);
+                    let mut r = Row2::empty(0.0, -1.0, self.hi - bounds[3]);
+                    r.add_piece(rep, 0.0, 1.0); rows.push(r);
+                    let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 1.0, 0.0); rows.push(r);
+                    let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, -1.0, 0.0); rows.push(r);
+                    let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, 1.0); rows.push(r);
+                    let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, -1.0); rows.push(r);
+                }
+            });
             if left {
                 rows.push(Row2::empty(1.0, 0.0, 4.0 * tr));
                 rows.push(Row2::empty(-1.0, 0.0, if shrink { 0.0 } else { 4.0 * tr }));
@@ -205,6 +344,119 @@ impl Ctx<'_> {
                 x: (if left { s.x.0 + x[2 * nf] } else { s.x.0 }, if !left { s.x.1 + x[2 * nf] } else { s.x.1 }),
             });
         }
+        if free && own && sparrow::sample::opt() {
+            let froz = self.froz;
+            let nf = n - froz;
+            let left = self.walls.0;
+            let mut pair_ids: Vec<(u32, u32)> = Vec::with_capacity(64);
+            let mut rows: Vec<crate::lp::Row> = Vec::with_capacity(20 * nf + 256);
+            let ix = |i: usize| i.saturating_sub(froz) as u32;
+            let emit_pair = |rows: &mut Vec<crate::lp::Row>, pair_ids: &mut Vec<(u32, u32)>, i: usize, j: usize, pa_part: &crate::lp2::PartData, pb_part: &crate::lp2::PartData, ci: P2, cj: P2, m: P2, po: P2| {
+                let x_id = pair_ids.len() as u32;
+                pair_ids.push((ix(i), ix(j)));
+                let t = [-m[1], m[0]];
+                let (ra, rb) = (self.sh[self.id[i]].r, self.sh[self.id[j]].r);
+                let mut ha_rel = f64::MIN;
+                for v in &pa_part.v { let dv = dot(*v, m); if dv > ha_rel { ha_rel = dv; } }
+                let mut hb_rel = f64::MAX;
+                for v in &pb_part.v { let dv = dot(*v, m); if dv < hb_rel { hb_rel = dv; } }
+                let half_gap = GAP * 0.5;
+                for &u in &pa_part.v {
+                    if dot(u, m) > ha_rel - reach {
+                        let o = [u[0] + ci[0] - po[0], u[1] + ci[1] - po[1]];
+                        let (pi, g) = if i >= froz { ((i - froz) as u32, [m[0], m[1], dot(m, [-u[1], u[0]]) / ra]) } else { (crate::lp::NONE, [0.0; 3]) };
+                        rows.push(crate::lp::Row { i: pi, p: x_id, g, w: 0.0, s: -1.0, l: [dot(o, t) / 100.0, -1.0], b: -half_gap - dot(o, m) });
+                    }
+                }
+                for &u in &pb_part.v {
+                    if dot(u, m) < hb_rel + reach {
+                        let o = [u[0] + cj[0] - po[0], u[1] + cj[1] - po[1]];
+                        let (pj, g) = if j >= froz { ((j - froz) as u32, [-m[0], -m[1], -dot(m, [-u[1], u[0]]) / rb]) } else { (crate::lp::NONE, [0.0; 3]) };
+                        rows.push(crate::lp::Row { i: pj, p: x_id, g, w: 0.0, s: -1.0, l: [-dot(o, t) / 100.0, 1.0], b: dot(o, m) - half_gap });
+                    }
+                }
+                rows.push(crate::lp::Row { i: crate::lp::NONE, p: x_id, g: [0.0; 3], w: 0.0, s: 0.0, l: [1.0, 0.0], b: 10.0 });
+                rows.push(crate::lp::Row { i: crate::lp::NONE, p: x_id, g: [0.0; 3], w: 0.0, s: 0.0, l: [-1.0, 0.0], b: 10.0 });
+            };
+            self.with_rot(s, |rps| {
+                for i in 0..n {
+                    let ci = s.c[i];
+                    let bi = [rps[i].bb[0] + ci[0], rps[i].bb[1] + ci[1], rps[i].bb[2] + ci[0], rps[i].bb[3] + ci[1]];
+                    for j in (i + 1).max(froz)..n {
+                        let cj = s.c[j];
+                        let bj = [rps[j].bb[0] + cj[0], rps[j].bb[1] + cj[1], rps[j].bb[2] + cj[0], rps[j].bb[3] + cj[1]];
+                        if bi[0] > bj[2] + reach || bj[0] > bi[2] + reach || bi[1] > bj[3] + reach || bj[1] > bi[3] + reach { continue; }
+                        if self.apart < f64::MAX {
+                            if let (Some(ca), Some(cb)) = (&rps[i].conv, &rps[j].conv) {
+                                let Some((d, m, po)) = crate::lp2::sep_part_shifted(ca, ci, cb, cj, reach) else { continue };
+                                if d > self.apart {
+                                    emit_pair(&mut rows, &mut pair_ids, i, j, ca, cb, ci, cj, m, po);
+                                    continue;
+                                }
+                            }
+                        }
+                        for pa_part in &rps[i].parts {
+                            let ba0 = pa_part.bb[0] + ci[0];
+                            let ba1 = pa_part.bb[1] + ci[1];
+                            let ba2 = pa_part.bb[2] + ci[0];
+                            let ba3 = pa_part.bb[3] + ci[1];
+                            for pb_part in &rps[j].parts {
+                                if ba1 > pb_part.bb[3] + cj[1] + reach || pb_part.bb[1] + cj[1] > ba3 + reach
+                                    || ba0 > pb_part.bb[2] + cj[0] + reach || pb_part.bb[0] + cj[0] > ba2 + reach { continue; }
+                                let Some((_d, m, po)) = crate::lp2::sep_part_shifted(pa_part, ci, pb_part, cj, reach) else { continue };
+                                emit_pair(&mut rows, &mut pair_ids, i, j, pa_part, pb_part, ci, cj, m, po);
+                            }
+                        }
+                    }
+                }
+            });
+            for i in froz..n {
+                let rep = (i - froz) as u32;
+                let r = self.sh[self.id[i]].r;
+                let (sn, cs) = s.th[i].sin_cos();
+                let ci = s.c[i];
+                for p in &self.sh[self.id[i]].hull {
+                    let ux = p[0] * cs - p[1] * sn;
+                    let uy = p[0] * sn + p[1] * cs;
+                    let vx = ux + ci[0];
+                    let vy = uy + ci[1];
+                    if vx < s.x.0 + reach { rows.push(crate::lp::Row { i: rep, p: crate::lp::NONE, g: [-1.0, 0.0, uy / r], w: if left { 1.0 } else { 0.0 }, s: -1.0, l: [0.0; 2], b: vx - s.x.0 }); }
+                    if vx > s.x.1 - reach { rows.push(crate::lp::Row { i: rep, p: crate::lp::NONE, g: [1.0, 0.0, -uy / r], w: if left { 0.0 } else { -1.0 }, s: -1.0, l: [0.0; 2], b: s.x.1 - vx }); }
+                    if vy < self.lo + reach { rows.push(crate::lp::Row { i: rep, p: crate::lp::NONE, g: [0.0, -1.0, -ux / r], w: 0.0, s: -1.0, l: [0.0; 2], b: vy - self.lo }); }
+                    if vy > self.hi - reach { rows.push(crate::lp::Row { i: rep, p: crate::lp::NONE, g: [0.0, 1.0, ux / r], w: 0.0, s: -1.0, l: [0.0; 2], b: self.hi - vy }); }
+                }
+                for c in 0..3 {
+                    let mut g1 = [0.0; 3]; g1[c] = 1.0;
+                    let mut g2 = [0.0; 3]; g2[c] = -1.0;
+                    rows.push(crate::lp::Row { i: rep, p: crate::lp::NONE, g: g1, w: 0.0, s: 0.0, l: [0.0; 2], b: tr });
+                    rows.push(crate::lp::Row { i: rep, p: crate::lp::NONE, g: g2, w: 0.0, s: 0.0, l: [0.0; 2], b: tr });
+                }
+            }
+            if left {
+                rows.push(crate::lp::Row { i: crate::lp::NONE, p: crate::lp::NONE, g: [0.0; 3], w: 1.0, s: 0.0, l: [0.0; 2], b: 4.0 * tr });
+                rows.push(crate::lp::Row { i: crate::lp::NONE, p: crate::lp::NONE, g: [0.0; 3], w: -1.0, s: 0.0, l: [0.0; 2], b: if shrink { 0.0 } else { 4.0 * tr } });
+            } else {
+                rows.push(crate::lp::Row { i: crate::lp::NONE, p: crate::lp::NONE, g: [0.0; 3], w: 1.0, s: 0.0, l: [0.0; 2], b: if shrink { 0.0 } else { 4.0 * tr } });
+                rows.push(crate::lp::Row { i: crate::lp::NONE, p: crate::lp::NONE, g: [0.0; 3], w: -1.0, s: 0.0, l: [0.0; 2], b: 4.0 * tr });
+            }
+            rows.push(crate::lp::Row { i: crate::lp::NONE, p: crate::lp::NONE, g: [0.0; 3], w: 0.0, s: -1.0, l: [0.0; 2], b: 0.0 });
+            let mut q = vec![0.0; 3 * nf + 2];
+            q[3 * nf] = if left { -1.0 } else { 1.0 };
+            q[3 * nf + 1] = 1000.0;
+            let lp = crate::lp::Lp { n: nf, pairs: pair_ids, rows, q };
+            let x = lp.solve_fast((1e-3 * tr).clamp(1e-5, 1e-3))?.0;
+            let g = |i: usize, c: usize| if i < froz { 0.0 } else { x[3 * (i - froz) + c] };
+            return Some(State {
+                c: (0..n).map(|i| [s.c[i][0] + g(i, 0), s.c[i][1] + g(i, 1)]).collect(),
+                th: (0..n).map(|i| s.th[i] + g(i, 2) / self.sh[self.id[i]].r).collect(),
+                w: s.w,
+                x: (if left { s.x.0 + x[3 * nf] } else { s.x.0 }, if !left { s.x.1 + x[3 * nf] } else { s.x.1 }),
+            });
+        }
+        let pairs = self.pairs(s, reach);
+        let (vw, sl) = (3 * n, 3 * n + 1);
+        let nv = 3 * n + 2 + 2 * pairs.len() + 1;
+        let vl = nv - 1; // left wall; the right wall uses `vw`
         let mut rows: Vec<crate::lp::Row> = Vec::with_capacity(if own { 16 * pairs.len() + 20 * n } else { 0 });
         let (froz, wall) = (self.froz, if self.walls.0 { vl } else { vw });
         let (mut ri, mut ci, mut va, mut b) = (vec![], vec![], vec![], vec![]);
@@ -320,7 +572,7 @@ fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f6
     };
     let h = SEP as f64 / 2.0 + 0.01;
     let s = State { c: pls.iter().map(|p| { let t = p.1.translation(); [t.0 as f64, t.1 as f64] }).collect(), th: pls.iter().map(|p| p.1.rotation() as f64).collect(), w: w as f64, x: len.unwrap_or((0.0, 0.0)) };
-    (Ctx { inst, id: pls.iter().map(|p| p.0).collect(), sh, lo: h, hi: inst.w - 0.02 - h, len: len.is_some(), walls: (false, false), froz: 0, apart: f64::MAX }, s)
+    (Ctx { inst, id: pls.iter().map(|p| p.0).collect(), sh, rot: std::cell::RefCell::new(vec![]), lo: h, hi: inst.w - 0.02 - h, len: len.is_some(), walls: (false, false), froz: 0, apart: f64::MAX }, s)
 }
 
 /// Try to remove the remaining small overlaps of a whole-fabric layout by moving all pieces together (linear programme minimising the

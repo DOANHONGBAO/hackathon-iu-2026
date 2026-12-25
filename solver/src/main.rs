@@ -299,7 +299,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let opt_adaptive = sparrow::sample::opt() && !inst.rots.is_empty() && time >= 60.0 && inst.half_turn()
         && ["--race", "--sym", "--ends"].iter().all(|flag| std::env::args().any(|a| a == *flag));
     if opt_adaptive {
-        return periodic_opt45_adaptive(inst, coarse, th, seed, t0, time, note);
+        return periodic_opt_adaptive(inst, coarse, th, seed, t0, time, note);
     }
     // Independent starts escape different local optima. Carry the first
     // verified layout forward so the second round only attempts more sets.
@@ -313,13 +313,12 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     periodic_round(inst, coarse, th, seed.wrapping_add(1), Instant::now(), remaining, note, Some(first))
 }
 
-/// Stagnation-driven adaptive multi-wave search for discrete `--rot45 --opt`.
+/// Stagnation-driven adaptive multi-wave search for `--opt` (both discrete `--rot45` and free rotation).
 /// Each wave runs an independent Arena; climbing waves keep running up to their cap, while
-/// stalled waves (3 dry rounds without >=0.02 pp leader gain) restart early into fresh k2/k4
-/// basins so 112s runs explore 3-4 independent arenas instead of sitting idle on saturated blocks.
-/// All waves feed a persistent Hall-of-Fame and ends pool.
-fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instant, time: f32,
-                           note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
+/// stalled waves restart early into fresh k2/k4 basins instead of idling on saturated plateaus.
+/// All waves feed a persistent Hall-of-Fame and cut-length-aware ends pool.
+fn periodic_opt_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instant, time: f32,
+                         note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
     let at = |s: f32| t0 + Duration::from_secs_f32(s);
     let now = || t0.elapsed().as_secs_f32();
     let per_set = inst.pieces.iter().map(|p| p.qty).sum::<usize>();
@@ -330,13 +329,16 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
     let n_max = ((inst.l * inst.w / inst.set_area) as usize).min(inst.cap);
     if n_max == 0 { return Ok((0, vec![])); }
     const MAX_GLOBAL: usize = 2500;
+    let free = inst.rots.is_empty();
     let k2 = 2 * kmin.div_ceil(2);
     let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let tend = envf("TEND", 0.13);
-    let sp1 = envf("SP1", 1.15);
-    let sp2 = envf("SP2", -0.25);
-    let stale_lim = std::env::var("STALE").ok().and_then(|v| v.parse().ok()).unwrap_or(4u32);
-    let k4_viable = (k2 + 2) * per_set <= 76;
+    let tend = envf("TEND", 0.20);
+    let sp1 = envf("SP1", if free { 0.65 } else { 0.55 });
+    let sp2 = envf("SP2", -0.30);
+    let stale_lim = std::env::var("STALE").ok().and_then(|v| v.parse().ok()).unwrap_or(if free { 5u32 } else { 4u32 });
+    // In free rotation k2 dominates on most files (only small sets benefit from dedicated k4 waves);
+    // in discrete rotation k4 frequently unlocks denser basins up to ~96 pieces.
+    let k4_viable = (k2 + 2) * per_set <= if free { 60 } else { 96 };
     let ends_at = time * (1.0 - tend);
     let hard_end = (time - 0.85).max(time * 0.96);
 
@@ -454,7 +456,7 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
         if rem < 15.0 {
             // Too little time for a full new wave's stage1; polish the global top block(s) until target_end.
             if hof.is_empty() { break; }
-            let slice_end = (now() + 4.2).min(target_end);
+            let slice_end = (now() + 7.5).min(target_end);
             if slice_end - now() < 1.15 {
                 if target_end < hard_end - 0.5 && cur_room > sp2 {
                     let won = try_ends(&hof, &mut best, &mut pool, &mut last_ends, round, at(hard_end), true, note)?;
@@ -463,51 +465,55 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
                 break;
             }
             round += 1;
-            let mut h = block::Hop { tr1: 0.55, lazy: 0.08, ltol: 0.05, grow: 2.0, tmax: 0.008, ..block::Hop::default() };
+            let mut h = block::Hop { tr1: if free { 0.1 } else { 0.08 }, lazy: 0.0, ltol: 0.01, grow: 2.0, tmax: 0.008, ..block::Hop::default() };
             h.sym = true;
             let lead = hof[0].clone();
+            let doubled = (2 * lead.k * per_set <= if free { 72 } else { 96 }
+                && hof.iter().all(|b| b.k != 2 * lead.k || b.density(inst) < lead.density(inst)))
+                .then(|| block::double(&lead));
             let alt = hof.iter().skip(1).find(|b| b.density(inst) + 0.012 > lead.density(inst)).cloned();
             let dl = at(slice_end);
             let out: Vec<Block> = par(th, |i| {
-                let src = if i % 2 == 1 && let Some(ref a) = alt { a } else { &lead };
+                let src = if i % 2 == 1 {
+                    if let Some(ref d) = doubled && round % 2 == 1 { d }
+                    else if let Some(ref a) = alt { a }
+                    else { &lead }
+                } else { &lead };
                 block::hop_with(inst, src, seed * 9001 + round * 13 + i as u64, dl, h).unwrap_or_else(|_| src.clone())
             });
             merge_hof(&mut hof, &out);
             try_quick(&hof, &mut best, round, note)?;
             note(format!("polish{round} {}", show(&hof)));
-            if try_ends(&hof, &mut best, &mut pool, &mut last_ends, round, at((now() + 6.5).min(hard_end)), false, note)? {
+            if try_ends(&hof, &mut best, &mut pool, &mut last_ends, round, at((now() + 7.5).min(hard_end)), false, note)? {
                 continue;
             }
             continue;
         }
 
         // Launch a brand-new independent wave (fresh RNG seed, fresh Arena).
-        // Complexity-aware period selection:
-        // - Small-set instances ((k2+2)*per_set <= 76): Wave 0 finds k2 quickly, Wave 1 runs
-        //   dedicated pure k4 (no k2 stealing hops!), and later waves follow the leading period.
-        // - Large-set instances ((k2+2)*per_set > 76): pure k2 every wave so 100-160 piece k4
-        //   starts never steal stage1 budget from high-value k2 basins.
         let k4_leads = hof.first().is_some_and(|b| b.k > k2);
+        let p0 = if free { 2.00f32 } else { 1.25f32 };
+        let s1_0 = if free { (time * 0.23).clamp(11.0, 26.0) } else { (time * 0.20).clamp(10.0, 22.5) };
         let (ks, probe, s1_len, wave_cap) = if k4_viable {
             match wave {
                 0 => (
-                    vec![(k2, true)],
-                    0.65f32,
-                    (time * 0.145).clamp(7.0, 16.5),
-                    (time * 0.40).min(rem),
+                    if free { vec![(k2, true), (k2, true), (k2 + 2, true), (k2, true)] } else { vec![(k2, true)] },
+                    p0,
+                    s1_0,
+                    (time * if free { 0.56 } else { 0.46 }).min(rem),
                 ),
                 1 => (
                     vec![(k2 + 2, true)],
-                    1.45f32,
-                    (rem * 0.30).clamp(8.5, 16.0),
+                    if free { 2.0f32 } else { 1.50f32 },
+                    (rem * 0.34).clamp(9.0, 17.5),
                     (time * 0.42).min(rem),
                 ),
                 w => {
                     let use_k4 = if w == 2 { k4_leads } else { w % 2 == 1 };
                     if use_k4 {
-                        (vec![(k2 + 2, true)], 1.35f32, (rem * 0.34).clamp(7.5, 14.5), rem)
+                        (vec![(k2 + 2, true)], if free { 1.80f32 } else { 1.35f32 }, (rem * 0.32).clamp(7.5, 14.5), rem)
                     } else {
-                        (vec![(k2, true)], 0.65f32, (rem * 0.34).clamp(6.5, 13.0), rem)
+                        (vec![(k2, true)], if free { 1.50f32 } else { p0 }, (rem * 0.30).clamp(6.5, 13.0), rem)
                     }
                 }
             }
@@ -515,20 +521,20 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
             match wave {
                 0 => (
                     vec![(k2, true)],
-                    0.65f32,
-                    (time * 0.15).clamp(7.0, 17.0),
-                    (time * 0.44).min(rem),
+                    p0,
+                    s1_0,
+                    (time * if free { 0.58 } else { 0.48 }).min(rem),
                 ),
                 1 => (
                     vec![(k2, true)],
-                    1.00f32,
-                    (rem * 0.30).clamp(8.0, 16.0),
+                    if free { 1.60f32 } else { 1.25f32 },
+                    (rem * 0.34).clamp(8.5, 16.5),
                     (time * 0.42).min(rem),
                 ),
                 _ => (
                     vec![(k2, true)],
-                    0.80f32,
-                    (rem * 0.33).clamp(7.0, 14.0),
+                    if free { 1.40f32 } else { p0 },
+                    (rem * 0.30).clamp(6.5, 13.0),
                     rem,
                 ),
             }
@@ -536,10 +542,11 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
         let w_start = now();
         let w_cap_end = (w_start + wave_cap).min(target_end);
         let s1_end = at(w_start + s1_len);
-        let hop_at = at(w_start + s1_len + 0.9);
-        let arena = block::Arena::new(inst, coarse, ks, seed.wrapping_add(wave as u64), probe, hop_at, at(w_cap_end), th);
+        let hop_at = s1_end;
+        let arena = block::Arena::new(inst, coarse, ks.clone(), seed.wrapping_add(wave as u64), probe, hop_at, at(w_cap_end), th);
         arena.advance(th, s1_end);
         let wb = arena.blocks();
+        let hof_before = hof.first().map(|b| (b.k, b.density(inst)));
         if !wb.is_empty() {
             merge_hof(&mut hof, &wb);
             if wave == 0 {
@@ -549,7 +556,39 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
             }
             try_quick(&hof, &mut best, round, note)?;
         }
+        // Skip hopping a late same-k wave whose stage-1 fell far below the HoF leader;
+        // polish the HoF leader (and its doubled copy) instead of burning 25s on a weak basin.
         let mut wave_best = wb.first().map_or(0.0, |b| b.density(inst));
+        let skip_weak = wave >= 1
+            && hof_before.is_some_and(|(hk, hd)| wb.first().is_none_or(|b| b.k == hk && b.density(inst) + 0.014 < hd));
+        if skip_weak && !hof.is_empty() {
+            let p_end = (now() + 10.0).min(w_cap_end);
+            if p_end - now() >= 2.0 {
+                round += 1;
+                let mut h = block::Hop { tr1: if free { 0.1 } else { 0.08 }, lazy: 0.0, ltol: 0.01, grow: 2.0, tmax: 0.008, ..block::Hop::default() };
+                h.sym = true;
+                let lead = hof[0].clone();
+                let doubled = (2 * lead.k * per_set <= if free { 72 } else { 96 }
+                    && hof.iter().all(|b| b.k != 2 * lead.k || b.density(inst) < lead.density(inst)))
+                    .then(|| block::double(&lead));
+                let alt = hof.iter().skip(1).find(|b| b.density(inst) + 0.012 > lead.density(inst)).cloned();
+                let dl = at(p_end);
+                let out: Vec<Block> = par(th, |i| {
+                    let src = if i % 2 == 1 {
+                        if let Some(ref d) = doubled { d }
+                        else if let Some(ref a) = alt { a }
+                        else { &lead }
+                    } else { &lead };
+                    block::hop_with(inst, src, seed * 8009 + round * 17 + i as u64, dl, h).unwrap_or_else(|_| src.clone())
+                });
+                merge_hof(&mut hof, &out);
+                try_quick(&hof, &mut best, round, note)?;
+                note(format!("polish{round} {} (skip weak wave{wave})", show(&hof)));
+                let _ = try_ends(&hof, &mut best, &mut pool, &mut last_ends, round, at((now() + 7.5).min(hard_end)), false, note)?;
+            }
+            wave += 1;
+            continue;
+        }
         let mut stale = 0u32;
         let mut hop_rounds = 0u32;
         let mut prev_hops = arena.hops();
@@ -562,10 +601,10 @@ fn periodic_opt45_adaptive(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: 
             } else {
                 (w_start + wave_cap).min(hard_end)
             };
-            if try_ends(&hof, &mut best, &mut pool, &mut last_ends, round, at((now() + 6.5).min(hard_end)), false, note)? {
+            if try_ends(&hof, &mut best, &mut pool, &mut last_ends, round, at((now() + 7.5).min(hard_end)), false, note)? {
                 continue;
             }
-            let step_end = (now() + 4.2).min(soft_end);
+            let step_end = (now() + if free { 5.2 } else { 4.2 }).min(soft_end);
             if step_end - now() < 1.15 { break; }
             round += 1;
             arena.advance(th, at(step_end));
@@ -703,7 +742,7 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
     let (sp1, sp2) = if pooled {
         let d_sp1 = if sparrow::sample::quick() || opt_45 { 1.2 } else { 0.2 };
-        let d_sp2 = if opt_45 { -0.25 } else { -0.15 };
+        let d_sp2 = if opt_45 || sparrow::sample::opt() { -0.25 } else { -0.15 };
         (envf("SP1", d_sp1), envf("SP2", d_sp2))
     } else { (0.2, 0.03) };
     loop {
@@ -714,7 +753,7 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
                     let n = offer(inst, &p);
                     if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); }
                 }
-                if opt_45 && best.0 < n_max {
+                if (opt_45 || sparrow::sample::opt()) && best.0 < n_max {
                     let need_w = l / ((best.0 + 1) as f32 / b.k as f32);
                     if b.w < need_w * 1.012 {
                         let be = compact::compact_exact(inst, b, Instant::now() + Duration::from_millis(250));
@@ -742,10 +781,12 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
             let final_turn = left < time * (tend + 0.01);
             let sw = blocks[0].w / blocks[0].k as f32;
             let spare = (l / (n as f32 * sw) - 1.0) * 100.0; // % of the fabric the pattern does not need for n sets
-            let fresh_early = !opt_45 || n != last_ends.0 || sw < last_ends.1 * 0.999;
-            if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { (spare > sp1 && fresh_early) || (spare > sp2 && final_turn) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
+            let fresh_early = !(opt_45 || sparrow::sample::opt()) || n != last_ends.0 || sw < last_ends.1 * 0.999;
+            // Right after stage1 (round == 0), avoid burning 20s on a marginal block before even 1 hop round.
+            let sp1_eff = if sparrow::sample::opt() && !opt_45 && round == 0 { sp1.max(1.0) } else { sp1 };
+            if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { (spare > sp1_eff && fresh_early) || (spare > sp2 && final_turn) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
                 last_ends = (n, sw);
-                let end_margin = if opt_45 { 0.85 } else { 0.35 };
+                let end_margin = if opt_45 || sparrow::sample::opt() { 0.85 } else { 0.35 };
                 let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - end_margin));
                 note(format!("ends n={n} spare {spare:.2}%"));
                 // ends that stay far too long (n not a multiple of k, few large pieces): the whole-fabric search gets the next turn
@@ -810,7 +851,7 @@ fn periodic_round(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: 
         // the last round leaves time for the end stage when one more set is within reach
         let room = (l / ((best.0 + 1) as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
         let keep = if room > sp2 { tend } else { 0.15 };
-        let end_cap = if opt_45 { (time - 0.85).max(time * 0.96) } else { time * 0.97 };
+        let end_cap = if opt_45 || sparrow::sample::opt() { (time - 0.85).max(time * 0.96) } else { time * 0.97 };
         let last = if best.0 < n_max && room > sp2 - 0.3 && now() < time * (0.95 - keep) { time * (1.0 - keep) } else { end_cap };
         let step_step = if opt_45 { (time * 0.08).max(2.0) } else { time * 0.08 };
         let t2 = at(if arena.is_none() { (now() + time * 0.16).min(time - 0.3) } else if last - now() > (time * 0.12).max(step_step) { now() + step_step } else { last });

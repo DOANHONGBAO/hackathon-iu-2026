@@ -18,9 +18,10 @@ pub struct SampleConfig {
 
 /// Best position for the placed item `pk`, with the evaluator that is switched on
 pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::tracker::CollisionTracker, sc: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
-    // Keep occasional broad searches to escape jams. Most repairs are
-    // local, often only one small translation away from feasibility.
-    let sc = if (super::quick() || super::opt()) && sc.n_container_samples < 100 && rng.random_bool(0.8) {
+    // Under --quick, narrow most repairs to (10,10,1). Under --opt, zero-loss
+    // early exit already stops easy repairs after a few evaluations, so keeping
+    // the full (25,25,3) budget gives stronger escape moves on jammed pieces.
+    let sc = if super::quick() && sc.n_container_samples < 100 && rng.random_bool(0.8) {
         SampleConfig { n_container_samples: 10, n_focussed_samples: 10, n_coord_descents: 1 }
     } else { sc };
     #[cfg(feature = "simd")]

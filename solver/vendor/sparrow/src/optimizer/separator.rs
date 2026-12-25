@@ -46,14 +46,32 @@ impl Separator {
 
     pub fn new_periodic(prob: SPProblem, mut rng: Xoshiro256PlusPlus, config: SeparatorConfig, period: Option<Period>) -> Self {
         let ct = CollisionTracker::new_periodic(prob.layout(), period);
-        let workers = (0..config.n_workers).map(|_|
-            SeparatorWorker {
-                prob: prob.clone(),
-                ct: ct.clone(),
+        #[cfg(feature = "simd")]
+        let fast_single = crate::sample::opt() && config.n_workers == 1 && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed);
+        #[cfg(not(feature = "simd"))]
+        let fast_single = false;
+        let workers = if fast_single {
+            // move_items_multi swaps `self.prob` and `self.ct` directly into `workers[0]`,
+            // so the placeholder worker never needs a full copy of the populated layout/CDE.
+            let dummy_prob = SPProblem::new(prob.instance().clone()).unwrap_or_else(|_| prob.clone());
+            let dummy_ct = CollisionTracker::empty(period);
+            vec![SeparatorWorker {
+                prob: dummy_prob,
+                ct: dummy_ct,
                 rng: Xoshiro256PlusPlus::seed_from_u64(rng.random()),
                 sample_config: config.sample_config,
                 frozen: vec![],
-            }).collect();
+            }]
+        } else {
+            (0..config.n_workers).map(|_|
+                SeparatorWorker {
+                    prob: prob.clone(),
+                    ct: ct.clone(),
+                    rng: Xoshiro256PlusPlus::seed_from_u64(rng.random()),
+                    sample_config: config.sample_config,
+                    frozen: vec![],
+                }).collect()
+        };
 
         let pool = if cfg!(target_arch = "wasm32") || config.n_workers == 1 {
             // On wasm32, only the global thread pool is available
@@ -312,6 +330,13 @@ impl Separator {
     /// Rebuilds tracker and workers after external changes to `self.prob`.
     pub fn reset(&mut self, period: Option<Period>) {
         self.ct = CollisionTracker::new_periodic(self.prob.layout(), period);
+        #[cfg(feature = "simd")]
+        if crate::sample::opt() && self.workers.len() == 1 && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
+            self.workers[0].rng = Xoshiro256PlusPlus::seed_from_u64(self.rng.random());
+            self.workers[0].sample_config = self.config.sample_config;
+            self.workers[0].frozen.clear();
+            return;
+        }
         for opt in self.workers.iter_mut() {
             *opt = SeparatorWorker {
                 prob: self.prob.clone(),

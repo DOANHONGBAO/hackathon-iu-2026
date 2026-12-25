@@ -68,6 +68,37 @@ pub struct Lp2 {
     pub q: Vec<f64>,
 }
 
+struct Lp2Work {
+    x: Vec<f64>,
+    s: Vec<f64>,
+    z: Vec<f64>,
+    ax: Vec<f64>,
+    adx: Vec<f64>,
+    tm: Vec<f64>,
+    d: Vec<f64>,
+    rp: Vec<f64>,
+    ds: Vec<f64>,
+    dz: Vec<f64>,
+    rc: Vec<f64>,
+    rd: Vec<f64>,
+    g: Vec<f64>,
+    h: Vec<f64>,
+}
+
+impl Default for Lp2Work {
+    fn default() -> Self {
+        Self {
+            x: vec![], s: vec![], z: vec![], ax: vec![], adx: vec![], tm: vec![],
+            d: vec![], rp: vec![], ds: vec![], dz: vec![], rc: vec![], rd: vec![],
+            g: vec![], h: vec![],
+        }
+    }
+}
+
+thread_local! {
+    static LP2_WORK: RefCell<Lp2Work> = RefCell::new(Lp2Work::default());
+}
+
 impl Lp2 {
     /// Solve min q'x s.t. A x <= b. Returns (x, iterations, dual multipliers z).
     pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize, Vec<f64>)> {
@@ -78,14 +109,17 @@ impl Lp2 {
             .max()
             .unwrap_or(0);
         let band = 2 * (max_diff + 1);
-        if band + 32 < nn {
-            self.solve_as::<true>(tol, band)
-        } else {
-            self.solve_as::<false>(tol, band)
-        }
+        LP2_WORK.with(|cell| {
+            let mut wk = cell.borrow_mut();
+            if band + 32 < nn {
+                self.solve_as::<true>(tol, band, &mut wk)
+            } else {
+                self.solve_as::<false>(tol, band, &mut wk)
+            }
+        })
     }
 
-    fn solve_as<const BAND: bool>(&self, tol: f64, band: usize) -> Option<(Vec<f64>, usize, Vec<f64>)> {
+    fn solve_as<const BAND: bool>(&self, tol: f64, band: usize, wk: &mut Lp2Work) -> Option<(Vec<f64>, usize, Vec<f64>)> {
         let (m, nn) = (self.rows.len(), 2 * self.n + 2);
         if m == 0 {
             return Some((vec![0.0; nn], 0, vec![]));
@@ -101,21 +135,43 @@ impl Lp2 {
             }
         };
 
-        let mut x = vec![0.0f64; nn];
+        wk.x.clear(); wk.x.resize(nn, 0.0);
         let sl0 = self.rows.iter().filter(|r| r.s != 0.0).map(|r| -r.b).fold(0.0, f64::max) + 0.1;
-        x[is] = sl0;
+        wk.x[is] = sl0;
         let l1 = if BAND { 0.5 } else { 0.05 };
-        let mut s: Vec<f64> = self.rows.iter().map(|r| (r.b - r.s * sl0).max(l1)).collect();
-        let mu0 = self.q[is] / self.rows.iter().zip(&s).map(|(r, s)| -r.s / s).sum::<f64>().max(1e-9);
-        let mut z: Vec<f64> = s.iter().map(|s| mu0 / s).collect();
+        wk.s.clear();
+        wk.s.extend(self.rows.iter().map(|r| (r.b - r.s * sl0).max(l1)));
+        let mu0 = self.q[is] / self.rows.iter().zip(&wk.s).map(|(r, s)| -r.s / s).sum::<f64>().max(1e-9);
+        wk.z.clear();
+        wk.z.extend(wk.s.iter().map(|s| mu0 / s));
 
-        let (mut ax, mut adx) = (vec![0.0; m], vec![0.0; m]);
-        let (mut tm, mut d, mut rp, mut ds, mut dz, mut rc) = (
-            vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m],
-        );
-        let mut rd = vec![0.0; nn];
-        let mut g = vec![0.0; nn];
-        let mut h = vec![0.0f64; if BAND { edge + 2 * nn } else { nn * nn }];
+        wk.ax.resize(m, 0.0);
+        wk.adx.resize(m, 0.0);
+        wk.tm.resize(m, 0.0);
+        wk.d.resize(m, 0.0);
+        wk.rp.resize(m, 0.0);
+        wk.ds.resize(m, 0.0);
+        wk.dz.resize(m, 0.0);
+        wk.rc.resize(m, 0.0);
+        wk.rd.resize(nn, 0.0);
+        wk.g.resize(nn, 0.0);
+        let h_len = if BAND { edge + 2 * nn } else { nn * nn };
+        wk.h.resize(h_len, 0.0);
+
+        let x = &mut wk.x[..nn];
+        let s = &mut wk.s[..m];
+        let z = &mut wk.z[..m];
+        let ax = &mut wk.ax[..m];
+        let adx = &mut wk.adx[..m];
+        let tm = &mut wk.tm[..m];
+        let d = &mut wk.d[..m];
+        let rp = &mut wk.rp[..m];
+        let ds = &mut wk.ds[..m];
+        let dz = &mut wk.dz[..m];
+        let rc = &mut wk.rc[..m];
+        let rd = &mut wk.rd[..nn];
+        let g = &mut wk.g[..nn];
+        let h = &mut wk.h[..h_len];
 
         let mul_ax = |x: &[f64], out: &mut [f64]| {
             let (xw, xs) = (x[iw], x[is]);
@@ -152,16 +208,16 @@ impl Lp2 {
         };
 
         for it in 0..45 {
-            mul_ax(&x, &mut ax);
+            mul_ax(x, ax);
             let mut pinf = 0.0f64;
-            for (((r, row), &a), &sv) in rp.iter_mut().zip(&self.rows).zip(&ax).zip(&s) {
+            for (((r, row), &a), &sv) in rp.iter_mut().zip(&self.rows).zip(ax.iter()).zip(s.iter()) {
                 let rv = row.b - a - sv;
                 *r = rv;
                 let ar = rv.abs();
                 if ar > pinf { pinf = ar; }
             }
-            let mu = dot(&s, &z) / m as f64;
-            mul_atz(&z, &mut rd);
+            let mu = dot(s, z) / m as f64;
+            mul_atz(z, rd);
             let mut dinf = 0.0f64;
             for c in 0..nn {
                 let rv = -self.q[c] - rd[c];
@@ -171,13 +227,13 @@ impl Lp2 {
             }
             if !mu.is_finite() { return None; }
             if mu * m as f64 <= tol && pinf <= 1e-6 && dinf <= 1e-4 {
-                return Some((x, it, z));
+                return Some((x.to_vec(), it, z.to_vec()));
             }
 
             // Assemble normal matrix H = A^T D A (upper triangle)
             h.fill(0.0);
             for k in 0..m { d[k] = z[k] / s[k]; }
-            for (row, &dk) in self.rows.iter().zip(&d) {
+            for (row, &dk) in self.rows.iter().zip(d.iter()) {
                 let (w, sv) = (row.w, row.s);
                 if w != 0.0 {
                     h[at(iw, iw)] = madd(dk * w, w, h[at(iw, iw)]);
@@ -225,7 +281,7 @@ impl Lp2 {
                 }
             }
 
-            if !(if BAND { cholesky_band(&mut h, nn, band) } else { cholesky(&mut h, nn) }) {
+            if !(if BAND { cholesky_band(h, nn, band) } else { cholesky(h, nn) }) {
                 return None;
             }
 
@@ -252,23 +308,293 @@ impl Lp2 {
                     rc[k] /= s[k];
                     tm[k] = rc[k] - d[k] * rp[k];
                 }
-                mul_atz(&tm, &mut g);
+                mul_atz(tm, g);
                 for c in 0..nn { g[c] = rd[c] - g[c]; }
-                if BAND { back_band(&h, nn, band, &mut g) } else { back(&h, nn, &mut g) }
-                mul_ax(&g, &mut adx);
+                if BAND { back_band(h, nn, band, g) } else { back(h, nn, g) }
+                mul_ax(g, adx);
                 for k in 0..m {
                     ds[k] = rp[k] - adx[k];
                     dz[k] = rc[k] - d[k] * ds[k];
                 }
-                al = (max_step(&s, &ds), max_step(&z, &dz));
+                al = (max_step(s, ds), max_step(z, dz));
             }
             let (ap, ad) = ((0.995 * al.0).min(1.0), (0.995 * al.1).min(1.0));
             for c in 0..nn { x[c] += ap * g[c]; }
-            for (sv, &dv) in s.iter_mut().zip(&ds) { *sv = (*sv + ap * dv).max(1e-14); }
-            for (zv, &dv) in z.iter_mut().zip(&dz) { *zv = (*zv + ad * dv).max(1e-14); }
+            for (sv, &dv) in s.iter_mut().zip(ds.iter()) { *sv = (*sv + ap * dv).max(1e-14); }
+            for (zv, &dv) in z.iter_mut().zip(dz.iter()) { *zv = (*zv + ad * dv).max(1e-14); }
         }
         None
     }
+}
+
+/// Precomputed rotated convex polygon (relative to piece origin `(0, 0)`) with unit outward
+/// edge normals, support offsets, and edge lengths squared for zero-allocation SAT / distance.
+#[derive(Clone)]
+pub struct PartData {
+    pub v: Vec<[f64; 2]>,
+    pub e: Vec<[f64; 2]>,
+    pub inv_e2: Vec<f64>,
+    pub n: Vec<[f64; 2]>,
+    pub p_dot_n: Vec<f64>,
+    pub bb: [f64; 4],
+}
+
+impl PartData {
+    pub fn from_rot(verts: &[[f64; 2]], th: f64) -> Self {
+        let mut pd = Self {
+            v: Vec::with_capacity(verts.len()),
+            e: Vec::with_capacity(verts.len()),
+            inv_e2: Vec::with_capacity(verts.len()),
+            n: Vec::with_capacity(verts.len()),
+            p_dot_n: Vec::with_capacity(verts.len()),
+            bb: [f64::MAX, f64::MAX, f64::MIN, f64::MIN],
+        };
+        pd.set_rot(verts, th);
+        pd
+    }
+
+    pub fn set_rot(&mut self, verts: &[[f64; 2]], th: f64) {
+        let (s, c) = th.sin_cos();
+        self.v.clear();
+        let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for p in verts {
+            let q = [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+            bb[0] = bb[0].min(q[0]);
+            bb[1] = bb[1].min(q[1]);
+            bb[2] = bb[2].max(q[0]);
+            bb[3] = bb[3].max(q[1]);
+            self.v.push(q);
+        }
+        self.bb = bb;
+        let len = self.v.len();
+        self.e.clear();
+        self.inv_e2.clear();
+        self.n.clear();
+        self.p_dot_n.clear();
+        for i in 0..len {
+            let p = self.v[i];
+            let q = self.v[(i + 1) % len];
+            let ex = q[0] - p[0];
+            let ey = q[1] - p[1];
+            let l2 = ex * ex + ey * ey;
+            self.e.push([ex, ey]);
+            self.inv_e2.push(1.0 / l2.max(1e-18));
+            let l = l2.sqrt();
+            if l >= 1e-9 {
+                let nn = [ey / l, -ex / l];
+                self.n.push(nn);
+                self.p_dot_n.push(p[0] * nn[0] + p[1] * nn[1]);
+            }
+        }
+    }
+}
+
+/// Fast SAT separation check: returns `true` if convex polygons `a + pa` and `b + pb` are
+/// guaranteed to be strictly farther apart than `reach` (no vertex-edge work needed).
+#[inline]
+pub fn sep_sat_far(a: &PartData, pa: [f64; 2], b: &PartData, pb: [f64; 2], reach: f64) -> bool {
+    let dx = pb[0] - pa[0];
+    let dy = pb[1] - pa[1];
+    for (nn, &pn) in a.n.iter().zip(&a.p_dot_n) {
+        let off = pn - (dx * nn[0] + dy * nn[1]);
+        let mut mn = f64::MAX;
+        for w in &b.v {
+            let v = w[0] * nn[0] + w[1] * nn[1];
+            if v < mn { mn = v; }
+        }
+        if mn - off > reach { return true; }
+    }
+    for (nn, &pn) in b.n.iter().zip(&b.p_dot_n) {
+        let off = pn + (dx * nn[0] + dy * nn[1]);
+        let mut mn = f64::MAX;
+        for w in &a.v {
+            let v = w[0] * nn[0] + w[1] * nn[1];
+            if v < mn { mn = v; }
+        }
+        if mn - off > reach { return true; }
+    }
+    false
+}
+
+/// Exact distance (negative = penetration), unit normal from `a` to `b`, and contact point in
+/// world coordinates for `a + pa` and `b + pb`, returning `None` whenever distance `> reach`.
+/// Zero heap allocations and zero inner-loop `hypot`/`sqrt` calls.
+#[inline]
+pub fn sep_part_shifted(a: &PartData, pa: [f64; 2], b: &PartData, pb: [f64; 2], reach: f64) -> Option<(f64, [f64; 2], [f64; 2])> {
+    let dx = pb[0] - pa[0];
+    let dy = pb[1] - pa[1];
+    let mut best_g = f64::MIN;
+    let mut best_n = [1.0, 0.0];
+    let mut best_o = [0.0, 0.0];
+
+    for (nn, &pn) in a.n.iter().zip(&a.p_dot_n) {
+        let off = pn - (dx * nn[0] + dy * nn[1]);
+        let mut mn = f64::MAX;
+        let mut mw = [0.0, 0.0];
+        for &w in &b.v {
+            let v = w[0] * nn[0] + w[1] * nn[1];
+            if v < mn { mn = v; mw = w; }
+        }
+        let g = mn - off;
+        if g > reach { return None; }
+        if g > best_g {
+            best_g = g;
+            best_n = *nn;
+            best_o = [mw[0] + pb[0], mw[1] + pb[1]];
+        }
+    }
+    for (nn, &pn) in b.n.iter().zip(&b.p_dot_n) {
+        let off = pn + (dx * nn[0] + dy * nn[1]);
+        let mut mn = f64::MAX;
+        let mut mw = [0.0, 0.0];
+        for &w in &a.v {
+            let v = w[0] * nn[0] + w[1] * nn[1];
+            if v < mn { mn = v; mw = w; }
+        }
+        let g = mn - off;
+        if g > reach { return None; }
+        if g > best_g {
+            best_g = g;
+            best_n = [-nn[0], -nn[1]];
+            best_o = [mw[0] + pa[0], mw[1] + pa[1]];
+        }
+    }
+    if best_g <= 0.0 {
+        return Some((best_g, best_n, best_o));
+    }
+
+    let reach2 = reach * reach;
+    let mut best_d2 = f64::MAX;
+    let mut best_r = [0.0, 0.0];
+    let mut best_mid = [0.0, 0.0];
+
+    // Vertex of `a` against edge of `b`
+    for &p in &a.v {
+        let px = p[0] - dx;
+        let py = p[1] - dy;
+        for i in 0..b.v.len() {
+            let s = b.v[i];
+            let e = b.e[i];
+            let u = ((px - s[0]) * e[0] + (py - s[1]) * e[1]) * b.inv_e2[i];
+            let u = u.clamp(0.0, 1.0);
+            let cx = s[0] + u * e[0];
+            let cy = s[1] + u * e[1];
+            let rx = cx - px;
+            let ry = cy - py;
+            let l2 = rx * rx + ry * ry;
+            if l2 < best_d2 {
+                best_d2 = l2;
+                best_r = [rx, ry];
+                best_mid = [0.5 * (p[0] + pa[0] + cx + pb[0]), 0.5 * (p[1] + pa[1] + cy + pb[1])];
+            }
+        }
+    }
+    // Vertex of `b` against edge of `a`
+    for &p in &b.v {
+        let px = p[0] + dx;
+        let py = p[1] + dy;
+        for i in 0..a.v.len() {
+            let s = a.v[i];
+            let e = a.e[i];
+            let u = ((px - s[0]) * e[0] + (py - s[1]) * e[1]) * a.inv_e2[i];
+            let u = u.clamp(0.0, 1.0);
+            let cx = s[0] + u * e[0];
+            let cy = s[1] + u * e[1];
+            let rx = cx - px;
+            let ry = cy - py;
+            let l2 = rx * rx + ry * ry;
+            if l2 < best_d2 {
+                best_d2 = l2;
+                best_r = [-rx, -ry];
+                best_mid = [0.5 * (p[0] + pb[0] + cx + pa[0]), 0.5 * (p[1] + pb[1] + cy + pa[1])];
+            }
+        }
+    }
+    if best_d2 > reach2 { return None; }
+    let l = best_d2.sqrt();
+    if l < 1e-6 {
+        Some((best_g, best_n, best_o))
+    } else {
+        Some((l, [best_r[0] / l, best_r[1] / l], best_mid))
+    }
+}
+
+/// Fast violation-only distance check: returns `Some(d)` iff `d < limit`, else `None`.
+#[inline]
+pub fn sep_part_dist_lt(a: &PartData, pa: [f64; 2], b: &PartData, pb: [f64; 2], limit: f64) -> Option<f64> {
+    let dx = pb[0] - pa[0];
+    let dy = pb[1] - pa[1];
+    let mut best_g = f64::MIN;
+    for (nn, &pn) in a.n.iter().zip(&a.p_dot_n) {
+        let off = pn - (dx * nn[0] + dy * nn[1]);
+        let mut mn = f64::MAX;
+        for w in &b.v {
+            let v = w[0] * nn[0] + w[1] * nn[1];
+            if v < mn { mn = v; }
+        }
+        let g = mn - off;
+        if g >= limit { return None; }
+        if g > best_g { best_g = g; }
+    }
+    for (nn, &pn) in b.n.iter().zip(&b.p_dot_n) {
+        let off = pn + (dx * nn[0] + dy * nn[1]);
+        let mut mn = f64::MAX;
+        for w in &a.v {
+            let v = w[0] * nn[0] + w[1] * nn[1];
+            if v < mn { mn = v; }
+        }
+        let g = mn - off;
+        if g >= limit { return None; }
+        if g > best_g { best_g = g; }
+    }
+    if best_g <= 0.0 {
+        return Some(best_g);
+    }
+    let lim2 = limit * limit;
+    let mut best_d2 = lim2;
+    for &p in &a.v {
+        let px = p[0] - dx;
+        let py = p[1] - dy;
+        for i in 0..b.v.len() {
+            let s = b.v[i];
+            let e = b.e[i];
+            let u = (((px - s[0]) * e[0] + (py - s[1]) * e[1]) * b.inv_e2[i]).clamp(0.0, 1.0);
+            let rx = s[0] + u * e[0] - px;
+            let ry = s[1] + u * e[1] - py;
+            let l2 = rx * rx + ry * ry;
+            if l2 < best_d2 { best_d2 = l2; }
+        }
+    }
+    for &p in &b.v {
+        let px = p[0] + dx;
+        let py = p[1] + dy;
+        for i in 0..a.v.len() {
+            let s = a.v[i];
+            let e = a.e[i];
+            let u = (((px - s[0]) * e[0] + (py - s[1]) * e[1]) * a.inv_e2[i]).clamp(0.0, 1.0);
+            let rx = s[0] + u * e[0] - px;
+            let ry = s[1] + u * e[1] - py;
+            let l2 = rx * rx + ry * ry;
+            if l2 < best_d2 { best_d2 = l2; }
+        }
+    }
+    (best_d2 < lim2).then(|| best_d2.sqrt())
+}
+
+/// Support gap `hb - ha` along unit normal `m` (from `a` to `b`) for `a + pa` and `b + pb`.
+#[inline]
+pub fn support_gap(a: &PartData, pa: [f64; 2], b: &PartData, pb: [f64; 2], m: [f64; 2]) -> f64 {
+    let mut ha = f64::MIN;
+    for v in &a.v {
+        let d = v[0] * m[0] + v[1] * m[1];
+        if d > ha { ha = d; }
+    }
+    let mut hb = f64::MAX;
+    for v in &b.v {
+        let d = v[0] * m[0] + v[1] * m[1];
+        if d < hb { hb = d; }
+    }
+    hb - ha + (pb[0] - pa[0]) * m[0] + (pb[1] - pa[1]) * m[1]
 }
 
 /// Fast 180-degree symmetry check without running convex decomposition.
@@ -319,6 +645,7 @@ struct ShapeCacheEntry {
 
 thread_local! {
     static SHAPE_CACHE: RefCell<Option<ShapeCacheEntry>> = const { RefCell::new(None) };
+    static EXACT_SHAPE_CACHE: RefCell<Option<ShapeCacheEntry>> = const { RefCell::new(None) };
 }
 
 pub fn with_cached_shapes<R>(
@@ -327,6 +654,26 @@ pub fn with_cached_shapes<R>(
     f: impl FnOnce(&[CachedShape]) -> R,
 ) -> R {
     SHAPE_CACHE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let hit = guard.as_ref().is_some_and(|e| {
+            e.anchors.len() == inst.items.len()
+                && e.anchors.iter().zip(&inst.items).all(|(a, it)| std::sync::Arc::ptr_eq(a, it.shape_cd()))
+        });
+        if !hit {
+            let anchors = inst.items.iter().map(|it| it.shape_cd().clone()).collect();
+            let shapes = build();
+            *guard = Some(ShapeCacheEntry { anchors, shapes });
+        }
+        f(&guard.as_ref().unwrap().shapes)
+    })
+}
+
+pub fn with_cached_exact_shapes<R>(
+    inst: &Inst,
+    build: impl FnOnce() -> Vec<CachedShape>,
+    f: impl FnOnce(&[CachedShape]) -> R,
+) -> R {
+    EXACT_SHAPE_CACHE.with(|cell| {
         let mut guard = cell.borrow_mut();
         let hit = guard.as_ref().is_some_and(|e| {
             e.anchors.len() == inst.items.len()

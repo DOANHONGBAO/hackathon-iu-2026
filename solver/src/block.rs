@@ -232,27 +232,49 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     let (mut tries, mut ok, mut up) = ([0; 4], [0; 4], [0; 4]); // per kind of move: reinsertion, exchange, flip, filling
     let sym = h.sym && crate::compact::is_sym(inst, init);
     let sym_h = if sym { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
-    let opt_45 = sym && !inst.rots.is_empty() && sparrow::sample::opt();
-    let guided = sym && (sparrow::sample::quick() || opt_45);
+    let opt_mode = sym && sparrow::sample::opt();
+    let guided = sym && (sparrow::sample::quick() || sparrow::sample::opt());
+    let relocate_p = if inst.rots.is_empty() { 0.15 } else { 0.32 };
     let mut weights: Option<Vec<f64>> = None;
     let mut since = 0u32; // tries since the last better block
     while Instant::now() < deadline {
         since += 1;
         let temp = (h.temp * (1.0 + h.grow * since as f32 / 100.0)).min(h.tmax);
         let u: f64 = rng.random();
-        let relocate = guided && rng.random_bool(0.32);
+        let relocate = guided && rng.random_bool(relocate_p);
         let mv = if relocate { 3 } else if u < h.flip { 2 } else if u < h.flip + if sym { h.xch } else { h.swap } { 1 } else if sym && u < h.flip + h.xch + h.fill + h.dig { 3 } else { 0 };
         tries[mv] += 1;
         let t1 = Instant::now();
-        let per = Period::new(cur.w, inst.dmax + 2.0).with_sym(sym_h);
-        let mut prob = SPProblem::new(inst.sp(cur.k, per.container_width()))?;
-        for &(item_idx, dt) in &cur.pls {
-            let (x, y) = dt.translation();
-            prob.place_item(SPPlacement { item_idx, d_transf: per.wrap(DTransformation::new(dt.rotation(), (x + per.m, y))) });
-        }
-        let mut sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
-        let split = rng.random_range(0.0..cur.w);
-        sep.change_period(cur.w * (1.0 + rng.random_range(h.lo..h.hi)), split)?;
+        let (per, mut sep) = if sparrow::sample::opt() {
+            // Directly build `prob` at the widened period to avoid creating + rebuilding CDE & tracker twice.
+            let split = rng.random_range(0.0..cur.w);
+            let new_w = cur.w * (1.0 + rng.random_range(h.lo..h.hi));
+            let delta = new_w - cur.w;
+            let s = split.min(cur.w - split);
+            let per = Period::new(new_w, inst.dmax + 2.0).with_sym(sym_h);
+            let mut prob = SPProblem::new(inst.sp(cur.k, per.container_width()))?;
+            for &(item_idx, dt) in &cur.pls {
+                let (x, y) = dt.translation();
+                let u0 = x.rem_euclid(cur.w);
+                let u = if sym_h > 0.0 {
+                    if u0 > cur.w - s { u0 + delta } else if u0 > s { u0 + delta * 0.5 } else { u0 }
+                } else if u0 > split { u0 + delta } else { u0 };
+                prob.place_item(SPPlacement { item_idx, d_transf: per.wrap(DTransformation::new(dt.rotation(), (per.m + u, y))) });
+            }
+            let sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
+            (per, sep)
+        } else {
+            let per = Period::new(cur.w, inst.dmax + 2.0).with_sym(sym_h);
+            let mut prob = SPProblem::new(inst.sp(cur.k, per.container_width()))?;
+            for &(item_idx, dt) in &cur.pls {
+                let (x, y) = dt.translation();
+                prob.place_item(SPPlacement { item_idx, d_transf: per.wrap(DTransformation::new(dt.rotation(), (x + per.m, y))) });
+            }
+            let mut sep = Separator::new_periodic(prob, Xoshiro256PlusPlus::seed_from_u64(rng.random()), sc, Some(per));
+            let split = rng.random_range(0.0..cur.w);
+            sep.change_period(cur.w * (1.0 + rng.random_range(h.lo..h.hi)), split)?;
+            (per, sep)
+        };
         match mv {
             _ if relocate => {
                 let prices = weights.get_or_insert_with(|| crate::compact::pressure(inst, &cur));
@@ -296,8 +318,8 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
         };
         t_cmp += t2.elapsed().as_secs_f32();
         let mut b = b;
-        if opt_45 && b.w < best.w * 1.0003 && (b.w - best.w).abs() > 1e-3 && Instant::now() < deadline {
-            // Fast 2-DOF polish pass so genuinely new near-best/winning blocks never keep uncompacted slack.
+        if opt_mode && b.w < best.w * 1.0003 && (b.w - best.w).abs() > 1e-3 && Instant::now() < deadline {
+            // Fast polish pass so genuinely new near-best/winning blocks never keep uncompacted slack.
             b = crate::compact::compact_with(inst, &b, deadline, crate::compact::Opt {
                 tr0: 1.5, tr1: 0.004, sym, ltol: 1e-3, ..Default::default()
             });
@@ -349,14 +371,13 @@ impl<'a> Arena<'a> {
             s.rungs.clear(); s.paused.clear();
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
             let mut m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
-            let opt_45 = sparrow::sample::opt() && !self.inst.rots.is_empty();
             if sparrow::sample::quick() {
                 // Spend more of the final slices on the leader, especially
                 // when the next block is far behind.
                 let lead = s.blocks[0].b.density(self.inst);
                 m = m.min(s.blocks.iter().take_while(|l| l.b.density(self.inst) + 0.012 > lead).count());
                 if p > 0.55 { m = m.min(self.th.max(1)); }
-            } else if opt_45 {
+            } else if sparrow::sample::opt() && !self.inst.rots.is_empty() {
                 let lead = s.blocks[0].b.density(self.inst);
                 m = m.min(s.blocks.iter().take_while(|l| l.b.density(self.inst) + 0.012 > lead).count()).max(1);
                 if p > 0.55 { m = m.min(self.th.max(1)); }
@@ -395,12 +416,25 @@ impl<'a> Arena<'a> {
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
                     let mut h = Hop { sym: p < self.free, ..Hop::default() };
-                    if sparrow::sample::quick() || (sparrow::sample::opt() && !self.inst.rots.is_empty()) {
+                    if sparrow::sample::quick() {
                         h.tr1 = 0.55;
                         h.lazy = 0.08;
                         h.ltol = 0.05;
                         h.grow = 2.0;
                         h.tmax = 0.008;
+                    } else if sparrow::sample::opt() {
+                        // With zero-alloc compaction, tight compaction removes evaluation noise
+                        // when ranking basin-hopping candidates for both discrete and free rotation.
+                        h.tr1 = if self.inst.rots.is_empty() { 0.1 } else { 0.08 };
+                        h.lazy = 0.0;
+                        h.ltol = 0.01;
+                        if self.inst.rots.is_empty() {
+                            h.grow = 1.0;
+                            h.tmax = 0.006;
+                        } else {
+                            h.grow = 2.0;
+                            h.tmax = 0.008;
+                        }
                     }
                     let n = hop_with(self.inst, &b, sd, Instant::now() + secs(t), h);
                     let mut s = self.st.lock().unwrap();
