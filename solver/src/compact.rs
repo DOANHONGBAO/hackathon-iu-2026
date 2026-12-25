@@ -1,6 +1,7 @@
 //! Simultaneous compaction of a periodic block: all pieces and the period move together (after Li & Milenkovic 1995, extended with
 //! rotation). Sequential LP; every pair of nearby convex parts keeps a separating line whose angle and offset are variables too.
 use crate::block::Block;
+use crate::fix::{self, Pose, Tab};
 use crate::inst::{Inst, SEP};
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{DefaultSettings, DefaultSolver, IPSolver, SolverStatus, SupportedConeT::NonnegativeConeT};
@@ -12,10 +13,10 @@ type P2 = [f64; 2];
 const GAP: f64 = 0.01;
 
 fn cross(o: P2, a: P2, b: P2) -> f64 { (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) }
-fn dot(a: P2, b: P2) -> f64 { a[0] * b[0] + a[1] * b[1] }
+pub fn dot(a: P2, b: P2) -> f64 { a[0] * b[0] + a[1] * b[1] }
 
 /// Convex parts of a simple polygon: ear clipping, then greedy removal of unnecessary diagonals
-fn convex_parts(v: &[P2]) -> Vec<Vec<P2>> {
+pub fn convex_parts(v: &[P2]) -> Vec<Vec<P2>> {
     let area: f64 = (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - b[0] * a[1] }).sum();
     let mut idx: Vec<usize> = if area > 0.0 { (0..v.len()).collect() } else { (0..v.len()).rev().collect() };
     let mut parts: Vec<Vec<usize>> = vec![];
@@ -52,8 +53,15 @@ fn convex_parts(v: &[P2]) -> Vec<Vec<P2>> {
     parts.into_iter().map(|p| p.into_iter().map(|i| v[i]).collect()).collect()
 }
 
+pub fn convex_hull(v: &[P2]) -> Vec<P2> {
+    let mut p = v.to_vec();
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    let half = |it: &mut dyn Iterator<Item = &P2>| { let mut h: Vec<P2> = vec![]; for &q in it { while h.len() > 1 && cross(h[h.len() - 2], h[h.len() - 1], q) <= 1e-9 { h.pop(); } h.push(q); } h.pop(); h };
+    let mut a = half(&mut p.iter()); a.extend(half(&mut p.iter().rev())); a
+}
+
 /// Distance of two convex polygons (negative: penetration), unit normal from a to b and a point between them
-fn sep(a: &[P2], b: &[P2]) -> (f64, P2, P2) {
+pub fn sep(a: &[P2], b: &[P2]) -> (f64, P2, P2) {
     let mut best = (f64::MIN, [1.0, 0.0], [0.0, 0.0]);
     for (x, y, sg) in [(a, b, 1.0), (b, a, -1.0)] {
         for i in 0..x.len() {
@@ -81,7 +89,8 @@ fn sep(a: &[P2], b: &[P2]) -> (f64, P2, P2) {
     if d.0 < 1e-6 { best } else { d }
 }
 
-struct Shape { hull: Vec<P2>, parts: Vec<Vec<P2>>, r: f64 }
+/// Outline, its convex hull and convex parts, largest distance from the centre
+pub struct Shape { pub conv: Vec<P2>, pub hull: Vec<P2>, pub parts: Vec<Vec<P2>>, pub r: f64 }
 #[derive(Clone)]
 struct State { c: Vec<P2>, th: Vec<f64>, w: f64 }
 struct Pair { i: usize, j: usize, k: f64, a: Vec<P2>, b: Vec<P2>, d: f64, n: P2, o: P2 }
@@ -94,11 +103,11 @@ impl Default for Opt { fn default() -> Self { Opt { rf: 1.5, tr0: 8.0, jig: 0, s
 /// Piece x of a 180-degree symmetric block: representative number `r` itself (`m` None) or its image at (m * w - x, H - y)
 #[derive(Clone, Copy)]
 struct Half { r: usize, of: usize, m: Option<f64> }
-struct Ctx<'a> { sym: Option<Vec<Half>>, o: Opt, inst: &'a Inst, id: Vec<usize>, sh: Vec<Shape>, lo: f64, hi: f64, len: Option<(f64, f64)>, /* the right wall is at State::w and moves; every piece follows it in proportion to its x */ sheet: bool, /* smallest distance of two shapes */ gap: f64 }
+struct Ctx<'a> { sym: Option<Vec<Half>>, o: Opt, inst: &'a Inst, id: Vec<usize>, sh: &'a [Shape], /* every piece keeps its angle of 0 or 180 degrees: +1 or -1 */ fix: Option<(&'a Tab, Vec<f64>)>, lo: f64, hi: f64, len: Option<(f64, f64)>, /* the right wall is at State::w and moves; every piece follows it in proportion to its x */ sheet: bool, /* smallest distance of two shapes */ gap: f64 }
 
-fn pose(v: &[P2], c: P2, th: f64) -> Vec<P2> { let (s, k) = th.sin_cos(); v.iter().map(|p| [p[0] * k - p[1] * s + c[0], p[0] * s + p[1] * k + c[1]]).collect() }
-fn bbox(v: &[P2]) -> [f64; 4] { v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]) }
-fn far(a: &[f64; 4], b: &[f64; 4], dx: f64, r: f64) -> bool { a[0] > b[2] + dx + r || b[0] + dx > a[2] + r || a[1] > b[3] + r || b[1] > a[3] + r }
+pub fn pose(v: &[P2], c: P2, th: f64) -> Vec<P2> { let (s, k) = th.sin_cos(); v.iter().map(|p| [p[0] * k - p[1] * s + c[0], p[0] * s + p[1] * k + c[1]]).collect() }
+pub fn bbox(v: &[P2]) -> [f64; 4] { v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]) }
+pub fn far(a: &[f64; 4], b: &[f64; 4], dx: f64, r: f64) -> bool { a[0] > b[2] + dx + r || b[0] + dx > a[2] + r || a[1] > b[3] + r || b[1] > a[3] + r }
 
 impl Ctx<'_> {
     /// Finds the partners of a 180-degree symmetric block and makes the symmetry exact; false if a piece has no partner
@@ -146,14 +155,86 @@ impl Ctx<'_> {
         } }
         out
     }
+    /// Pairs of convex parts within `reach` when all angles are fixed: pieces i and j, period images between them, distance, normal from i to j
+    fn near(&self, (tab, sg): &(&Tab, Vec<f64>), s: &State, reach: f64, f: &mut impl FnMut(usize, usize, f64, f64, P2)) {
+        let t = sparrow::prof::now();
+        let ps: Vec<Pose> = self.id.iter().enumerate().map(|(x, i)| (*i, s.c[x], sg[x])).collect();
+        let bb: Vec<[f64; 4]> = ps.iter().map(|p| tab.bbox(p)).collect();
+        for i in 0..ps.len() { for j in i..ps.len() {
+            let (k0, k1) = if self.len.is_some() { if i == j { continue } else { (0, 0) } } else { (((bb[i][0] - reach - bb[j][2]) / s.w).ceil() as i64, ((bb[i][2] + reach - bb[j][0]) / s.w).floor() as i64) };
+            if let Some(v) = &self.sym { // the image of this pair is the same constraint
+                let (a, b) = (v[i], v[j]);
+                if (if a.r <= b.r { a.m } else { b.m }).is_some() && (a.r != b.r || i == j) { continue; }
+            }
+            for k in k0..=k1 {
+                let dx = k as f64 * s.w;
+                if (i == j && k <= 0) || far(&bb[i], &bb[j], dx, reach) { continue; }
+                let q = (ps[j].0, [ps[j].1[0] + dx, ps[j].1[1]], ps[j].2);
+                tab.near(&ps[i], &q, reach, f64::MAX, &mut |d, n| f(i, j, k as f64, d, n));
+            }
+        } }
+        sparrow::prof::add(15, t);
+    }
     fn viol(&self, s: &State) -> f64 {
+        if let Some(fx) = &self.fix {
+            let mut v = f64::MIN;
+            self.near(fx, s, self.gap + 0.5, &mut |_, _, _, d, _| v = v.max(self.gap - d));
+            return (0..self.id.len()).map(|i| { let b = fx.0.bbox(&(self.id[i], s.c[i], fx.1[i])); (self.lo - b[1]).max(b[3] - self.hi).max(self.len.map_or(f64::MIN, |l| (l.0 - b[0]).max(b[2] - if self.sheet { s.w } else { l.1 }))) }).fold(v.max(0.0), f64::max);
+        }
         let p = self.pairs(s, self.gap + 0.5).iter().map(|p| self.gap - p.d).fold(0.0, f64::max);
         (0..self.id.len()).map(|i| { let b = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i])); (self.lo - b[1]).max(b[3] - self.hi).max(self.len.map_or(f64::MIN, |l| (l.0 - b[0]).max(b[2] - if self.sheet { s.w } else { l.1 }))) }).fold(p, f64::max)
     }
     /// One LP step inside a trust region of `tr` mm
     fn step(&self, s: &State, tr: f64, shrink: bool) -> Option<State> { self.step_dir(s, tr, shrink, None) }
+    /// `step_dir` for fixed angles: the same optimum from two variables per piece and one row per pair of parts
+    fn step_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
+        let n = self.id.len();
+        let reach = self.o.rf * tr + 1.0 + self.gap;
+        let nr = if self.sym.is_some() { n / 2 } else { n };
+        // neighbours get close numbers: from left to right; a symmetric block repeats itself mirrored, so it is folded first
+        let at = |i: usize| match &self.sym { Some(_) => { let x = s.c[i][0].rem_euclid(s.w); x.min(s.w - x) } None => s.c[i][0] };
+        let mut ord: Vec<usize> = (0..n).filter(|i| self.sym.as_ref().is_none_or(|h| h[*i].m.is_none())).collect();
+        ord.sort_by(|a, b| at(*a).total_cmp(&at(*b)));
+        let mut ix = vec![0u32; n];
+        for (x, i) in ord.iter().enumerate() { ix[*i] = x as u32; }
+        if let Some(h) = &self.sym { for i in 0..n { ix[i] = ix[h[i].of]; } }
+        // an image moves opposite to its representative, plus the change of the periods between them
+        let img = |i: usize, g: P2| match self.sym.as_ref().and_then(|h| h[i].m) { Some(m) => ([-g[0], -g[1]], m * g[0]), None => (g, 0.0) };
+        let mut lp = fix::Lp::new(nr, 24 * n);
+        self.near(fx, s, reach, &mut |i, j, k, d, m| {
+            let ((g, u), (h, v)) = (img(i, m), img(j, [-m[0], -m[1]]));
+            lp.add(ix[i], g, ix[j], h, u + v - k * m[0], -2.0, d - self.gap);
+        });
+        for &i in &ord {
+            let (x, b) = (ix[i], fx.0.bbox(&(self.id[i], s.c[i], fx.1[i])));
+            if let Some((x0, x1)) = self.len {
+                let x1 = if self.sheet { s.w } else { x1 };
+                if b[0] < x0 + reach { lp.one(x, [-1.0, 0.0], 0.0, -1.0, b[0] - x0); }
+                if b[2] > x1 - reach { lp.one(x, [1.0, 0.0], if self.sheet { -1.0 } else { 0.0 }, -1.0, x1 - b[2]); }
+            }
+            if b[1] < self.lo + reach { lp.one(x, [0.0, -1.0], 0.0, -1.0, b[1] - self.lo); }
+            if b[3] > self.hi - reach { lp.one(x, [0.0, 1.0], 0.0, -1.0, self.hi - b[3]); }
+            let f = if self.sheet { s.c[i][0] / s.w } else { 0.0 };
+            lp.one(x, [1.0, 0.0], -f, 0.0, tr); lp.one(x, [-1.0, 0.0], f, 0.0, tr);
+            lp.one(x, [0.0, 1.0], 0.0, 0.0, tr); lp.one(x, [0.0, -1.0], 0.0, 0.0, tr);
+        }
+        let fixed = self.len.is_some() && !self.sheet;
+        lp.one(crate::lp::NONE, [0.0; 2], 1.0, 0.0, if shrink || fixed { 0.0 } else { 4.0 * tr });
+        lp.one(crate::lp::NONE, [0.0; 2], -1.0, 0.0, if fixed { 0.0 } else if self.sheet { 20.0 * tr } else { (4.0 * tr).min((s.w - self.inst.min_w as f64).max(0.0)) });
+        lp.one(crate::lp::NONE, [0.0; 2], 0.0, -1.0, 0.0);
+        if let (Some(d), None) = (dir, &self.sym) { for i in 0..n { for c in 0..2 { lp.q[2 * ix[i] as usize + c] = d[3 * i + c]; } } }
+        let t = sparrow::prof::now();
+        let y = lp.solve((self.o.ltol * tr).clamp(1e-5, self.o.ltol));
+        sparrow::prof::add(16, t);
+        if std::env::var("CMPLOG").is_ok_and(|v| v == "3") { eprintln!("FIX pieces {n} rows {} tr {tr:.2} | {:?}", lp.rows.len(), y.as_ref().map(|y| (y.1, y.0[2 * nr], y.0[2 * nr + 1]))); }
+        let x = y?.0;
+        let mut t = State { c: (0..n).map(|i| { let k = 2 * ix[i] as usize; [s.c[i][0] + x[k], s.c[i][1] + x[k + 1]] }).collect(), th: s.th.clone(), w: s.w + x[2 * nr] };
+        self.mirror(&mut t);
+        Some(t)
+    }
     /// `dir`: push every piece in the given direction (x, y, turn) instead of only shortening the period
     fn step_dir(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>) -> Option<State> {
+        if let Some(fx) = &self.fix { return self.step_fix(fx, s, tr, shrink, dir); }
         let n = self.id.len();
         let t0 = Instant::now();
         let reach = self.o.rf * tr + 1.0 + self.gap;
@@ -256,14 +337,17 @@ impl Ctx<'_> {
     }
 }
 
+/// Whether each piece is turned (-1) or not (+1) when the rules allow only 0 and 180 degrees; None: use the general programme (always with FIXLP=0)
+pub fn fixed(inst: &Inst, pls: &[crate::inst::Pl]) -> Option<Vec<f64>> {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if inst.rots.is_empty() || *OFF.get_or_init(|| std::env::var("FIXLP").is_ok_and(|v| v == "0")) { return None; }
+    pls.iter().map(|p| fix::sign(p.1.rotation() as f64)).collect()
+}
+
 fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f64)>) -> (Ctx<'a>, State) {
-    let sh: Vec<Shape> = inst.items.iter().map(|it| {
-        let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
-        Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
-    }).collect();
     let h = SEP as f64 / 2.0 + 0.01;
     let s = State { c: pls.iter().map(|p| { let t = p.1.translation(); [t.0 as f64, t.1 as f64] }).collect(), th: pls.iter().map(|p| p.1.rotation() as f64).collect(), w: w as f64 };
-    (Ctx { sym: None, o: Opt::default(), inst, id: pls.iter().map(|p| p.0).collect(), sh, lo: h, hi: inst.w - 0.02 - h, len, sheet: false, gap: GAP }, s)
+    (Ctx { sym: None, o: Opt::default(), inst, id: pls.iter().map(|p| p.0).collect(), sh: &inst.tab(false).sh, fix: fixed(inst, pls).map(|g| (inst.tab(false), g)), lo: h, hi: inst.w - 0.02 - h, len, sheet: false, gap: GAP }, s)
 }
 
 /// Try to remove the remaining small overlaps of a whole-fabric layout by moving all pieces together (linear programme minimising the
@@ -296,13 +380,8 @@ pub fn squeeze_sheet(inst: &Inst, pls: &[crate::inst::Pl], len: f32, goal: f32, 
     if exact {
         let (e, p) = (0.0025, crate::inst::PAD);
         ctx.gap = 1.0 + e; ctx.lo = e - p; ctx.hi = inst.w - p - e; ctx.len = Some((e - p, 0.0)); s.w += h - p - e;
-        ctx.sh = inst.items.iter().zip(&inst.pieces).map(|(it, q)| {
-            let t = it.shape_orig().pre_transform.translation();
-            let mut v: Vec<P2> = q.verts.iter().map(|x| [x[0] + t.0 as f64, x[1] + t.1 as f64]).collect();
-            v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
-            if (0..v.len()).map(|i| cross([0.0; 2], v[i], v[(i + 1) % v.len()])).sum::<f64>() < 0.0 { v.reverse(); }
-            Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
-        }).collect();
+        ctx.sh = &inst.tab(true).sh;
+        if let Some(f) = &mut ctx.fix { f.0 = inst.tab(true); }
     }
     let h = if exact { crate::inst::PAD + 0.0025 } else { h };
     let (t0, w0, v0) = (Instant::now(), s.w, ctx.viol(&s));
@@ -395,3 +474,47 @@ fn compact_(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block {
 
 /// Every piece has a partner under a half turn of the block
 pub fn is_sym(inst: &Inst, b: &Block) -> bool { let (mut c, mut s) = ctx(inst, &b.pls, b.w, None); c.find_sym(&mut s) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fix::tests::{inst, layout};
+    use rand::{SeedableRng, rngs::SmallRng};
+    /// The programme for fixed angles has the same optimum as the general one, and its steps leave no new overlaps
+    #[test]
+    fn fixed_angles() {
+        let mut n = 0;
+        for (file, seed) in [("real100/real_000.json", 1), ("real100/real_001.json", 2), ("stress/concave.json", 3)] {
+            let t = inst(file);
+            let mut rng = SmallRng::seed_from_u64(seed);
+            for (case, jit) in [(0, 3.0), (1, 3.0), (2, 3.0), (3, 3.0), (0, 0.4), (1, 0.4), (2, 0.4), (3, 0.4)] {
+                let (mut p, w) = layout(&t, &mut rng, jit);
+                let (mut c, mut s) = match case {
+                    0 | 1 => { // periodic block, plain or symmetric (every piece with its image)
+                        let w = if case == 1 { 2.0 * w } else { w };
+                        if case == 1 { let h = t.w - 0.02; for i in 0..p.len() { let (x, y) = p[i].1.translation(); p.push((p[i].0, DTransformation::new(if p[i].1.rotation() > 1.0 { 0.0 } else { std::f32::consts::PI }, ((2.0 * w) as f32 - x, h as f32 - y)))); } }
+                        ctx(&t, &p, w as f32, None)
+                    }
+                    _ => ctx(&t, &p, w as f32, Some((SEP as f64 / 2.0 + 0.01, w))),
+                };
+                if case == 1 { assert!(c.find_sym(&mut s)); }
+                c.sheet = case == 3;
+                c.o.rf = 6.0; // far enough that no pair of parts is missed
+                assert!(c.fix.is_some());
+                for (tr, shrink) in [(8.0, true); 30].into_iter().chain([(2.0, false), (2.0, true), (0.5, true), (0.1, true)]) {
+                    let (v, a) = (c.viol(&s), c.step(&s, tr, shrink).unwrap());
+                    let va = c.viol(&a);
+                    let f = c.fix.take();
+                    let (u, b) = (c.viol(&s), c.step(&s, tr, shrink).unwrap());
+                    let vb = c.viol(&b);
+                    c.fix = f;
+                    assert!((u - v).abs() < 1e-3 || u.max(v) < 1e-3, "{file} case {case} overlap {u} {v}");
+                    // both minimise the length + 1000 x half of the overlap that is left; without the turning lines the result can only be cleaner
+                    assert!(va < vb + 0.02 && (vb > 0.02 || (a.w - b.w).abs() < 0.02), "{file} case {case} tr {tr}: overlap {v:.3} -> {va:.4} / {vb:.4}, length {:.3} -> {:.3} / {:.3}", s.w, a.w, b.w);
+                    s = a; n += 1;
+                }
+            }
+        }
+        assert_eq!(n, 24 * 34);
+    }
+}

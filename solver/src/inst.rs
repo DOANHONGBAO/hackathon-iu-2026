@@ -24,6 +24,7 @@ pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub
 pub struct Inst {
     pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
     pub items: Vec<Arc<Item>>, base: Strip, /** allowed rotations, degrees; empty = free */ pub rots: Vec<f32>,
+    tabs: [std::sync::OnceLock<crate::fix::Tab>; 2],
 }
 
 /// (piece type, pose) with the pose relative to the centred shape
@@ -100,7 +101,19 @@ impl Inst {
             hi - lo
         }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
         let rots = if raw.rotations.is_empty() { vec![] } else { angs.clone() };
-        Ok(Inst { rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+        Ok(Inst { tabs: Default::default(), rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+    }
+
+    /// Outlines for the compaction: the simplified and inflated collision shapes, or the original ones (relative to the same centre)
+    pub fn tab(&self, exact: bool) -> &crate::fix::Tab {
+        self.tabs[exact as usize].get_or_init(|| crate::fix::Tab::new(self.items.iter().zip(&self.pieces).map(|(it, q)| {
+            if !exact { return it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect(); }
+            let t = it.shape_orig().pre_transform.translation();
+            let mut v: Vec<[f64; 2]> = q.verts.iter().map(|x| [x[0] + t.0 as f64, x[1] + t.1 as f64]).collect();
+            v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+            if (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - a[1] * b[0] }).sum::<f64>() < 0.0 { v.reverse(); }
+            v
+        })))
     }
 
     pub fn inner_l(&self) -> f32 { (self.l - 2.0 * PAD) as f32 }

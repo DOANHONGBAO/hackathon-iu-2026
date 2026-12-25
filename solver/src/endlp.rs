@@ -2,6 +2,8 @@
 //! rotation). Sequential LP; every pair of nearby convex parts keeps a separating line whose angle and offset are variables too.
 #![allow(dead_code)]
 use crate::block::Block;
+use crate::compact::{Shape, bbox, dot, far, pose, sep};
+use crate::fix::{self, Pose, Tab};
 use crate::inst::{Inst, SEP};
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{DefaultSettings, DefaultSolver, IPSolver, SolverStatus, SupportedConeT::NonnegativeConeT};
@@ -12,98 +14,16 @@ type P2 = [f64; 2];
 /// The collision shapes already contain the required gap; this only absorbs f32 rounding
 const GAP: f64 = 0.01;
 
-fn cross(o: P2, a: P2, b: P2) -> f64 { (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) }
-fn dot(a: P2, b: P2) -> f64 { a[0] * b[0] + a[1] * b[1] }
-
-/// Convex parts of a simple polygon: ear clipping, then greedy removal of unnecessary diagonals
-fn convex_parts(v: &[P2]) -> Vec<Vec<P2>> {
-    let area: f64 = (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - b[0] * a[1] }).sum();
-    let mut idx: Vec<usize> = if area > 0.0 { (0..v.len()).collect() } else { (0..v.len()).rev().collect() };
-    let mut parts: Vec<Vec<usize>> = vec![];
-    while idx.len() > 3 {
-        let n = idx.len();
-        let ear = (0..n).filter(|&i| {
-            let (a, b, c) = (idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]);
-            cross(v[a], v[b], v[c]) > 0.0 && idx.iter().all(|&p| p == a || p == b || p == c || !(cross(v[a], v[b], v[p]) >= 0.0 && cross(v[b], v[c], v[p]) >= 0.0 && cross(v[c], v[a], v[p]) >= 0.0))
-        }).max_by(|&i, &j| { // prefer fat ears
-            let q = |i: usize| { let (a, b, c) = (v[idx[(i + n - 1) % n]], v[idx[i]], v[idx[(i + 1) % n]]); cross(a, b, c) / (a[0] - c[0]).hypot(a[1] - c[1]).powi(2).max(1e-9) };
-            q(i).total_cmp(&q(j))
-        });
-        let i = ear.unwrap_or_else(|| (0..n).min_by(|&i, &j| { let q = |i: usize| cross(v[idx[(i + n - 1) % n]], v[idx[i]], v[idx[(i + 1) % n]]).abs(); q(i).total_cmp(&q(j)) }).unwrap());
-        parts.push(vec![idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]]);
-        idx.remove(i);
-    }
-    parts.push(idx);
-    'merge: loop {
-        for a in 0..parts.len() { for b in 0..parts.len() { if a != b {
-            let (p, q) = (&parts[a], &parts[b]);
-            for i in 0..p.len() {
-                let (s, t) = (p[i], p[(i + 1) % p.len()]);
-                let Some(j) = (0..q.len()).find(|&j| q[j] == t && q[(j + 1) % q.len()] == s) else { continue };
-                let mut m: Vec<usize> = (0..p.len()).map(|x| p[(i + 1 + x) % p.len()]).collect(); // t ... s
-                m.extend((2..q.len()).map(|x| q[(j + x) % q.len()]));                              // after s ... before t
-                let k = m.len();
-                if (0..k).all(|x| cross(v[m[x]], v[m[(x + 1) % k]], v[m[(x + 2) % k]]) >= -1e-9) {
-                    parts[a] = m; parts.remove(b); continue 'merge;
-                }
-            }
-        } } }
-        break;
-    }
-    parts.into_iter().map(|p| p.into_iter().map(|i| v[i]).collect()).collect()
-}
-
-fn convex_hull(v: &[P2]) -> Vec<P2> {
-    let mut p = v.to_vec();
-    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    let half = |it: &mut dyn Iterator<Item = &P2>| { let mut h: Vec<P2> = vec![]; for &q in it { while h.len() > 1 && cross(h[h.len() - 2], h[h.len() - 1], q) <= 1e-9 { h.pop(); } h.push(q); } h.pop(); h };
-    let mut a = half(&mut p.iter()); a.extend(half(&mut p.iter().rev())); a
-}
-
-/// Distance of two convex polygons (negative: penetration), unit normal from a to b and a point between them
-fn sep(a: &[P2], b: &[P2]) -> (f64, P2, P2) {
-    let mut best = (f64::MIN, [1.0, 0.0], [0.0, 0.0]);
-    for (x, y, sg) in [(a, b, 1.0), (b, a, -1.0)] {
-        for i in 0..x.len() {
-            let (p, q) = (x[i], x[(i + 1) % x.len()]);
-            let l = (q[0] - p[0]).hypot(q[1] - p[1]);
-            if l < 1e-9 { continue; }
-            let n = [(q[1] - p[1]) / l, -(q[0] - p[0]) / l];
-            let (g, c) = y.iter().map(|&w| (dot([w[0] - p[0], w[1] - p[1]], n), w)).min_by(|s, t| s.0.total_cmp(&t.0)).unwrap();
-            if g > best.0 { best = (g, [n[0] * sg, n[1] * sg], c); }
-        }
-    }
-    if best.0 <= 0.0 { return best; }
-    let mut d = (f64::MAX, [0.0; 2], [0.0; 2]);
-    for (x, y, sg) in [(a, b, 1.0), (b, a, -1.0)] { // vertex of x against edge of y
-        for &p in x { for i in 0..y.len() {
-            let (s, t) = (y[i], y[(i + 1) % y.len()]);
-            let e = [t[0] - s[0], t[1] - s[1]];
-            let u = (dot([p[0] - s[0], p[1] - s[1]], e) / dot(e, e).max(1e-18)).clamp(0.0, 1.0);
-            let c = [s[0] + u * e[0], s[1] + u * e[1]];
-            let r = [c[0] - p[0], c[1] - p[1]];
-            let l = r[0].hypot(r[1]);
-            if l < d.0 { d = (l, [r[0] / l.max(1e-12) * sg, r[1] / l.max(1e-12) * sg], [(p[0] + c[0]) / 2.0, (p[1] + c[1]) / 2.0]); }
-        } }
-    }
-    if d.0 < 1e-6 { best } else { d }
-}
-
 fn apart() -> f64 { std::env::var("APART").ok().and_then(|v| v.parse().ok()).unwrap_or(1.5) }
 fn rmul() -> f64 { std::env::var("RMUL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.5) }
 fn ltol() -> f64 { std::env::var("LTOL").ok().and_then(|v| v.parse().ok()).unwrap_or(1e-5) }
 
-struct Shape { /** convex hull */ conv: Vec<P2>, hull: Vec<P2>, parts: Vec<Vec<P2>>, r: f64 }
 #[derive(Clone)]
 struct State { c: Vec<P2>, th: Vec<f64>, w: f64, /** walls of the finite fabric */ x: (f64, f64) }
 struct Pair { i: usize, j: usize, k: f64, a: Vec<P2>, b: Vec<P2>, d: f64, n: P2, o: P2 }
 
 /// `len`: Some(x limits) for the finite fabric, None for a periodic block
-struct Ctx<'a> { inst: &'a Inst, id: Vec<usize>, sh: Vec<Shape>, lo: f64, hi: f64, /** finite fabric */ len: bool, /** the left / right wall may move */ walls: (bool, bool), /** the first `froz` pieces stay where they are */ froz: usize, /** one line for pieces whose convex hulls are apart by more than this */ apart: f64 }
-
-fn pose(v: &[P2], c: P2, th: f64) -> Vec<P2> { let (s, k) = th.sin_cos(); v.iter().map(|p| [p[0] * k - p[1] * s + c[0], p[0] * s + p[1] * k + c[1]]).collect() }
-fn bbox(v: &[P2]) -> [f64; 4] { v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]) }
-fn far(a: &[f64; 4], b: &[f64; 4], dx: f64, r: f64) -> bool { a[0] > b[2] + dx + r || b[0] + dx > a[2] + r || a[1] > b[3] + r || b[1] > a[3] + r }
+struct Ctx<'a> { inst: &'a Inst, id: Vec<usize>, sh: &'a [Shape], /** every piece keeps its angle of 0 or 180 degrees: +1 or -1 */ fix: Option<(&'a Tab, Vec<f64>)>, lo: f64, hi: f64, /** finite fabric */ len: bool, /** the left / right wall may move */ walls: (bool, bool), /** the first `froz` pieces stay where they are */ froz: usize, /** one line for pieces whose convex hulls are apart by more than this */ apart: f64 }
 
 impl Ctx<'_> {
     fn pairs(&self, s: &State, reach: f64) -> Vec<Pair> {
@@ -136,12 +56,64 @@ impl Ctx<'_> {
         } }
         out
     }
+    /// Pairs of convex parts within `reach` when all angles are fixed: pieces i and j, distance, normal from i to j
+    fn near(&self, (tab, sg): &(&Tab, Vec<f64>), s: &State, reach: f64, f: &mut impl FnMut(usize, usize, f64, P2)) {
+        let t = sparrow::prof::now();
+        let ps: Vec<Pose> = self.id.iter().enumerate().map(|(x, i)| (*i, s.c[x], sg[x])).collect();
+        let bb: Vec<[f64; 4]> = ps.iter().map(|p| tab.bbox(p)).collect();
+        for i in 0..ps.len() { for j in self.froz.max(i + 1)..ps.len() {
+            if !far(&bb[i], &bb[j], 0.0, reach) { tab.near(&ps[i], &ps[j], reach, self.apart, &mut |d, n| f(i, j, d, n)); }
+        } }
+        sparrow::prof::add(19, t);
+    }
+    /// `step` for fixed angles and one moving wall: the same optimum from two variables per piece and one row per pair of parts
+    fn step_fix(&self, fx: &(&Tab, Vec<f64>), s: &State, tr: f64, shrink: bool) -> Option<State> {
+        let (n, left) = (self.id.len(), self.walls.0);
+        let nf = n - self.froz;
+        let reach = if self.apart < f64::MAX { rmul() } else { 4.0 } * tr + 1.0;
+        let mut ord: Vec<usize> = (self.froz..n).collect(); // from left to right: neighbours get close numbers
+        ord.sort_by(|a, b| s.c[*a][0].total_cmp(&s.c[*b][0]));
+        let mut ix = vec![crate::lp::NONE; n];
+        for (x, i) in ord.iter().enumerate() { ix[*i] = x as u32; }
+        let mut lp = fix::Lp::new(nf, 24 * n);
+        self.near(fx, s, reach, &mut |i, j, d, m| {
+            let g = if i < self.froz { [0.0; 2] } else { m };
+            lp.add(ix[i], g, ix[j], [-m[0], -m[1]], 0.0, -2.0, d - GAP);
+        });
+        for &i in &ord {
+            let (x, b) = (ix[i], fx.0.bbox(&(self.id[i], s.c[i], fx.1[i])));
+            if b[0] < s.x.0 + reach { lp.one(x, [-1.0, 0.0], if left { 1.0 } else { 0.0 }, -1.0, b[0] - s.x.0); }
+            if b[2] > s.x.1 - reach { lp.one(x, [1.0, 0.0], if left { 0.0 } else { -1.0 }, -1.0, s.x.1 - b[2]); }
+            if b[1] < self.lo + reach { lp.one(x, [0.0, -1.0], 0.0, -1.0, b[1] - self.lo); }
+            if b[3] > self.hi - reach { lp.one(x, [0.0, 1.0], 0.0, -1.0, self.hi - b[3]); }
+            for g in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] { lp.one(x, g, 0.0, 0.0, tr); }
+        }
+        let (more, less) = (if shrink { 0.0 } else { 4.0 * tr }, 4.0 * tr); // the wall moves out or in by at most this
+        lp.one(crate::lp::NONE, [0.0; 2], 1.0, 0.0, if left { less } else { more });
+        lp.one(crate::lp::NONE, [0.0; 2], -1.0, 0.0, if left { more } else { less });
+        lp.one(crate::lp::NONE, [0.0; 2], 0.0, -1.0, 0.0);
+        if left { lp.q[2 * nf] = -1.0; }
+        let c = sparrow::prof::now();
+        let y = lp.solve((1e-3 * tr).clamp(1e-5, 1e-3));
+        sparrow::prof::add(18, c);
+        if std::env::var("LPT").is_ok() { eprintln!("FIX tr {tr:.2} free pieces {nf} rows {} {:?}", lp.rows.len(), y.as_ref().map(|y| (y.1, y.0[2 * nf], y.0[2 * nf + 1]))); }
+        let x = y?.0;
+        let g = |i: usize, c: usize| if i < self.froz { 0.0 } else { x[2 * ix[i] as usize + c] };
+        let w = x[2 * nf];
+        Some(State { c: (0..n).map(|i| [s.c[i][0] + g(i, 0), s.c[i][1] + g(i, 1)]).collect(), th: s.th.clone(), w: s.w, x: if left { (s.x.0 + w, s.x.1) } else { (s.x.0, s.x.1 + w) } })
+    }
     fn viol(&self, s: &State) -> f64 {
+        if let Some(fx) = &self.fix {
+            let mut v = 0.0f64;
+            self.near(fx, s, 0.5, &mut |_, _, d, _| v = v.max(GAP - d));
+            return (self.froz..self.id.len()).map(|i| { let b = fx.0.bbox(&(self.id[i], s.c[i], fx.1[i])); (self.lo - b[1]).max(b[3] - self.hi).max(s.x.0 - b[0]).max(b[2] - s.x.1) }).fold(v, f64::max);
+        }
         let p = self.pairs(s, 0.5).iter().map(|p| GAP - p.d).fold(0.0, f64::max);
         (self.froz..self.id.len()).map(|i| { let b = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i])); (self.lo - b[1]).max(b[3] - self.hi).max(if self.len { (s.x.0 - b[0]).max(b[2] - s.x.1) } else { f64::MIN }) }).fold(p, f64::max)
     }
     /// One LP step inside a trust region of `tr` mm
     fn step(&self, s: &State, tr: f64, shrink: bool) -> Option<State> {
+        if let (Some(fx), true) = (&self.fix, self.walls.0 != self.walls.1) { return self.step_fix(fx, s, tr, shrink); }
         let t0 = Instant::now();
         let n = self.id.len();
         let reach = if self.apart < f64::MAX { rmul() } else { 4.0 } * tr + 1.0;
@@ -247,13 +219,9 @@ impl Ctx<'_> {
 }
 
 fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f64)>) -> (Ctx<'a>, State) {
-    let sh: Vec<Shape> = inst.items.iter().map(|it| {
-        let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
-        Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), conv: convex_hull(&v), hull: v }
-    }).collect();
     let h = SEP as f64 / 2.0 + 0.01;
     let s = State { c: pls.iter().map(|p| { let t = p.1.translation(); [t.0 as f64, t.1 as f64] }).collect(), th: pls.iter().map(|p| p.1.rotation() as f64).collect(), w: w as f64, x: len.unwrap_or((0.0, 0.0)) };
-    (Ctx { inst, id: pls.iter().map(|p| p.0).collect(), sh, lo: h, hi: inst.w - 0.02 - h, len: len.is_some(), walls: (false, false), froz: 0, apart: f64::MAX }, s)
+    (Ctx { inst, id: pls.iter().map(|p| p.0).collect(), sh: &inst.tab(false).sh, fix: crate::compact::fixed(inst, pls).filter(|_| len.is_some()).map(|g| (inst.tab(false), g)), lo: h, hi: inst.w - 0.02 - h, len: len.is_some(), walls: (false, false), froz: 0, apart: f64::MAX }, s)
 }
 
 /// Try to remove the remaining small overlaps of a whole-fabric layout by moving all pieces together (linear programme minimising the
@@ -342,4 +310,35 @@ pub fn compact(inst: &Inst, b: &Block, deadline: Instant) -> Block {
     if s.w >= w0 - 1e-4 { return b.clone(); }
     let w = s.w as f32;
     Block { k: b.k, w, pls: ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, ((s.c[x][0] as f32).rem_euclid(w), s.c[x][1] as f32)))).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fix::tests::{inst, layout};
+    use rand::{SeedableRng, rngs::SmallRng};
+    /// One end of the fabric: the same optimum with the programme for fixed angles as with the general one
+    #[test]
+    fn fixed_angles() {
+        let t = inst("real100/real_000.json");
+        let mut rng = SmallRng::seed_from_u64(5);
+        for (left, froz, jit) in [(false, 0, 3.0), (true, 0, 3.0), (false, 4, 0.4), (true, 4, 0.4)] {
+            let (p, w) = layout(&t, &mut rng, jit);
+            let (mut c, mut s) = ctx(&t, &p, 1e7, Some((1.0, w + 5.0)));
+            c.walls = (left, !left); c.froz = froz; c.apart = apart();
+            for (tr, shrink) in [(8.0, true); 30].into_iter().chain([(2.0, false), (2.0, true), (0.5, true), (0.1, true)]) {
+                let (v, a) = (c.viol(&s), c.step(&s, tr, shrink).unwrap());
+                let va = c.viol(&a);
+                let f = c.fix.take();
+                assert!(f.is_some());
+                let (u, b) = (c.viol(&s), c.step(&s, tr, shrink).unwrap());
+                let vb = c.viol(&b);
+                c.fix = f;
+                assert!((u - v).abs() < 1e-3);
+                assert!(va < vb + 0.02 && (vb > 0.02 || (a.x.0 - b.x.0).abs() + (a.x.1 - b.x.1).abs() < 0.02));
+                assert!((0..froz).all(|i| a.c[i] == s.c[i]));
+                s = a;
+            }
+        }
+    }
 }

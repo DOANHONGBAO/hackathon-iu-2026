@@ -2,6 +2,7 @@
   "spade": {"mode": "periodic", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"]},
   "spade-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"]},
   "periodic": {"mode": "periodic"},
+  "genlp-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FIXLP": "0"}},
   "periodic-180": {"mode": "periodic", "rot": "180"},
   "warm": {"mode": "warm"},
   "warm-180": {"mode": "warm", "rot": "180"},

@@ -159,7 +159,7 @@ impl Lp {
     }
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub fn dot(a: &[f64], b: &[f64]) -> f64 {
     let mut t = [0.0; 8];
     let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
     let r: f64 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
@@ -168,7 +168,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 }
 
 /// Longest step (at most 1) along `d` that keeps `v` positive
-fn max_step(v: &[f64], d: &[f64]) -> f64 {
+pub fn max_step(v: &[f64], d: &[f64]) -> f64 {
     let mut a = [1.0f64; 8]; // largest ratio -d / v, at least 1
     let (cv, cd) = (v.chunks_exact(8), d.chunks_exact(8));
     for (v, d) in cv.remainder().iter().zip(cd.remainder()) { a[0] = a[0].max(-d / v); }
@@ -184,7 +184,7 @@ fn sub4(y: &mut [f64], f: [f64; 4], x: [&[f64]; 4]) {
 }
 
 /// H = U' U in place: upper triangle, row by row, four rows at a time
-fn cholesky(h: &mut [f64], n: usize) -> bool {
+pub fn cholesky(h: &mut [f64], n: usize) -> bool {
     let mut k0 = 0;
     while k0 < n {
         let k1 = (k0 + 4).min(n);
@@ -208,7 +208,7 @@ fn cholesky(h: &mut [f64], n: usize) -> bool {
     true
 }
 /// The same for a matrix whose rows end `band` columns after the diagonal, apart from the last two columns
-fn cholesky_band(h: &mut [f64], n: usize, band: usize) -> bool {
+pub fn cholesky_band(h: &mut [f64], n: usize, band: usize) -> bool {
     let m = n - 2;
     let mut k0 = 0;
     while k0 < m {

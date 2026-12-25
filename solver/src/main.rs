@@ -2,6 +2,7 @@ mod block;
 mod compact;
 mod endlp;
 mod ends;
+mod fix;
 mod global;
 mod lp;
 mod inst;
