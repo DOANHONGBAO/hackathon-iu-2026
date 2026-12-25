@@ -19,6 +19,8 @@ fn main() -> anyhow::Result<()> {
     let t0 = Instant::now();
     if a.iter().any(|x| x == "--fast") { sparrow::eval::fast::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let inst = Inst::load(&a[1])?;
+    #[cfg(feature = "simd")]
+    if a.iter().any(|x| x == "--fast") { if let Some(t) = fix::tables(&inst) { let _ = sparrow::eval::nfp::TAB.set(t); } }
     // --coarse 0,90,180,270: first search with these angles only, then free rotation (free-rotation instances only)
     let ca = get("--coarse", "");
     let coarse = if ca.is_empty() || !inst.rots.is_empty() { None } else { Some(Inst::load_rot(&a[1], Some(ca.split(',').map(|x| x.parse().unwrap()).collect()))?) };

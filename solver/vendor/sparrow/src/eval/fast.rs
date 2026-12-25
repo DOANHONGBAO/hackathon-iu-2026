@@ -81,7 +81,7 @@ impl Geo {
 
     /// `self` = `r` rotated by (sin, cos)
     #[inline(always)]
-    fn rotate_from(&mut self, r: &Geo, (s, c): (f32, f32)) {
+    pub fn rotate_from(&mut self, r: &Geo, (s, c): (f32, f32)) {
         let (sn, cn) = (F::splat(s), F::splat(c));
         let (mut lx, mut ly, mut hx, mut hy) = (F::splat(f32::MAX), F::splat(f32::MAX), F::splat(f32::MIN), F::splat(f32::MIN));
         for i in (0..r.x.len()).step_by(L) {
@@ -128,7 +128,7 @@ fn poles_hit(a: &Geo, d: (f32, f32), b: &Geo, m: usize) -> bool {
 
 /// Loss of a collision; None when it exceeds `max`
 #[inline(always)]
-fn quantify(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
+pub fn quantify(a: &Geo, d: (f32, f32), b: &Geo, max: f32) -> Option<f32> {
     let t = crate::prof::now();
     let r = quantify_(a, d, b, max);
     crate::prof::add(5, t);
@@ -248,20 +248,50 @@ impl Scratch {
                 self.ent.push((i as u32, o, wt));
             }
         }
-        let len = self.ent.len().next_multiple_of(L);
-        for (v, x) in self.bx.iter_mut().zip([f32::MAX, f32::MAX, f32::MIN, f32::MIN]) { v.resize(len, x); }
+        pad(&mut self.bx);
     }
-    /// Calls `f` for every entry whose box overlaps `b` until it returns true
-    #[inline(always)]
-    fn overlapping(&self, b: [f32; 4], out: &mut [u32]) -> usize {
-        let q = b.map(F::splat);
-        let mut n = 0;
-        for i in (0..self.bx[0].len()).step_by(L) {
-            let mut m = (ld(&self.bx[0], i).simd_le(q[2]) & ld(&self.bx[2], i).simd_ge(q[0]) & ld(&self.bx[1], i).simd_le(q[3]) & ld(&self.bx[3], i).simd_ge(q[1])).to_bitmask();
-            while m != 0 { let j = m.trailing_zeros() as usize; m &= m - 1; if n < out.len() { out[n] = (i + j) as u32; n += 1; } }
-        }
-        n
+}
+
+/// Fills the last group of boxes (x_min, y_min, x_max, y_max) with empty ones
+pub fn pad(bx: &mut [Vec<f32>; 4]) {
+    let len = bx[0].len().next_multiple_of(L);
+    for (v, x) in bx.iter_mut().zip([f32::MAX, f32::MAX, f32::MIN, f32::MIN]) { v.resize(len, x); }
+}
+/// Numbers of the boxes that overlap `b`
+#[inline(always)]
+pub fn overlapping(bx: &[Vec<f32>; 4], b: [f32; 4], out: &mut [u32]) -> usize {
+    let q = b.map(F::splat);
+    let mut n = 0;
+    for i in (0..bx[0].len()).step_by(L) {
+        let mut m = (ld(&bx[0], i).simd_le(q[2]) & ld(&bx[2], i).simd_ge(q[0]) & ld(&bx[1], i).simd_le(q[3]) & ld(&bx[3], i).simd_ge(q[1])).to_bitmask();
+        while m != 0 { let j = m.trailing_zeros() as usize; m &= m - 1; if n < out.len() { out[n] = (i + j) as u32; n += 1; } }
     }
+    n
+}
+/// Loss of a piece (its box `bb`) that sticks out of the container or is wider than the period, and whether it does; `f`: its factor and weight
+#[inline(always)]
+pub fn outside(bb: [f32; 4], c: Rect, period: Option<Period>, f: f32) -> (f32, bool) {
+    let (mut loss, mut any) = (0.0f32, false);
+    if let Some(p) = period {
+        let over = bb[2] - bb[0] - p.w;
+        if over > 0.0 { any = true; loss += 2.0 * ((over + 1.0) * (bb[3] - bb[1])).sqrt() * f; }
+    }
+    if !(c.x_min < bb[0] && bb[2] < c.x_max && c.y_min < bb[1] && bb[3] < c.y_max) {
+        any = true;
+        let (ix, iy) = (bb[2].min(c.x_max) - bb[0].max(c.x_min), bb[3].min(c.y_max) - bb[1].max(c.y_min));
+        let a = (bb[2] - bb[0]) * (bb[3] - bb[1]);
+        let o = if ix > 0.0 && iy > 0.0 { (a - ix * iy).max(0.0) + 0.0001 * a } else {
+            a + (((bb[0] + bb[2]) - (c.x_min + c.x_max)) / 2.0).hypot(((bb[1] + bb[3]) - (c.y_min + c.y_max)) / 2.0)
+        };
+        loss += 2.0 * o.sqrt() * f;
+    }
+    (loss, any)
+}
+/// Loss of two outlines, `a` shifted by `d`; 0 when they do not overlap
+pub fn pair(a: &Geo, d: (f32, f32), b: &Geo) -> f32 {
+    let ab = [a.bb[0] + d.0, a.bb[1] + d.1, a.bb[2] + d.0, a.bb[3] + d.1];
+    if ab[0] > b.bb[2] || ab[2] < b.bb[0] || ab[1] > b.bb[3] || ab[3] < b.bb[1] { return 0.0; }
+    if poles_hit(a, d, b, 4) || collide(a, d, ab, b) { quantify(a, d, b, f32::INFINITY).unwrap() } else { 0.0 }
 }
 
 pub struct FastEvaluator<'a> {
@@ -296,24 +326,10 @@ impl<'a> FastEvaluator<'a> {
         if r != self.rot { let (a, b) = (&mut s.rot, &s.base); a.rotate_from(b, r.sin_cos()); self.rot = r; }
         let g = &s.rot;
         let bb = [g.bb[0] + d.0, g.bb[1] + d.1, g.bb[2] + d.0, g.bb[3] + d.1];
-        let (mut loss, mut any) = (0.0f32, false);
-        if let Some(p) = self.period {
-            let over = bb[2] - bb[0] - p.w;
-            if over > 0.0 { any = true; loss += 2.0 * ((over + 1.0) * (bb[3] - bb[1])).sqrt() * self.pen2 * self.wc; }
-        }
-        let c = self.cont;
-        if !(c.x_min < bb[0] && bb[2] < c.x_max && c.y_min < bb[1] && bb[3] < c.y_max) {
-            any = true;
-            let (ix, iy) = (bb[2].min(c.x_max) - bb[0].max(c.x_min), bb[3].min(c.y_max) - bb[1].max(c.y_min));
-            let a = (bb[2] - bb[0]) * (bb[3] - bb[1]);
-            let o = if ix > 0.0 && iy > 0.0 { (a - ix * iy).max(0.0) + 0.0001 * a } else {
-                a + (((bb[0] + bb[2]) - (c.x_min + c.x_max)) / 2.0).hypot(((bb[1] + bb[3]) - (c.y_min + c.y_max)) / 2.0)
-            };
-            loss += 2.0 * o.sqrt() * self.pen2 * self.wc;
-        }
+        let (mut loss, mut any) = outside(bb, self.cont, self.period, self.pen2 * self.wc);
         if loss > bound { return SampleEval::Invalid; }
         let mut c = [0u32; 256];
-        let n = s.overlapping(bb, &mut c);
+        let n = overlapping(&s.bx, bb, &mut c);
         // deep overlaps first: they exceed the bound soonest
         let mut m = 0;
         for i in 0..n {
@@ -360,6 +376,7 @@ impl SampleEvaluator for FastEvaluator<'_> {
 
 /// Losses of placed item `pk` with every other item it collides with (summed over the periodic images), and with the container
 pub fn losses(l: &Layout, pk: PItemKey, p: Option<Period>, mut f: impl FnMut(PItemKey, f32)) -> f32 {
+    if let Some(c) = crate::eval::nfp::TAB.get().and_then(|t| crate::eval::nfp::losses(t, l, pk, p, &mut f)) { return c; }
     let mut s = SCR.with_borrow_mut(|v| v.pop()).unwrap_or_default();
     s.load(l, pk);
     let me = &s.slots[slot(pk)].g;
@@ -374,9 +391,7 @@ pub fn losses(l: &Layout, pk: PItemKey, p: Option<Period>, mut f: impl FnMut(PIt
         let b = &s.slots[slot(q)].g;
         let mut t = 0.0;
         for o in std::iter::once(0.0).chain(p.iter().flat_map(|p| p.offsets())) {
-            let ab = [a.bb[0] - o, a.bb[1], a.bb[2] - o, a.bb[3]];
-            if ab[0] > b.bb[2] || ab[2] < b.bb[0] || ab[1] > b.bb[3] || ab[3] < b.bb[1] { continue; }
-            if poles_hit(&a, (-o, 0.0), b, 4) || collide(&a, (-o, 0.0), ab, b) { t += quantify(&a, (-o, 0.0), b, f32::INFINITY).unwrap(); }
+            t += pair(&a, (-o, 0.0), b);
         }
         if t > 0.0 { f(q, t); }
     }

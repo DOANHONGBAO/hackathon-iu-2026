@@ -68,6 +68,23 @@ impl Nfp {
     }
 }
 
+/// Overlap and loss of all pairs of piece types for the search (`sparrow::eval::nfp`), when only 0 and 180 degrees are allowed (never with NFP=0)
+#[cfg(feature = "simd")]
+pub fn tables(inst: &crate::inst::Inst) -> Option<sparrow::eval::nfp::Tables> {
+    use sparrow::eval::nfp::{Poly, Tables};
+    if inst.rots.is_empty() || inst.rots.iter().any(|a| sign((*a as f64).to_radians()).is_none()) || std::env::var("NFP").is_ok_and(|v| v == "0") { return None; }
+    let tab = inst.tab(false);
+    // the convex parts must cover each outline exactly
+    let area = |v: &[P2]| (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - a[1] * b[0] }).sum::<f64>() / 2.0;
+    if tab.sh.iter().any(|s| { let a = area(&s.hull).abs(); (s.parts.iter().map(|p| area(p)).sum::<f64>() - a).abs() > 1e-6 * a || s.parts.iter().any(|p| area(p) < -1e-6 * a) }) { return None; }
+    let shapes: Vec<_> = inst.items.iter().map(|i| i.shape_cd().as_ref()).collect();
+    let cells = std::env::var("CELLS").ok().and_then(|v| v.parse().ok()).unwrap_or(16384.0);
+    Some(Tables::new(&shapes, cells, |a, b, r| {
+        let n = Nfp::new(&tab.sh[a].parts, &tab.sh[b].parts, r);
+        (0..n.bb.len()).map(|k| Poly { bb: n.bb[k], e: n.e[n.at[k] as usize..n.at[k + 1] as usize].iter().map(|e| [e.n[0], e.n[1], e.c]).collect() }).collect()
+    }))
+}
+
 /// A piece: type, position, +1 / -1 for 0 / 180 degrees
 pub type Pose = (usize, P2, f64);
 
@@ -285,5 +302,85 @@ pub mod tests {
             }
         }
         assert!(apart > 100 && deep > 100, "{apart} {deep}");
+    }
+
+    /// Looked-up overlaps against the exact distance and against the evaluator for any angle; losses against the latter
+    #[cfg(feature = "simd")]
+    #[test]
+    fn lookup() {
+        use sparrow::eval::fast::{Geo, pair};
+        for (file, seed) in [("real100/real_000.json", 1), ("real100/real_007.json", 2), ("real100/real_042.json", 3), ("stress/concave.json", 4), ("stress/mixed_circles.json", 5)] {
+            let (t, mut rng) = (inst(file), SmallRng::seed_from_u64(seed));
+            let (tab, clock) = (t.tab(false), std::time::Instant::now());
+            let g = tables(&t).unwrap();
+            let clock = clock.elapsed();
+            let geo: Vec<[Geo; 2]> = t.items.iter().map(|i| { let mut a = Geo::default(); a.load(i.shape_cd()); let mut b = a.clone(); b.rotate_from(&a, (0.0, -1.0)); [a, b] }).collect();
+            let (mut hits, mut edge, mut err, mut worst) = (0, 0, vec![], 0.0f32);
+            for x in 0..40_000 {
+                let mut any = || (rng.random_range(0..geo.len()), rng.random_range(0..2usize));
+                let ((a, ra), (b, rb)) = (any(), any());
+                let (ga, gb) = (&geo[a][ra], &geo[b][rb]);
+                // anywhere in reach, then half of the time moved to the border of the overlap
+                let mut p = [0, 1].map(|c| rng.random_range(gb.bb[c] - ga.bb[c + 2]..gb.bb[c + 2] - ga.bb[c]) as f64);
+                let sg = |r: usize| if r == 0 { 1.0 } else { -1.0 };
+                let near = |p: P2| { let mut d = (f64::MAX, [0.0; 2]); tab.near(&(b, [0.0; 2], sg(rb)), &(a, p, sg(ra)), 1e4, f64::MAX, &mut |e, n| if e < d.0 { d = (e, n); }); d };
+                if x % 2 == 0 { for _ in 0..4 { let (d, n) = near(p); let e = d + rng.random_range(-0.05..0.05); p = [p[0] - e * n[0], p[1] - e * n[1]]; } }
+                let q = (p[0] as f32, p[1] as f32);
+                let d = near([q.0 as f64, q.1 as f64]).0;
+                let (v, w) = (g.loss((a, ra, q), (b, rb, (0.0, 0.0))), pair(ga, q, gb));
+                let moved = g.loss((a, ra, (q.0 + 512.0, q.1)), (b, rb, (512.0, 0.0)));
+                assert!(d.abs() < 2e-3 || (v - moved).abs() <= 1e-4 * v, "{file} at {q:?}: loss {v}, both pieces moved {moved}");
+                if d.abs() < 2e-3 { edge += 1; continue; }
+                assert_eq!(v > 0.0, d < 0.0, "{file} types {a} {b} turned {ra} {rb} at {q:?}: distance {d}, loss {v} / {w}");
+                if d.abs() > 0.02 { assert_eq!(w > 0.0, d < 0.0, "{file} types {a} {b} turned {ra} {rb} at {q:?}: distance {d}, old loss {w}"); }
+                if v > 0.0 && w > 0.0 { hits += 1; let e = (v - w).abs() / w; worst = worst.max(e); err.push(e); }
+            }
+            err.sort_by(f32::total_cmp);
+            eprintln!("{file}: {} types, tables {:.1} MB in {:.0} ms; {hits} overlaps, {edge} on the border; loss off by {:.2}% (median) {:.2}% (95%) {:.1}% (worst)", geo.len(), g.bytes() as f64 / 1e6, clock.as_secs_f64() * 1e3, err[err.len() / 2] * 100.0, err[err.len() * 95 / 100] * 100.0, worst * 100.0);
+            assert!(hits > 5000 && err[err.len() / 2] < 0.02 && err[err.len() * 95 / 100] < 0.1);
+        }
+    }
+
+    /// Whole evaluations and tracked losses in a periodic block and on a plain strip: the same as with the evaluator for any angle
+    #[cfg(feature = "simd")]
+    #[test]
+    fn evaluator() {
+        use jagua_rs::probs::spp::entities::{SPPlacement, SPProblem};
+        use sparrow::eval::{fast::FastEvaluator, nfp::{self, NfpEvaluator}, sample_eval::{SampleEval, SampleEvaluator}};
+        use sparrow::quantify::tracker::{CollisionTracker, Period};
+        let val = |e: SampleEval| match e { SampleEval::Collision { loss } => loss, SampleEval::Clear { .. } => 0.0, _ => f32::INFINITY };
+        for (file, seed, periodic) in [("real100/real_000.json", 1, true), ("real100/real_042.json", 2, true), ("real100/real_000.json", 3, false)] {
+            let (t, mut rng) = (inst(file), SmallRng::seed_from_u64(seed));
+            let g = tables(&t).unwrap();
+            let (pls, w) = layout(&t, &mut rng, 15.0);
+            let per = periodic.then(|| Period::new(w as f32 * 0.9, t.dmax + 2.0));
+            let mut prob = SPProblem::new(t.sp(1, per.map_or(w as f32, |p| p.container_width()))).unwrap();
+            for &(item_idx, d) in &pls { let (x, y) = d.translation(); prob.place_item(SPPlacement { item_idx, d_transf: per.map_or(d, |p| p.wrap(DTransformation::new(d.rotation(), (x + p.m, y)))) }); }
+            let l = prob.layout();
+            let ct = CollisionTracker::new_periodic(l, per);
+            let (mut n, mut bad, mut hits, mut ev, mut secs) = (0, 0, 0, 0, [0.0; 2]);
+            for pk in l.placed_items().keys() {
+                let mut old = vec![]; let mut new = vec![];
+                let (a, b) = (sparrow::eval::fast::losses(l, pk, per, |q, v| old.push((q, v))), nfp::losses(&g, l, pk, per, &mut |q, v| new.push((q, v))).unwrap());
+                assert!((a - b).abs() <= 1e-3 * a, "{file}: container {a} {b}");
+                let sum = |v: &[(_, f32)]| v.iter().map(|x| x.1).sum::<f32>();
+                assert!(old.len() == new.len() && old.iter().zip(&new).all(|(a, b)| a.0 == b.0) && (sum(&old) - sum(&new)).abs() <= 0.03 * sum(&old), "{file}: {old:?} {new:?}");
+                hits += old.len();
+                let (item, pi) = (l.placed_items()[pk].item(), &l.placed_items()[pk]);
+                let (mut e, mut f) = (FastEvaluator::new(l, item, pk, &ct), NfpEvaluator::new(&g, l, item, pk, &ct).unwrap());
+                let ps: Vec<DTransformation> = (0..400).map(|i| { let s = [1.0f32, 10.0, 100.0, 1000.0][i % 4]; let (x, y) = pi.d_transf().translation();
+                    DTransformation::new(if i % 3 == 0 { std::f32::consts::PI } else { 0.0 }, (x + rng.random_range(-1.0..1.0) * s, y + rng.random_range(-1.0..1.0) * s)) }).collect();
+                let c = std::time::Instant::now(); let x: Vec<f32> = ps.iter().map(|d| val(e.evaluate_sample(*d, None))).collect(); secs[0] += c.elapsed().as_secs_f64();
+                let c = std::time::Instant::now(); let y: Vec<f32> = ps.iter().map(|d| val(f.evaluate_sample(*d, None))).collect(); secs[1] += c.elapsed().as_secs_f64();
+                for (d, (x, y)) in ps.iter().zip(x.iter().zip(&y)) {
+                    ev += 1;
+                    if (*x == 0.0) != (*y == 0.0) { bad += 1; } else { assert!((x - y).abs() <= 0.12 * x, "{file} {d:?}: {x} {y}"); }
+                    // a bound just below the loss rejects the pose, one just above does not
+                    if *y > 0.0 { n += 1; assert!(val(f.evaluate_sample(*d, Some(SampleEval::Collision { loss: y * 0.999 }))) == f32::INFINITY && val(f.evaluate_sample(*d, Some(SampleEval::Collision { loss: y * 1.001 }))) == *y); }
+                }
+            }
+            eprintln!("{file} periodic {periodic}: {} pieces, {hits} overlaps, {ev} poses ({n} with loss), verdict differs in {bad}; {:.0} -> {:.0} ns per pose", pls.len(), secs[0] / ev as f64 * 1e9, secs[1] / ev as f64 * 1e9);
+            assert!(hits > 10 && bad * 1000 <= ev);
+        }
     }
 }

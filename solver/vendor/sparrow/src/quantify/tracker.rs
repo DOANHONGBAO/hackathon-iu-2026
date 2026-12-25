@@ -20,7 +20,8 @@ pub struct Period { pub w: f32, pub m: f32, /** largest item diameter */ pub d: 
 impl Period {
     pub fn wrap(&self, dt: jagua_rs::geometry::DTransformation) -> jagua_rs::geometry::DTransformation {
         let (x, y) = dt.translation();
-        let u = (x - self.m).rem_euclid(self.w);
+        let u = x - self.m;
+        let u = if u >= 0.0 && u < self.w { u } else { u.rem_euclid(self.w) }; // the remainder is slow and rarely needed
         let u = if u >= self.w { 0.0 } else { u };
         jagua_rs::geometry::DTransformation::new(dt.rotation(), (self.m + u, y))
     }

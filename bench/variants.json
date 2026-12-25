@@ -3,6 +3,8 @@
   "spade-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"]},
   "periodic": {"mode": "periodic"},
   "genlp-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"FIXLP": "0"}},
+  "nonfp-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"NFP": "0"}},
+  "cells4k-180": {"mode": "periodic", "rot": "180", "args": ["--sym", "--coarse", "0,90,180,270", "--compact", "--fast", "--race", "--ends"], "env": {"CELLS": "4096"}},
   "periodic-180": {"mode": "periodic", "rot": "180"},
   "warm": {"mode": "warm"},
   "warm-180": {"mode": "warm", "rot": "180"},

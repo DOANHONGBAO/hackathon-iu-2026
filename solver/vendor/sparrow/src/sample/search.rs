@@ -20,6 +20,7 @@ pub struct SampleConfig {
 pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::tracker::CollisionTracker, sc: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
     #[cfg(feature = "simd")]
     if crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(e) = crate::eval::nfp::TAB.get().and_then(|t| crate::eval::nfp::NfpEvaluator::new(t, l, item, pk, ct)) { return search_placement(l, item, Some(pk), e, sc, rng); }
         return search_placement(l, item, Some(pk), crate::eval::fast::FastEvaluator::new(l, item, pk, ct), sc, rng);
     }
     search_placement(l, item, Some(pk), crate::eval::sep_evaluator::SeparationEvaluator::new(l, item, pk, ct), sc, rng)
