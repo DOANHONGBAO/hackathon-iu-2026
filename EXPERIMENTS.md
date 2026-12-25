@@ -262,7 +262,7 @@ Kết quả ở 112 giây trên 40 bài chỉnh tham số, hai seed. Mốc là `
 | Bài toán cũ | 774 | 774 | 1.548 | 84,99% | 84,50% |
 | Bài toán riêng cho 180° | 774 | 779 | **1.553** | **85,27%** | 84,53% |
 
-Khối dày hơn 0,28 ± 0,06 điểm, khoảng một nửa mức có được khi chạy lâu gấp 3 trên 20 bài. Số bộ thêm 5 (+0,3%), tức 2,5 bộ mỗi seed trên 40 bài, khoảng tin cậy 95% từ 0 đến 5,5: bảy bài hơn, hai bài kém, chưa đủ để chắc chắn về số bộ. 80/80 bố cục hợp lệ, lâu nhất 111,9 giây. Giữ làm mặc định cho 180° vì cùng nghiệm tối ưu mà nhanh hơn. Giai đoạn 1 gần như không đổi, vì ở đó bước nén vốn chiếm ít thời gian. [Log](bench/v4/fix180_tune180.jsonl).
+Khối dày hơn 0,28 ± 0,06 điểm, khoảng một nửa mức có được khi chạy lâu gấp 3 trên 20 bài. Số bộ thêm 5 (+0,3%), tức 2,5 bộ mỗi seed trên 40 bài, khoảng tin cậy 95% từ 0 đến 5,5: bảy bài hơn, hai bài kém, chưa đủ để chắc chắn về số bộ. 80/80 bố cục hợp lệ, lâu nhất 111,9 giây. Giữ làm mặc định cho 180° vì cùng nghiệm tối ưu mà nhanh hơn. Giai đoạn 1 gần như không đổi, có lẽ vì ở đó bước nén chiếm ít thời gian (chưa đo riêng). [Log](bench/v4/fix180_tune180.jsonl).
 
 Phần còn lại lớn nhất bây giờ là kiểm tra chồng lấn. Nếu NFP làm bước này nhanh gấp 3, cả solver nhanh thêm khoảng 1,6 đến 1,8 lần (ước tính).
 
