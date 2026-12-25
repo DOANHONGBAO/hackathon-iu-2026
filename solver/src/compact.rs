@@ -81,6 +81,23 @@ fn sep(a: &[P2], b: &[P2]) -> (f64, P2, P2) {
     if d.0 < 1e-6 { best } else { d }
 }
 
+fn convex_hull(v: &[P2]) -> Vec<P2> {
+    let mut p = v.to_vec();
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    let half = |it: &mut dyn Iterator<Item = &P2>| {
+        let mut h: Vec<P2> = vec![];
+        for &q in it {
+            while h.len() > 1 && cross(h[h.len() - 2], h[h.len() - 1], q) <= 1e-9 { h.pop(); }
+            h.push(q);
+        }
+        h.pop();
+        h
+    };
+    let mut a = half(&mut p.iter());
+    a.extend(half(&mut p.iter().rev()));
+    a
+}
+
 struct Shape { hull: Vec<P2>, parts: Vec<Vec<P2>>, r: f64 }
 #[derive(Clone)]
 struct State { c: Vec<P2>, th: Vec<f64>, w: f64 }
@@ -157,13 +174,16 @@ impl Ctx<'_> {
     fn solve_step(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>, pressure: Option<&mut [f64]>) -> Option<State> {
         let n = self.id.len();
         let t0 = Instant::now();
+        let free = self.inst.rots.is_empty();
+        let old = std::env::var("CLARABEL").is_ok();
+        if !free && !old && sparrow::sample::opt() {
+            return self.solve_step_2dof(s, tr, shrink, dir, pressure);
+        }
         let reach = self.o.rf * tr + 1.0 + self.gap;
         let pairs = self.pairs(s, reach);
-        let free = self.inst.rots.is_empty();
         let (vw, sl) = (3 * n, 3 * n + 1);
         let nv = 3 * n + 2 + 2 * pairs.len();
         let (mut ri, mut ci, mut va, mut b) = (vec![], vec![], vec![], vec![]);
-        let old = std::env::var("CLARABEL").is_ok();
         let translate = !free && !old && sparrow::sample::quick() && self.len.is_none();
         let mut rows: Vec<crate::lp::Row> = Vec::with_capacity(16 * pairs.len() + 20 * n);
         let mut add = |co: &[(usize, f64)], rhs: f64, slack: bool| {
@@ -279,13 +299,131 @@ impl Ctx<'_> {
             w: s.w + x[vw],
         })
     }
+
+    /// Exact 2-DOF pure-translation LP step (`--rot45 --opt`): no rotation variables and no
+    /// auxiliary line variables, reducing normal-equation Cholesky work by ~3.4x.
+    fn solve_step_2dof(&self, s: &State, tr: f64, shrink: bool, dir: Option<&[f64]>, pressure: Option<&mut [f64]>) -> Option<State> {
+        use crate::lp2::{Lp2, Row2, NONE};
+        let n = self.id.len();
+        let t0 = Instant::now();
+        let reach = self.o.rf * tr + 1.0 + self.gap;
+        let pairs = self.pairs(s, reach);
+        let nr = if self.sym.is_some() { n / 2 } else { n };
+        let ix = |i: usize| self.sym.as_ref().map_or(i, |h| h[i].r) as u32;
+        let mut rows: Vec<Row2> = Vec::with_capacity(pairs.len() + 8 * nr + 4);
+        let add_piece = |row: &mut Row2, idx: usize, gx: f64, gy: f64| {
+            if let Some(h) = &self.sym {
+                if let Some(m) = h[idx].m {
+                    row.w += m * gx;
+                    row.add_piece(h[idx].r as u32, -gx, -gy);
+                } else {
+                    row.add_piece(h[idx].r as u32, gx, gy);
+                }
+            } else {
+                row.add_piece(idx as u32, gx, gy);
+            }
+        };
+        for p in &pairs {
+            let m = p.n;
+            let ha = p.a.iter().map(|v| dot(*v, m)).fold(f64::MIN, f64::max);
+            let hb = p.b.iter().map(|v| dot(*v, m)).fold(f64::MAX, f64::min);
+            let mut r = Row2::empty(-p.k * m[0], -1.0, hb - ha - self.gap);
+            add_piece(&mut r, p.i, m[0], m[1]);
+            add_piece(&mut r, p.j, -m[0], -m[1]);
+            rows.push(r);
+        }
+        for i in 0..n {
+            if self.sym.as_ref().is_some_and(|h| h[i].m.is_some()) { continue; }
+            let rep = ix(i);
+            let bounds = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i]));
+            let mut r = Row2::empty(0.0, -1.0, bounds[1] - self.lo);
+            r.add_piece(rep, 0.0, -1.0);
+            rows.push(r);
+            let mut r = Row2::empty(0.0, -1.0, self.hi - bounds[3]);
+            r.add_piece(rep, 0.0, 1.0);
+            rows.push(r);
+            if let Some((x0, x1)) = self.len {
+                let x1 = if self.sheet { s.w } else { x1 };
+                let mut r = Row2::empty(0.0, -1.0, bounds[0] - x0);
+                r.add_piece(rep, -1.0, 0.0);
+                rows.push(r);
+                let mut r = Row2::empty(if self.sheet { -1.0 } else { 0.0 }, -1.0, x1 - bounds[2]);
+                r.add_piece(rep, 1.0, 0.0);
+                rows.push(r);
+            }
+            let f = if self.sheet { s.c[i][0] / s.w } else { 0.0 };
+            let mut r = Row2::empty(-f, 0.0, tr); r.add_piece(rep, 1.0, 0.0); rows.push(r);
+            let mut r = Row2::empty(f, 0.0, tr); r.add_piece(rep, -1.0, 0.0); rows.push(r);
+            let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, 1.0); rows.push(r);
+            let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, -1.0); rows.push(r);
+        }
+        let fixed = self.len.is_some() && !self.sheet;
+        rows.push(Row2::empty(1.0, 0.0, if shrink || fixed { 0.0 } else { 4.0 * tr }));
+        rows.push(Row2::empty(-1.0, 0.0, if fixed { 0.0 } else if self.sheet { 20.0 * tr } else { (4.0 * tr).min((s.w - self.inst.min_w as f64).max(0.0)) }));
+        rows.push(Row2::empty(0.0, -1.0, 0.0));
+        let mut q = vec![0.0; 2 * nr + 2];
+        q[2 * nr] = 1.0;
+        q[2 * nr + 1] = 1000.0;
+        if let (Some(d), None) = (dir, &self.sym) {
+            for i in 0..nr {
+                if 3 * i + 1 < d.len() {
+                    q[2 * i] = d[3 * i];
+                    q[2 * i + 1] = d[3 * i + 1];
+                }
+            }
+        }
+        let t1 = Instant::now();
+        let lp = Lp2 { n: nr, rows, q };
+        let y = lp.solve((self.o.ltol * tr).clamp(1e-5, if self.sheet { 1.0 } else { self.o.ltol }));
+        if std::env::var("CMPLOG").is_ok_and(|v| v == "3") {
+            eprintln!("LP2 pieces {n} pairs {} rows {} tr {tr:.2} | build {:.1} solve {:.2} ms, {:?}",
+                pairs.len(), lp.rows.len(), (t1 - t0).as_secs_f32() * 1e3, t1.elapsed().as_secs_f32() * 1e3,
+                y.as_ref().map(|y| (y.1, y.0[2 * nr], y.0[2 * nr + 1])));
+        }
+        let (x, _, dual) = y?;
+        if let Some(weights) = pressure {
+            for (row, z) in lp.rows.iter().zip(dual) {
+                if row.s < 0.0 {
+                    let zv = z.max(0.0);
+                    if row.i != NONE { weights[row.i as usize] += zv; }
+                    if row.j != NONE { weights[row.j as usize] += zv; }
+                }
+            }
+        }
+        let mut t = State {
+            c: (0..n).map(|i| {
+                let k = 2 * ix(i) as usize;
+                [s.c[i][0] + x[k], s.c[i][1] + x[k + 1]]
+            }).collect(),
+            th: s.th.clone(),
+            w: s.w + x[2 * nr],
+        };
+        self.mirror(&mut t);
+        Some(t)
+    }
 }
 
 fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f64)>) -> (Ctx<'a>, State) {
-    let sh: Vec<Shape> = inst.items.iter().map(|it| {
-        let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
-        Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
-    }).collect();
+    let sh: Vec<Shape> = if sparrow::sample::opt() {
+        crate::lp2::with_cached_shapes(
+            inst,
+            || inst.items.iter().map(|it| {
+                let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
+                crate::lp2::CachedShape {
+                    r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max),
+                    parts: convex_parts(&v),
+                    conv: convex_hull(&v),
+                    hull: v,
+                }
+            }).collect(),
+            |cached| cached.iter().map(|s| Shape { hull: s.hull.clone(), parts: s.parts.clone(), r: s.r }).collect(),
+        )
+    } else {
+        inst.items.iter().map(|it| {
+            let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
+            Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
+        }).collect()
+    };
     let h = SEP as f64 / 2.0 + 0.01;
     let s = State { c: pls.iter().map(|p| { let t = p.1.translation(); [t.0 as f64, t.1 as f64] }).collect(), th: pls.iter().map(|p| p.1.rotation() as f64).collect(), w: w as f64 };
     (Ctx { sym: None, o: Opt::default(), inst, id: pls.iter().map(|p| p.0).collect(), sh, lo: h, hi: inst.w - 0.02 - h, len, sheet: false, gap: GAP }, s)
@@ -295,7 +433,13 @@ fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f6
 /// largest penetration). `stop` is polled between steps.
 pub fn resolve(inst: &Inst, pls: &[crate::inst::Pl], stop: &dyn Fn() -> bool) -> Option<Vec<crate::inst::Pl>> {
     let h = SEP as f64 / 2.0 + 0.01;
-    let (ctx, mut s) = ctx(inst, pls, 1e7, Some((h, inst.inner_l() as f64 - h)));
+    // Sort pieces left-to-right under --opt so lp2 uses banded Cholesky on whole-sheet layouts.
+    let mut ord: Vec<usize> = (0..pls.len()).collect();
+    if sparrow::sample::opt() {
+        ord.sort_by(|a, b| pls[*a].1.translation().0.total_cmp(&pls[*b].1.translation().0));
+    }
+    let ordered: Vec<crate::inst::Pl> = ord.iter().map(|&i| pls[i]).collect();
+    let (ctx, mut s) = ctx(inst, &ordered, 1e7, Some((h, inst.inner_l() as f64 - h)));
     let (v0, t0) = (ctx.viol(&s), Instant::now());
     let (mut v, mut tr, mut it) = (v0, 6.0f64, 0);
     while v >= 2e-3 && tr > 0.02 && it < 40 && !stop() {
@@ -305,7 +449,13 @@ pub fn resolve(inst: &Inst, pls: &[crate::inst::Pl], stop: &dyn Fn() -> bool) ->
         if nv < v * 0.98 { s = c; if nv > v * 0.7 { tr /= 1.5; } v = nv; } else { tr /= 3.0; }
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("RESOLVE pieces {} penetration {v0:.3} -> {v:.4} mm in {it} steps {:.2}s", pls.len(), t0.elapsed().as_secs_f32()); }
-    (v < 2e-3).then(|| ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)))).collect())
+    (v < 2e-3).then(|| {
+        let mut out = pls.to_vec();
+        for (x, &orig_i) in ord.iter().enumerate() {
+            out[orig_i] = (ctx.id[x], DTransformation::new(s.th[x] as f32, (s.c[x][0] as f32, s.c[x][1] as f32)));
+        }
+        out
+    })
 }
 
 /// The outline with concave corners filled in by at most `eps` mm: contains the original, with far fewer convex parts
@@ -408,6 +558,52 @@ pub fn squeeze_sheet(inst: &Inst, pls: &[crate::inst::Pl], len: f32, goal: f32, 
 /// Never returns a longer block than `b`
 pub fn compact(inst: &Inst, b: &Block, deadline: Instant) -> Block { compact_with(inst, b, deadline, Opt::default()) }
 
+/// Compact a periodic block against the exact original outlines (`gap = 1.0025`).
+/// Used only to check exact-tiling wins without altering the inflated collision blocks used by Sparrow.
+pub fn compact_exact(inst: &Inst, b: &Block, deadline: Instant) -> Block {
+    let (mut ctx, mut s) = ctx(inst, &b.pls, b.w, None);
+    let (e, p) = (0.0025, crate::inst::PAD);
+    ctx.gap = 1.0 + e;
+    ctx.lo = e - p;
+    ctx.hi = inst.w - p - e;
+    ctx.sh = inst.items.iter().zip(&inst.pieces).map(|(it, q)| {
+        let t = it.shape_orig().pre_transform.translation();
+        let mut v: Vec<P2> = q.verts.iter().map(|x| [x[0] + t.0 as f64, x[1] + t.1 as f64]).collect();
+        v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+        if (0..v.len()).map(|i| cross([0.0; 2], v[i], v[(i + 1) % v.len()])).sum::<f64>() < 0.0 { v.reverse(); }
+        Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), hull: v }
+    }).collect();
+    for (x, (_, dt)) in b.pls.iter().enumerate() {
+        s.th[x] = inst.angle(dt.rotation());
+    }
+    ctx.o = Opt { sym: true, tr0: 4.0, tr1: 0.01, ltol: 1e-3, ..Default::default() };
+    ctx.find_sym(&mut s);
+    let w0 = s.w;
+    let mut tr = 4.0f64;
+    while Instant::now() < deadline && tr > 0.01 {
+        let Some(mut c) = ctx.step(&s, tr, true) else { tr /= 3.0; continue };
+        let mut v = ctx.viol(&c);
+        for _ in 0..3 {
+            if v < 2e-3 { break; }
+            let Some(c2) = ctx.step(&c, (2.0 * v).max(0.02), false) else { break };
+            c = c2; v = ctx.viol(&c);
+        }
+        if v < 2e-3 && c.w < s.w - 1e-4 {
+            let gain = s.w - c.w;
+            s = c;
+            if gain < 1e-3 && tr <= 1.0 { break; }
+            if gain < 0.1 * tr { tr /= 2.0; }
+        } else if v < 2e-3 && tr <= 1.0 {
+            break;
+        } else {
+            tr /= 3.0;
+        }
+    }
+    if s.w >= w0 - 1e-4 { return b.clone(); }
+    let w = s.w as f32;
+    Block { k: b.k, w, pls: ctx.id.iter().enumerate().map(|(x, i)| (*i, DTransformation::new(s.th[x] as f32, ((s.c[x][0] as f32).rem_euclid(w), s.c[x][1] as f32)))).collect() }
+}
+
 pub fn compact_with(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block {
     let (mut ctx, mut s) = ctx(inst, &b.pls, b.w, None);
     ctx.o = o;
@@ -417,8 +613,7 @@ pub fn compact_with(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block 
     let log = std::env::var("CMPLOG").is_ok_and(|v| v == "2");
     let mut rng = o.seed.wrapping_mul(0x9E3779B97F4A7C15) | 1;
     let mut rnd = move || { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; (rng >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0 };
-    let fix = |mut c: State| { // repair linearisation errors with small moves of everything
-        let mut v = ctx.viol(&c);
+    let fix_from = |mut c: State, mut v: f64| { // repair linearisation errors with small moves of everything
         for _ in 0..3 {
             if v < 2e-3 { break; }
             let Some(c2) = ctx.step(&c, (2.0 * v).max(0.02), false) else { break };
@@ -426,13 +621,43 @@ pub fn compact_with(inst: &Inst, b: &Block, deadline: Instant, o: Opt) -> Block 
         }
         (v < 2e-3).then_some(c)
     };
+    let fix = |c: State| {
+        let v = ctx.viol(&c);
+        fix_from(c, v)
+    };
     let shrink = |s: &mut State, tr0: f64, tr1: f64| {
         let mut tr = tr0;
         let mut clean = s.clone();
+        let linear_fixed = !inst.rots.is_empty() && sparrow::sample::opt();
         while Instant::now() < deadline && tr > tr1 {
             if log { eprintln!("  STEP {:.2}s tr {tr:.3} dens {:.3}", t0.elapsed().as_secs_f32(), b.density(inst) * 100.0 * w0 / s.w); }
             // small linearisation errors may stay for now: the next step takes them into account
-            match ctx.step(s, tr, true).and_then(|c| if o.lazy > 0.0 && ctx.viol(&c) < o.lazy * tr { Some(c) } else { fix(c) }) {
+            let cand = ctx.step(s, tr, true);
+            if linear_fixed {
+                match cand {
+                    Some(c) => {
+                        let cv = ctx.viol(&c);
+                        let fixed_c = if o.lazy > 0.0 && cv < o.lazy * tr { Some((c, cv)) } else if cv < 2e-3 { Some((c, cv)) } else { fix_from(c, cv).map(|fc| (fc, 0.0)) };
+                        match fixed_c {
+                            Some((c, cv)) if c.w < s.w - 1e-4 => {
+                                let gain = s.w - c.w;
+                                *s = c;
+                                if cv < 2e-3 { clean = s.clone(); }
+                                if s.w - 3.0 * gain > o.goal { break; }
+                                // For pure translation LP, once a feasible step inside tr <= 1.5
+                                // yields < 1e-3 mm improvement, smaller boxes cannot gain more.
+                                if cv < 2e-3 && gain < 1e-3 && tr <= 1.5 { break; }
+                                if gain < 0.1 * tr { tr /= 2.0; }
+                            }
+                            Some((_c, cv)) if cv < 2e-3 && tr <= 2.0 => break,
+                            _ => tr /= 3.0,
+                        }
+                    }
+                    None => tr /= 3.0,
+                }
+                continue;
+            }
+            match cand.and_then(|c| if o.lazy > 0.0 && ctx.viol(&c) < o.lazy * tr { Some(c) } else { fix(c) }) {
                 Some(c) if c.w < s.w - 1e-4 => {
                     let gain = s.w - c.w;
                     if gain < 0.1 * tr { tr /= 2.0; } *s = c;
@@ -487,7 +712,13 @@ pub fn pressure(inst: &Inst, b: &Block) -> Vec<f64> {
 }
 
 /// Every piece has a partner under a half turn of the block
-pub fn is_sym(inst: &Inst, b: &Block) -> bool { let (mut c, mut s) = ctx(inst, &b.pls, b.w, None); c.find_sym(&mut s) }
+pub fn is_sym(inst: &Inst, b: &Block) -> bool {
+    if sparrow::sample::opt() {
+        return crate::lp2::is_sym_fast(inst, &b.pls, b.w);
+    }
+    let (mut c, mut s) = ctx(inst, &b.pls, b.w, None);
+    c.find_sym(&mut s)
+}
 
 #[cfg(test)]
 mod tests {
@@ -521,7 +752,23 @@ mod tests {
         assert_eq!(prices[0], prices[1]);
         assert_eq!(prices[2], prices[3]);
         assert!(prices[0] > 5.0 * prices[2], "{prices:?}");
+
+        // Verify 2-DOF --opt compaction, dual pressure, and fast symmetry check.
+        sparrow::sample::OPT.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(is_sym(&inst, &b));
+        let opt_prices = pressure(&inst, &b);
+        let opt_tight = compact_with(&inst, &b, Instant::now() + std::time::Duration::from_secs(1),
+            Opt { sym: true, ..Default::default() });
+        sparrow::sample::OPT.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(opt_tight.w < w - 0.03 && opt_tight.w >= 122.0, "opt_tight.w={}", opt_tight.w);
+        let (check2, state2) = ctx(&inst, &opt_tight.pls, opt_tight.w, None);
+        assert!(check2.viol(&state2) < 0.002);
+        assert!(opt_prices[0] > 5.0 * opt_prices[2], "{opt_prices:?}");
+
         b.pls.pop();
         assert!(pressure(&inst, &b).is_empty());
+        sparrow::sample::OPT.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(!is_sym(&inst, &b));
+        sparrow::sample::OPT.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }

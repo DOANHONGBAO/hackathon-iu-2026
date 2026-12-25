@@ -29,6 +29,7 @@ def main():
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--rot45', action='store_true', help='Restrict rotations to multiples of 45 degrees')
     p.add_argument('--quick', action='store_true', help='Use fast translation LP, dual-guided relocation and restart search (for --rot45)')
+    p.add_argument('--opt', action='store_true', help='Enable 2-DOF pure-translation LP, adaptive multi-wave search, and fast discrete sampling (for --rot45)')
     p.add_argument('--exe', type=Path, default=EXE)
     a = p.parse_args()
     if not a.exe.is_file():
@@ -55,6 +56,8 @@ def main():
                     cmd.append('--rot45')
                 if a.quick:
                     cmd.append('--quick')
+                if a.opt:
+                    cmd.append('--opt')
                 start = time.perf_counter()
                 result = subprocess.run(cmd, capture_output=True, text=True, timeout=a.seconds + 60)
                 wall = time.perf_counter() - start
@@ -62,7 +65,7 @@ def main():
                     raise SystemExit(f'{f.name} {mode}: {result.stderr}')
                 row = json.loads(result.stdout) | {'mode': mode}
                 score = check(inp, json.loads(dest.read_text(encoding='utf-8')), rot45=a.rot45)
-                row.update(rot45=a.rot45, quick=a.quick, wall=round(wall, 3), threads=a.threads, seed=a.seed, check=score)
+                row.update(rot45=a.rot45, quick=a.quick, opt=a.opt, wall=round(wall, 3), threads=a.threads, seed=a.seed, check=score)
                 if score['mingap'] == float('inf'):
                     score['mingap'] = None
                 print(json.dumps(row, allow_nan=False), file=log, flush=True)

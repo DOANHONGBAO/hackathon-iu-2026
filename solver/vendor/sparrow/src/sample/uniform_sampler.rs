@@ -59,7 +59,7 @@ thread_local! {
 
 impl UniformBBoxSampler {
     pub fn new(sample_bbox: Rect, item: &Item, container_bbox: Rect) -> Option<Self> {
-        if !super::quick() {
+        if !super::quick() && !super::opt() {
             return Self::from_bounds(sample_bbox, container_bbox, Bounds::generate(item));
         }
         BOUNDS.with_borrow_mut(|cache| {

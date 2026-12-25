@@ -68,14 +68,26 @@ Trên Windows, tên tệp là `rapxep.exe`. `--time` tính bằng giây. Cần g
 
 ### Chế độ xoay bước 45° (`--rot45`)
 
-Mặc định giữ nguyên xoay tự do như bản gốc. Thêm `--rot45` để khóa góc xoay vào 8 bội số của 45° (`0, 45, …, 315°`, giao với `rotations` của đề nếu có); thêm `--quick` để bật tìm kiếm tối ưu cho lưới 45° (LP tịnh tiến pháp tuyến cố định từng bước, đặt lại cặp mảnh theo hệ số đối ngẫu LP, sửa va chạm ngắn và chạy 2 lượt `restart`).
+Mặc định giữ nguyên xoay tự do như bản gốc. Thêm `--rot45` để khóa góc xoay vào 8 bội số của 45° (`0, 45, …, 315°`, giao với `rotations` của đề nếu có):
+
+- `--quick`: bật bản tìm kiếm nhanh đầu tiên cho lưới 45° (LP tịnh tiến pháp tuyến cố định từng bước, đặt lại cặp mảnh theo hệ số đối ngẫu LP, sửa va chạm ngắn và chạy 2 lượt `restart`).
+- `--opt`: bật bản tối ưu mới cho lưới 45°, gồm bộ giải LP tịnh tiến 2-DOF không biến xoay ([lp2.rs](solver/src/lp2.rs), hỗ trợ cả ép khối, ép đầu vải và ép cả tấm theo đường viền gốc), bộ nhớ đệm xoay không cấp phát trong `FastEvaluator` + thoát sớm khi mất mát bằng 0, chọn bộ 4 góc thô theo từng mảnh (`smart_coarse`, giữ đối xứng 180° cho mảnh chéo), ép chính xác đường viền khối lặp (`compact_exact`), và tìm kiếm đa đợt thích nghi theo độ bão hòa kết hợp chọn chu kỳ `k2`/`k4` theo độ phức tạp.
 
 ~~~sh
-solver/target/release/rapxep DE_BAI.json --mode periodic --rot45 --sym --compact --fast --race --ends --quick --time 112 --threads 2 --seed 1 --out KET_QUA.json
+solver/target/release/rapxep DE_BAI.json --mode periodic --rot45 --sym --compact --fast --race --ends --opt --time 112 --threads 2 --seed 1 --out KET_QUA.json
 python bench/validate.py DE_BAI.json KET_QUA.json --rot45
 ~~~
 
-Trên 20 bài mới chưa dùng để tinh chỉnh (`112s`, 2 luồng × 4 cặp nhân vật lý trên Ryzen 7 5700G, `seed 1`, 20/20 hợp lệ), `--rot45 --quick` tăng từ **329 bộ (81,49%, khối TB 85,65%)** của `--rot45` nền lên **331 bộ (81,91%, khối TB 85,93%)** (+2 bộ, 13 thắng / 7 thua theo mật độ khối).
+Đo công bằng trên cùng máy Ryzen 7 5700G (`112s`, 2 luồng × 4 cặp nhân vật lý riêng, `seed 1`, mọi bố cục 100% hợp lệ theo `bench/validate.py --rot45`, 0 watchdog):
+
+| Bộ bài (20 bài mỗi bộ) | `--rot45` nền | `--rot45 --quick` | **`--rot45 --opt`** |
+|---|---:|---:|---:|
+| `dev20` | 329 bộ · 81,49% · khối 85,65% | 331 bộ · 81,91% · khối 85,93% | **333 bộ · 82,48% · khối 86,08%** |
+| `holdout20` (mù #1) | 343 bộ · 82,29% · khối 86,12% | 343 bộ · 82,29% · khối 86,15% | **344 bộ · 82,49% · khối 86,34%** |
+| `files20` (mù #2, [bench/files20.txt](bench/files20.txt)) | 453 bộ · 83,63% · khối 86,47% | 450 bộ · 82,90% · khối 86,39% | **450 bộ · 83,13% · khối 86,42%** |
+| **Tổng 60 bài** | **1.125 bộ · 82,47% · khối 86,08%** | **1.124 bộ · 82,37% · khối 86,15%** | **1.127 bộ · 82,70% · khối 86,28%** |
+
+Trên tổng 60 bài, `--rot45 --opt` vượt `--rot45` nền **+2 bộ / +0,23 pp util / +0,20 ± 0,09 pp mật độ khối** (`t = +2,09`, 33 thắng / 27 thua) và vượt `--rot45 --quick` **+3 bộ / +0,34 pp util / +0,13 ± 0,08 pp mật độ khối** (36 thắng / 24 thua, thắng trên cả 3 tập).
 
 ## Thuật toán
 
@@ -98,7 +110,7 @@ Hình trên vẽ bản vòng loại, gồm các bước 1, 2 và cách thêm b�
 | [inst.rs](solver/src/inst.rs) | Đọc JSON, hình học, nghiệm dự phòng, kiểm tra và xuất tọa độ |
 | [block.rs](solver/src/block.rs) | Tìm khối lặp, chạy đua các lượt khởi đầu, làm chặt khối |
 | [compact.rs](solver/src/compact.rs) | Ép khối và ép cả tấm bằng quy hoạch tuyến tính |
-| [lp.rs](solver/src/lp.rs) | Bộ giải quy hoạch tuyến tính viết riêng cho bước ép |
+| [lp.rs](solver/src/lp.rs), [lp2.rs](solver/src/lp2.rs) | Bộ giải quy hoạch tuyến tính 3-DOF (xoay tự do) và 2-DOF (tịnh tiến thuần cho `--rot45 --opt`) |
 | [ends.rs](solver/src/ends.rs), [endlp.rs](solver/src/endlp.rs) | Tìm và ghép hai đầu vải |
 | [global.rs](solver/src/global.rs) | Các kiểu di chuyển mảnh, chèn thêm bộ, tách chồng lấn trên cả tấm |
 | [rko.rs](solver/src/rko.rs) | BRKGA, chỉ dùng để so sánh |

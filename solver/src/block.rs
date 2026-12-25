@@ -232,8 +232,9 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
     let (mut tries, mut ok, mut up) = ([0; 4], [0; 4], [0; 4]); // per kind of move: reinsertion, exchange, flip, filling
     let sym = h.sym && crate::compact::is_sym(inst, init);
     let sym_h = if sym { (inst.w - 2.0 * crate::inst::PAD) as f32 } else { 0.0 };
-    let guided = sym && sparrow::sample::quick();
-    let mut weights = None;
+    let opt_45 = sym && !inst.rots.is_empty() && sparrow::sample::opt();
+    let guided = sym && (sparrow::sample::quick() || opt_45);
+    let mut weights: Option<Vec<f64>> = None;
     let mut since = 0u32; // tries since the last better block
     while Instant::now() < deadline {
         since += 1;
@@ -294,6 +295,13 @@ pub fn hop_with(inst: &Inst, init: &Block, seed: u64, deadline: Instant, h: Hop)
             ok[mv] += 1; b
         };
         t_cmp += t2.elapsed().as_secs_f32();
+        let mut b = b;
+        if opt_45 && b.w < best.w * 1.0003 && (b.w - best.w).abs() > 1e-3 && Instant::now() < deadline {
+            // Fast 2-DOF polish pass so genuinely new near-best/winning blocks never keep uncompacted slack.
+            b = crate::compact::compact_with(inst, &b, deadline, crate::compact::Opt {
+                tr0: 1.5, tr1: 0.004, sym, ltol: 1e-3, ..Default::default()
+            });
+        }
         if b.w < best.w - 1e-3 { up[mv] += 1; best = b.clone(); since = 0; }
         if b.w < cur.w * (1.0 + temp * rng.random::<f32>()) {
             cur = b;
@@ -341,15 +349,22 @@ impl<'a> Arena<'a> {
             s.rungs.clear(); s.paused.clear();
             let p = (now - self.hop_at).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
             let mut m = ((3 * self.th) as f32 * (1.0 - 1.3 * p)).max(2.0) as usize; // blocks are kept sorted
+            let opt_45 = sparrow::sample::opt() && !self.inst.rots.is_empty();
             if sparrow::sample::quick() {
                 // Spend more of the final slices on the leader, especially
                 // when the next block is far behind.
                 let lead = s.blocks[0].b.density(self.inst);
                 m = m.min(s.blocks.iter().take_while(|l| l.b.density(self.inst) + 0.012 > lead).count());
                 if p > 0.55 { m = m.min(self.th.max(1)); }
+            } else if opt_45 {
+                let lead = s.blocks[0].b.density(self.inst);
+                m = m.min(s.blocks.iter().take_while(|l| l.b.density(self.inst) + 0.012 > lead).count()).max(1);
+                if p > 0.55 { m = m.min(self.th.max(1)); }
             }
-            let tired = if self.tired == 0 || p > 0.9 { usize::MAX } else { self.tired };
-            if let Some(l) = s.blocks.iter_mut().filter(|l| l.dry < tired).take(m).min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32))) && (tired == usize::MAX || l.busy == 0) {
+            let tired = if self.tired > 0 && p <= 0.9 { self.tired } else { usize::MAX };
+            let picked = s.blocks.iter_mut().filter(|l| l.dry < tired).take(m)
+                .min_by(|a, b| (a.secs + 1e3 * a.busy as f32).total_cmp(&(b.secs + 1e3 * b.busy as f32)));
+            if let Some(l) = picked && (tired == usize::MAX || l.busy == 0) {
                 l.busy += 1; s.refined += 1;
                 return Job::Hop(l.b.clone(), l.id, self.seed * 7000 + s.refined as u64);
             }
@@ -380,7 +395,7 @@ impl<'a> Arena<'a> {
                     // symmetric blocks have half the variables; near the end the symmetry is given up for the last bit
                     let p = 1.0 - self.end.saturating_duration_since(Instant::now()).as_secs_f32() / (self.end - self.hop_at).as_secs_f32().max(1e-3);
                     let mut h = Hop { sym: p < self.free, ..Hop::default() };
-                    if sparrow::sample::quick() {
+                    if sparrow::sample::quick() || (sparrow::sample::opt() && !self.inst.rots.is_empty()) {
                         h.tr1 = 0.55;
                         h.lazy = 0.08;
                         h.ltol = 0.05;
@@ -416,7 +431,9 @@ impl<'a> Arena<'a> {
         });
     }
 
-    fn slice(&self, k: usize) -> f32 { 5.0 * r_scale(self.inst, k) }
+    fn slice(&self, k: usize) -> f32 {
+        5.0 * r_scale(self.inst, k)
+    }
 
     fn sort(&self, s: &mut ArenaState<'a>) { s.blocks.sort_by(|x, y| y.b.density(self.inst).total_cmp(&x.b.density(self.inst))); }
 
@@ -431,6 +448,7 @@ impl<'a> Arena<'a> {
     }
 
     pub fn blocks(&self) -> Vec<Block> { self.st.lock().unwrap().blocks.iter().map(|b| b.b.clone()).collect() }
+    pub fn hops(&self) -> usize { self.st.lock().unwrap().refined }
     pub fn stats(&self) -> String { let s = self.st.lock().unwrap(); format!("starts {} levels {:?} hops {} gained {}", s.starts, s.rungs.iter().map(|r| r.len()).collect::<Vec<_>>(), s.refined, s.gained) }
 }
 

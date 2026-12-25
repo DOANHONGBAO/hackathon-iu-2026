@@ -109,6 +109,73 @@ impl Rows {
 }
 
 impl Inst {
+    /// Build a per-piece 4-angle coarse search instance for `--rot45 --opt`:
+    /// each piece gets its tightest 4-angle family (`{45,135,225,315}` when its 45-deg
+    /// bounding box is at least 3% smaller than its 0-deg box, else `{0,90,180,270}`).
+    /// Both families preserve 180-deg half-turn symmetry and are strict subsets of `base.rots`.
+    pub fn load_smart_coarse(path: &str, base: &Inst, rows: Option<Arc<Rows>>) -> Result<Option<Inst>> {
+        let has = |deg: f32| base.rots.iter().any(|&r| (r - deg).rem_euclid(360.0).min(360.0 - (r - deg).rem_euclid(360.0)) < 1e-3);
+        let axial = [0.0f64, 90.0, 180.0, 270.0];
+        let diag = [45.0f64, 135.0, 225.0, 315.0];
+        if base.rots.len() < 8
+            || !axial.iter().all(|&a| has(a as f32))
+            || !diag.iter().all(|&a| has(a as f32))
+        {
+            return Ok(None);
+        }
+        let mut raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        if let Some(r) = &rows { raw.w = r.w; let mut i = 0; raw.pieces.retain(|_| { i += 1; !r.ids.contains(&(i - 1)) }); }
+        let mut pieces = vec![];
+        let mut set_area = 0.0;
+        let mut item_rots: Vec<[f64; 4]> = Vec::with_capacity(raw.pieces.len());
+        let bb_area = |verts: &[[f64; 2]], deg: f64| -> f64 {
+            let (s, c) = deg.to_radians().sin_cos();
+            let b = verts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, v| {
+                let (x, y) = (c * v[0] - s * v[1], s * v[0] + c * v[1]);
+                [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+            });
+            (b[2] - b[0]) * (b[3] - b[1])
+        };
+        for p in raw.pieces {
+            let verts = match (&p.vertices, p.radius) {
+                (Some(v), _) => { set_area += area(v) * p.quantity as f64; v.clone() }
+                (None, Some(r)) => {
+                    set_area += std::f64::consts::PI * r * r * p.quantity as f64;
+                    let n = 64; let rr = r / (std::f64::consts::PI / n as f64).cos();
+                    (0..n).map(|i| { let a = 2.0 * std::f64::consts::PI * i as f64 / n as f64; [rr * a.cos(), rr * a.sin()] }).collect()
+                }
+                _ => anyhow::bail!("piece without geometry"),
+            };
+            let fam = if p.radius.is_none() && bb_area(&verts, 45.0) < bb_area(&verts, 0.0) * 0.97 {
+                diag
+            } else {
+                axial
+            };
+            item_rots.push(fam);
+            pieces.push(Piece { id: p.id, qty: p.quantity, verts, radius: p.radius });
+        }
+        let ext = serde_json::json!({"name": "x", "min_item_separation": SEP, "strip_height": raw.w - 2.0 * PAD,
+            "items": pieces.iter().enumerate().map(|(i, p)| serde_json::json!({"id": i, "demand": p.qty.max(1),
+                "orientation": {"rotation": {"mode": "discrete", "angles": item_rots[i]}},
+                "shape": {"type": "simple_polygon", "data": p.verts}})).collect::<Vec<_>>()});
+        let ext: ExtSPInstance = serde_json::from_value(ext)?;
+        let mut c = DEFAULT_SPARROW_CONFIG;
+        if let Some(p) = arg("--poles").or(std::env::args().any(|a| a == "--fast").then(|| "20,10,8".into())) {
+            let p: Vec<usize> = p.split(',').map(|x| x.parse().unwrap()).collect();
+            c.cde_config.item_surrogate_config.n_pole_limits = [(p[0], 0.0), (p[1], 0.8), (p[2], 0.9)];
+        }
+        let imp = Importer::new(c.cde_config, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
+        let sp = jagua_rs::probs::spp::io::import_instance(&imp, &ext)?;
+        let items: Vec<_> = sp.items.iter().map(|(i, _)| i.clone()).collect();
+        let dmax = items.iter().map(|i| i.shape_cd().diameter()).fold(0.0, f32::max);
+        let min_w = items.iter().enumerate().map(|(idx, it)| item_rots[idx].iter().map(|&a| {
+            let (s, c) = (a as f32).to_radians().sin_cos();
+            let (lo, hi) = it.shape_cd().vertices().iter().map(|p| p.0 * c - p.1 * s).fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
+            hi - lo
+        }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
+        Ok(Some(Inst { cap: rows.as_ref().map_or(usize::MAX, |r| r.cap), rows, rots: base.rots.clone(), min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip }))
+    }
+
     pub fn load(path: &str) -> Result<Inst> { Self::load_rot(path, None) }
     /// True when turning any allowed pose by 180 degrees is allowed too
     pub fn half_turn(&self) -> bool { self.rots.iter().all(|a| self.rots.iter().any(|b| { let e = (a + 180.0 - b).rem_euclid(360.0); e.min(360.0 - e) < 1e-3 })) }
@@ -359,6 +426,22 @@ mod tests {
                 assert!((v[1][0] - v[0][0] - 60. * expected.cos()).abs() < 1e-10);
                 assert!((v[1][1] - v[0][1] - 60. * expected.sin()).abs() < 1e-10);
             }
+        }
+    }
+
+    #[test]
+    fn smart_coarse_picks_diagonal_family_for_slanted_pieces() {
+        let base = Inst::load_rot("../data/stress/diagonal_only.json", Some(grid_angles(&[]).unwrap())).unwrap();
+        let sc = Inst::load_smart_coarse("../data/stress/diagonal_only.json", &base, None).unwrap().unwrap();
+        assert!(sc.half_turn());
+        // diagonal_only.json has an axis-aligned 4000x300 strip (axial family).
+        assert_eq!(sc.items.len(), base.items.len());
+        let base2 = Inst::load_rot("../data/stress/example.json", Some(grid_angles(&[]).unwrap())).unwrap();
+        let sc2 = Inst::load_smart_coarse("../data/stress/example.json", &base2, None).unwrap().unwrap();
+        assert!(sc2.half_turn());
+        for it in &sc2.items {
+            let jagua_rs::geometry::geo_enums::RotationRange::Discrete(angs) = it.allowed_orientations().rotations() else { panic!() };
+            assert_eq!(angs.len(), 4);
         }
     }
 

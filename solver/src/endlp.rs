@@ -152,6 +152,59 @@ impl Ctx<'_> {
         let vl = nv - 1; // left wall; the right wall uses `vw`
         // one moving wall: the purpose-built solver, over the free pieces only (its single length variable is the wall that moves)
         let own = self.len && self.walls.0 != self.walls.1 && std::env::var("CLARABEL").is_err();
+        if !free && own && sparrow::sample::opt() {
+            use crate::lp2::{Lp2, Row2, NONE};
+            let froz = self.froz;
+            let nf = n - froz;
+            let left = self.walls.0;
+            let mut rows: Vec<Row2> = Vec::with_capacity(pairs.len() + 8 * nf + 4);
+            for p in &pairs {
+                let m = p.n;
+                let ha = p.a.iter().map(|v| dot(*v, m)).fold(f64::MIN, f64::max);
+                let hb = p.b.iter().map(|v| dot(*v, m)).fold(f64::MAX, f64::min);
+                let mut r = Row2::empty(0.0, -1.0, hb - ha - GAP);
+                if p.i >= froz { r.add_piece((p.i - froz) as u32, m[0], m[1]); }
+                if p.j >= froz { r.add_piece((p.j - froz) as u32, -m[0], -m[1]); }
+                if r.i != NONE { rows.push(r); }
+            }
+            for i in froz..n {
+                let rep = (i - froz) as u32;
+                let bounds = bbox(&pose(&self.sh[self.id[i]].hull, s.c[i], s.th[i]));
+                let mut r = Row2::empty(if left { 1.0 } else { 0.0 }, -1.0, bounds[0] - s.x.0);
+                r.add_piece(rep, -1.0, 0.0); rows.push(r);
+                let mut r = Row2::empty(if left { 0.0 } else { -1.0 }, -1.0, s.x.1 - bounds[2]);
+                r.add_piece(rep, 1.0, 0.0); rows.push(r);
+                let mut r = Row2::empty(0.0, -1.0, bounds[1] - self.lo);
+                r.add_piece(rep, 0.0, -1.0); rows.push(r);
+                let mut r = Row2::empty(0.0, -1.0, self.hi - bounds[3]);
+                r.add_piece(rep, 0.0, 1.0); rows.push(r);
+                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 1.0, 0.0); rows.push(r);
+                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, -1.0, 0.0); rows.push(r);
+                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, 1.0); rows.push(r);
+                let mut r = Row2::empty(0.0, 0.0, tr); r.add_piece(rep, 0.0, -1.0); rows.push(r);
+            }
+            if left {
+                rows.push(Row2::empty(1.0, 0.0, 4.0 * tr));
+                rows.push(Row2::empty(-1.0, 0.0, if shrink { 0.0 } else { 4.0 * tr }));
+            } else {
+                rows.push(Row2::empty(1.0, 0.0, if shrink { 0.0 } else { 4.0 * tr }));
+                rows.push(Row2::empty(-1.0, 0.0, 4.0 * tr));
+            }
+            rows.push(Row2::empty(0.0, -1.0, 0.0));
+            let mut q = vec![0.0; 2 * nf + 2];
+            q[2 * nf] = if left { -1.0 } else { 1.0 };
+            q[2 * nf + 1] = 1000.0;
+            let lp = Lp2 { n: nf, rows, q };
+            let y = lp.solve((1e-3 * tr).clamp(1e-5, 1e-3));
+            let x = y?.0;
+            let g = |i: usize, c: usize| if i < froz { 0.0 } else { x[2 * (i - froz) + c] };
+            return Some(State {
+                c: (0..n).map(|i| [s.c[i][0] + g(i, 0), s.c[i][1] + g(i, 1)]).collect(),
+                th: s.th.clone(),
+                w: s.w,
+                x: (if left { s.x.0 + x[2 * nf] } else { s.x.0 }, if !left { s.x.1 + x[2 * nf] } else { s.x.1 }),
+            });
+        }
         let mut rows: Vec<crate::lp::Row> = Vec::with_capacity(if own { 16 * pairs.len() + 20 * n } else { 0 });
         let (froz, wall) = (self.froz, if self.walls.0 { vl } else { vw });
         let (mut ri, mut ci, mut va, mut b) = (vec![], vec![], vec![], vec![]);
@@ -245,10 +298,26 @@ impl Ctx<'_> {
 }
 
 fn ctx<'a>(inst: &'a Inst, pls: &[crate::inst::Pl], w: f32, len: Option<(f64, f64)>) -> (Ctx<'a>, State) {
-    let sh: Vec<Shape> = inst.items.iter().map(|it| {
-        let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
-        Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), conv: convex_hull(&v), hull: v }
-    }).collect();
+    let sh: Vec<Shape> = if sparrow::sample::opt() {
+        crate::lp2::with_cached_shapes(
+            inst,
+            || inst.items.iter().map(|it| {
+                let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
+                crate::lp2::CachedShape {
+                    r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max),
+                    parts: convex_parts(&v),
+                    conv: convex_hull(&v),
+                    hull: v,
+                }
+            }).collect(),
+            |cached| cached.iter().map(|s| Shape { conv: s.conv.clone(), hull: s.hull.clone(), parts: s.parts.clone(), r: s.r }).collect(),
+        )
+    } else {
+        inst.items.iter().map(|it| {
+            let v: Vec<P2> = it.shape_cd().vertices().iter().map(|p| [p.0 as f64, p.1 as f64]).collect();
+            Shape { r: v.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max), parts: convex_parts(&v), conv: convex_hull(&v), hull: v }
+        }).collect()
+    };
     let h = SEP as f64 / 2.0 + 0.01;
     let s = State { c: pls.iter().map(|p| { let t = p.1.translation(); [t.0 as f64, t.1 as f64] }).collect(), th: pls.iter().map(|p| p.1.rotation() as f64).collect(), w: w as f64, x: len.unwrap_or((0.0, 0.0)) };
     (Ctx { inst, id: pls.iter().map(|p| p.0).collect(), sh, lo: h, hi: inst.w - 0.02 - h, len: len.is_some(), walls: (false, false), froz: 0, apart: f64::MAX }, s)
@@ -279,6 +348,7 @@ pub fn shorten(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: 
     ctx.walls = (left, !left); ctx.froz = froz; ctx.apart = apart();
     let len = |s: &State| s.x.1 - s.x.0;
     let (l0, t0, mut tr, mut it) = (len(&s), Instant::now(), tr0, 0);
+    let linear_fixed = !inst.rots.is_empty() && sparrow::sample::opt();
     while tr > 0.05 && it < max_it && !stop() {
         it += 1;
         let Some(mut c) = ctx.step(&s, tr, true) else { tr /= 3.0; continue };
@@ -288,7 +358,16 @@ pub fn shorten(inst: &Inst, pls: &[crate::inst::Pl], l: f32, froz: usize, left: 
             let Some(c2) = ctx.step(&c, (2.0 * v).max(0.02), false) else { break };
             c = c2; v = ctx.viol(&c);
         }
-        if v < 2e-3 && len(&c) < len(&s) - 1e-3 { if len(&s) - len(&c) < 0.1 * tr { tr /= 2.0; } s = c; } else { tr /= 3.0; }
+        if v < 2e-3 && len(&c) < len(&s) - 1e-3 {
+            let gain = len(&s) - len(&c);
+            s = c;
+            if linear_fixed && gain < 1e-3 && tr <= 1.5 { break; }
+            if gain < 0.1 * tr { tr /= 2.0; }
+        } else if linear_fixed && v < 2e-3 && tr <= 1.5 {
+            break;
+        } else {
+            tr /= 3.0;
+        }
     }
     if std::env::var("CMPLOG").is_ok() { eprintln!("SHORTEN pieces {} by {:.2} in {it} steps {:.2}s", pls.len(), l0 - len(&s), t0.elapsed().as_secs_f32()); }
     if len(&s) >= l0 - 1e-3 { return (pls.to_vec(), 0.0); }

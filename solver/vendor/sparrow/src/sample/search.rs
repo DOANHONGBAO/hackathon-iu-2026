@@ -20,7 +20,7 @@ pub struct SampleConfig {
 pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::tracker::CollisionTracker, sc: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
     // Keep occasional broad searches to escape jams. Most repairs are
     // local, often only one small translation away from feasibility.
-    let sc = if super::quick() && sc.n_container_samples < 100 && rng.random_bool(0.8) {
+    let sc = if (super::quick() || super::opt()) && sc.n_container_samples < 100 && rng.random_bool(0.8) {
         SampleConfig { n_container_samples: 10, n_focussed_samples: 10, n_coord_descents: 1 }
     } else { sc };
     #[cfg(feature = "simd")]
@@ -36,7 +36,7 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
 
     let mut best_samples = BestSamples::new(sample_config.n_coord_descents, item_min_dim * UNIQUE_SAMPLE_THRESHOLD);
 
-    let repair = super::quick() && ref_pk.is_some();
+    let repair = (super::quick() || super::opt()) && ref_pk.is_some();
 
     //Create the two uniform samplers, one focussed around the reference placement, one for the whole container
     let focussed_sampler = match ref_pk {
@@ -67,6 +67,9 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
             let current = l.placed_items()[ref_pk.unwrap()].d_transf();
             for dt in focussed_sampler.turns_near(current).take(remaining) {
                 let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+                if super::opt() && repair && eval == (SampleEval::Clear { loss: 0.0 }) {
+                    return (Some((dt, eval)), evaluator.n_evals());
+                }
                 best_samples.report(dt, eval);
                 remaining -= 1;
             }
@@ -74,15 +77,22 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
         for _ in 0..remaining {
             let dt = focussed_sampler.sample(rng);
             let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+            if super::opt() && repair && eval == (SampleEval::Clear { loss: 0.0 }) {
+                return (Some((dt, eval)), evaluator.n_evals());
+            }
             best_samples.report(dt, eval);
         }
     }
 
     //Perform the container-wide sampling
     if let Some(container_sampler) = container_sampler {
-        for _ in 0..sample_config.n_container_samples {
+        let remaining = sample_config.n_container_samples;
+        for _ in 0..remaining {
             let dt = container_sampler.sample(rng);
             let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+            if super::opt() && repair && eval == (SampleEval::Clear { loss: 0.0 }) {
+                return (Some((dt, eval)), evaluator.n_evals());
+            }
             best_samples.report(dt, eval);
         }
     }

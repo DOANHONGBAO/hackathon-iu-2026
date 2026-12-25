@@ -442,6 +442,21 @@ impl Pool {
         Some(Side { e: End { f: fixed.len(), pls: [fixed, free].concat(), l: lw, left: true }, x0: x, l0: lw, xc, blk, cnt, busy: 0, runs: 0, dry: 0, wide: 0 })
     }
 
+    /// The `m` shortest layouts of `n` sets from different pairs of ends, pressed uniformly
+    /// to fit the fabric length: every set is already placed with small overlaps.
+    pub fn pressed(&self, inst: &Inst, m: usize) -> Vec<Vec<Pl>> {
+        let l = inst.inner_l();
+        let mut o: Vec<&Couple> = self.pairs.iter().collect();
+        o.sort_by(|a, b| self.len(a).total_cmp(&self.len(b)));
+        o.into_iter().take(m).map(|c| {
+            let f = (l / self.len(c)).min(1.0);
+            self.layout(inst, c).iter().map(|p| {
+                let (x, y) = p.1.translation();
+                clamp(inst, (p.0, DTransformation::new(p.1.rotation(), (x * f, y))), l)
+            }).collect()
+        }).collect()
+    }
+
     fn add(&mut self, s: Side) {
         if self.sides.iter().any(|o| o.blk == s.blk && o.cnt == s.cnt && (o.x0 - s.x0).abs() < 0.5 && o.e.pls.len() == s.e.pls.len()) { return; }
         self.sides.push(s);
@@ -479,7 +494,13 @@ impl Pool {
         let h = crate::inst::SEP / 2.0 + 0.01;
         let l = inst.inner_l();
         let sets = self.n as f32;
-        for b in blocks.iter().filter(|b| sets * b.w / (b.k as f32) < l * 1.003).take(4) {
+        let mut pick: Vec<&Block> = blocks.iter().filter(|b| sets * b.w / (b.k as f32) < l * 1.003).take(4).collect();
+        if sparrow::sample::opt() && !inst.rots.is_empty() {
+            if let Some(alt) = blocks.iter().filter(|b| sets * b.w / (b.k as f32) < l * 1.003 && pick.iter().all(|p| p.k != b.k)).next() {
+                pick.push(alt);
+            }
+        }
+        for b in pick {
             if self.blocks.iter().any(|o| o.k == b.k && (o.w - b.w).abs() < 1e-3) || !crate::compact::is_sym(inst, b) { continue; }
             let blk = self.blocks.len(); self.blocks.push(b.clone());
             let n0 = self.sides.len(); let mut new: Vec<Side> = vec![];
@@ -581,7 +602,8 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     let env = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let (cap, np, var) = (env("CAPW", 0.9) * inst.dmax, env("NPLAN", 12.0) as usize, env("NVAR", 1.0) as usize);
     let (dryc, bonus, crowd) = (env("DRY", 20.0), env("BONUS", 45.0), env("CROWD", 30.0));
-    let (wmax, wstep) = (env("WMAX", 2.0) as usize, env("WSTEP", 0.35));
+    let wmax_def = if sparrow::sample::opt() && !inst.rots.is_empty() { 3.0 } else { 2.0 };
+    let (wmax, wstep) = (env("WMAX", wmax_def) as usize, env("WSTEP", 0.35));
     let t0 = Instant::now();
     let slice = (dl - t0).mul_f32(env("SLICE", 0.12)).min(Duration::from_secs_f32(env("SLICEMAX", 4.0)));
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
@@ -598,7 +620,8 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     for s in pool.sides.iter_mut() { s.busy = 0; s.dry = 0; }
     pool.tested = f32::MAX;
     pool.tried.clear(); let total = (dl - Instant::now()).as_secs_f32();
-    pool.sheet = (0, f32::MAX, if pool.sheet.2 > 0.0 { pool.sheet.2 } else { env("SQ", 30.0) }, pool.sheet.3);
+    let sq_init = if sparrow::sample::opt() && !inst.rots.is_empty() { 40.0 } else { 30.0 };
+    pool.sheet = (0, f32::MAX, if pool.sheet.2 > 0.0 { pool.sheet.2 } else { env("SQ", sq_init) }, pool.sheet.3);
     if log { eprintln!("  {} ends, {} pairs ({} with the same end twice), shortest over {:.1}", pool.sides.len(), pool.pairs.len(), pool.pairs.iter().filter(|c| c.i == c.j).count(), pool.length() - l); }
     let lock = std::sync::Mutex::new(std::mem::take(pool));
     let hit = AtomicBool::new(false);
@@ -646,12 +669,15 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 let mut sh = crate::compact::Sheet::new(inst, &q, l + over, true, 0.1, seed + round, 0.02);
                 sh.shrink(l, 8.0, 0.1, &stop);
                 let sec = t.elapsed().as_secs_f32();
-                if sh.len() - l < 0.8 { for _ in 0..8 { if stop() || sh.len() <= l { break; } sh.jig(l, 4.0, 0.1, &stop); } } // random pushes give a few tenths of a millimetre
+                let jig_thresh = if sparrow::sample::opt() && !inst.rots.is_empty() { 1.2 } else { 0.8 };
+                if sh.len() - l < jig_thresh { for _ in 0..8 { if stop() || sh.len() <= l { break; } sh.jig(l, 4.0, 0.1, &stop); } } // random pushes give a few tenths of a millimetre
                 let (p, w) = (sh.layout(&q), sh.len());
                 let done = Instant::now() < dl && !hit.load(Relaxed);
                 let mut g = lock.lock().unwrap();
                 g.sheet.0 -= 1; if done { g.sqsec = g.sqsec.max(sec); }
-                if done && w > l { g.sheet.3 = g.sheet.3.max(l + over - w); g.sheet.2 = (1.5 * g.sheet.3).max(8.0); } // not worth another try before the ends are about this close
+                let sq_floor = if sparrow::sample::opt() && !inst.rots.is_empty() { 12.0 } else { 8.0 };
+                let sq_mul = if sparrow::sample::opt() && !inst.rots.is_empty() { 1.6 } else { 1.5 };
+                if done && w > l { g.sheet.3 = g.sheet.3.max(l + over - w); g.sheet.2 = (sq_mul * g.sheet.3).max(sq_floor); } // not worth another try before the ends are about this close
                 drop(g);
                 let ok = w <= l && inst.export(&inst.shapes(&p)).0 >= n;
                 if log { eprintln!("  {:.1}s SQUEEZE over {over:.1} -> {:.1} in {:.1}s {}", t0.elapsed().as_secs_f32(), w - l, t.elapsed().as_secs_f32(), if ok { "valid" } else if w <= l { "NOT VALID" } else { "" }); }

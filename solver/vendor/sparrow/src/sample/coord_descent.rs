@@ -42,7 +42,7 @@ pub fn refine_coord_desc(
         wiggle: cd_config.wiggle,
     };
 
-    let quick = super::quick();
+    let quick = super::quick() || super::opt();
     // From the CD state, ask for candidate positions to evaluate. If none provided, stop.
     while let Some(c) = cd.ask() {
         // Evaluate the candidates using the evaluator.

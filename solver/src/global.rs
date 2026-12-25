@@ -26,7 +26,7 @@ pub fn to_pls(s: &SPSolution) -> Vec<Pl> {
 }
 
 /// Clamp a pose so that the piece lies inside the fabric
-fn clamp(inst: &Inst, (i, dt): Pl, l: f32) -> Pl {
+pub(crate) fn clamp(inst: &Inst, (i, dt): Pl, l: f32) -> Pl {
     let (s, c) = dt.rotation().sin_cos();
     let (x, y) = dt.translation();
     let (mut a, mut b) = ((f32::MAX, f32::MIN), (f32::MAX, f32::MIN));

@@ -219,9 +219,17 @@ fn collide(a: &Geo, d: (f32, f32), ab: [f32; 4], b: &Geo) -> bool {
 
 #[derive(Default)]
 struct Slot { dt: Option<(usize, DTransformation)>, g: Geo }
+struct RotEntry { shape: std::sync::Arc<SPolygon>, base: Geo, rots: Vec<(f32, Geo)> }
 /// Geometry of the placed items by slot number; valid while type and pose are unchanged
 #[derive(Default)]
-pub struct Scratch { slots: Vec<Slot>, base: Geo, rot: Geo, bx: [Vec<f32>; 4], ent: Vec<(u32, f32, f32)> }
+pub struct Scratch {
+    slots: Vec<Slot>,
+    base: Geo,
+    rot: Geo,
+    rot_bank: Vec<Option<RotEntry>>,
+    bx: [Vec<f32>; 4],
+    ent: Vec<(u32, f32, f32)>,
+}
 thread_local! { static SCR: RefCell<Vec<Scratch>> = const { RefCell::new(vec![]) }; }
 
 fn slot(pk: PItemKey) -> usize { (pk.data().as_ffi() & 0xffff_ffff) as usize }
@@ -272,6 +280,9 @@ impl Scratch {
 pub struct FastEvaluator<'a> {
     s: Scratch,
     rot: f32,
+    bank_slot: usize,
+    last_idx: Option<usize>,
+    use_bank: bool,
     cont: Rect,
     wc: f32,
     pen2: f32,
@@ -284,12 +295,28 @@ impl<'a> FastEvaluator<'a> {
     pub fn new(l: &'a Layout, item: &'a Item, me: PItemKey, ct: &'a CollisionTracker) -> Self {
         let t = crate::prof::now();
         let mut s = SCR.with_borrow_mut(|v| v.pop()).unwrap_or_default();
-        s.base.load(item.shape_cd());
-        s.rot.clone_from(&s.base);
+        let use_bank = crate::sample::opt()
+            && matches!(item.allowed_orientations().rotations(), jagua_rs::geometry::geo_enums::RotationRange::Discrete(a) if a.len() <= 8);
+        let bank_slot = item.idx() % 64;
+        let pen2 = if use_bank {
+            if s.rot_bank.len() < 64 { s.rot_bank.resize_with(64, || None); }
+            let slot = &mut s.rot_bank[bank_slot];
+            if slot.as_ref().is_none_or(|e| !std::sync::Arc::ptr_eq(&e.shape, item.shape_cd())) {
+                let mut base = Geo::default();
+                base.load(item.shape_cd());
+                *slot = Some(RotEntry { shape: item.shape_cd().clone(), base, rots: Vec::with_capacity(8) });
+            }
+            let pen = slot.as_ref().unwrap().base.pen;
+            pen * pen
+        } else {
+            s.base.load(item.shape_cd());
+            s.rot.clone_from(&s.base);
+            s.base.pen * s.base.pen
+        };
         s.neighbours(l, me, ct.period, |pk| ct.get_pair_weight(me, pk));
-        let pen2 = s.base.pen * s.base.pen;
         crate::prof::add(11, t);
-        Self { s, rot: 0.0, cont: l.container().outer_cd().bbox(), wc: ct.get_container_weight(me), pen2, period: ct.period, n: 0, _l: std::marker::PhantomData }
+        let init_rot = if use_bank { f32::NAN } else { 0.0 };
+        Self { s, rot: init_rot, bank_slot, last_idx: None, use_bank, cont: l.container().outer_cd().bbox(), wc: ct.get_container_weight(me), pen2, period: ct.period, n: 0, _l: std::marker::PhantomData }
     }
     #[inline(always)]
     fn eval(&mut self, dt: DTransformation, ub: Option<SampleEval>) -> SampleEval {
@@ -298,8 +325,37 @@ impl<'a> FastEvaluator<'a> {
         let dt = match self.period { Some(p) => p.wrap(dt), None => dt };
         let (d, r) = (dt.translation(), dt.rotation());
         let s = &mut self.s;
-        if r != self.rot { let (a, b) = (&mut s.rot, &s.base); a.rotate_from(b, r.sin_cos()); self.rot = r; }
-        let g = &s.rot;
+        let g_idx: Option<usize> = if self.use_bank {
+            if r == self.rot && self.last_idx.is_some() {
+                self.last_idx
+            } else {
+                let entry = s.rot_bank[self.bank_slot].as_mut().unwrap();
+                let idx = if let Some(pos) = entry.rots.iter().position(|(ang, _)| (*ang - r).abs() < 1e-6) {
+                    Some(pos)
+                } else if entry.rots.len() < 16 {
+                    let mut g_rot = entry.base.clone();
+                    if r != 0.0 { g_rot.rotate_from(&entry.base, r.sin_cos()); }
+                    entry.rots.push((r, g_rot));
+                    Some(entry.rots.len() - 1)
+                } else {
+                    if s.rot.x.len() != entry.base.x.len() || s.rot.px.len() != entry.base.px.len() {
+                        s.rot.clone_from(&entry.base);
+                    }
+                    s.rot.rotate_from(&entry.base, r.sin_cos());
+                    None
+                };
+                self.rot = r;
+                self.last_idx = idx;
+                idx
+            }
+        } else {
+            if r != self.rot { let (a, b) = (&mut s.rot, &s.base); a.rotate_from(b, r.sin_cos()); self.rot = r; }
+            None
+        };
+        let g: &Geo = match g_idx {
+            Some(pos) => &s.rot_bank[self.bank_slot].as_ref().unwrap().rots[pos].1,
+            None => &s.rot,
+        };
         let bb = [g.bb[0] + d.0, g.bb[1] + d.1, g.bb[2] + d.0, g.bb[3] + d.1];
         let (mut loss, mut any) = (0.0f32, false);
         if let Some(p) = self.period {
@@ -329,6 +385,7 @@ impl<'a> FastEvaluator<'a> {
             let hit = poles_hit(g, dd, b, 4);
             crate::prof::add(3, t);
             if hit {
+                if bound <= 0.0 { return SampleEval::Invalid; }
                 any = true;
                 match quantify(g, dd, b, (bound - loss) / w) { Some(q) => loss += q * w, None => return SampleEval::Invalid }
             } else { c[m] = c[i]; m += 1; }
@@ -341,6 +398,7 @@ impl<'a> FastEvaluator<'a> {
             let hit = collide(g, dd, [bb[0] - o, bb[1], bb[2] - o, bb[3]], b);
             crate::prof::add(4, t);
             if hit {
+                if bound <= 0.0 { return SampleEval::Invalid; }
                 any = true;
                 match quantify(g, dd, b, (bound - loss) / w) { Some(q) => loss += q * w, None => return SampleEval::Invalid }
             }
