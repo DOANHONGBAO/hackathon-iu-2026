@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPaDe Distributed Cluster Manager — Full 7-Node Cluster (68T total: 64T remote + 4T host reserve)
+# SPaDe Distributed Cluster Manager — Full 8-Node Cluster (84T total: 80T remote + 4T host reserve)
 # Host (worker-local, 6T) keeps 2T free for Web + Planner + Orchestrator (4T reserve worker, priority=1).
 # Remote nodes run full CPU threads (priority=0). All nodes use Tailscale IPs + auto SSH-tunnel fallback.
 set -euo pipefail
@@ -14,7 +14,7 @@ WIN_BIN_DIR="${REPO_ROOT}/solver/target/win-release"
 LOG_DIR="${REPO_ROOT}/.cluster_logs"
 mkdir -p "${LOG_DIR}"
 
-# All 7 nodes (Tailscale IPs avoid MagicDNS timeout)
+# All 8 nodes (Tailscale IPs avoid MagicDNS timeout)
 WORKER7_SSH="user@100.64.0.17"
 WORKER7_IP="100.64.0.17"
 WORKER7_THREADS="${WORKER7_THREADS:-16}"
@@ -24,6 +24,11 @@ WORKER1_SSH="user@100.64.0.11"
 WORKER1_IP="100.64.0.11"
 WORKER1_THREADS="${WORKER1_THREADS:-16}"
 WORKER1_TUNNEL_PORT="18770"
+
+WORKER3_SSH="user@100.64.0.13"
+WORKER3_IP="100.64.0.13"
+WORKER3_THREADS="${WORKER3_THREADS:-16}"
+WORKER3_TUNNEL_PORT="18771"
 
 STATIC_SSH="user@100.64.0.16"
 STATIC_IP="100.64.0.16"
@@ -95,13 +100,14 @@ deploy_windows_node() {
   fi
   echo "[deploy:win] ${name} (${ssh_target}, max_threads=${threads})..."
   ssh "${SSH_OPTS[@]}" "${ssh_target}" \
-    'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path $env:USERPROFILE\spade-worker | Out-Null; Stop-Process -Name finals-worker -Force -ErrorAction SilentlyContinue"' \
+    'mkdir spade-worker 2>nul & taskkill /F /IM finals-worker.exe 2>nul & exit /b 0' \
     >/dev/null 2>&1 || true
   sleep 0.5
   scp -q "${SSH_OPTS[@]}" "${WIN_BIN_DIR}/finals-nest.exe" "${WIN_BIN_DIR}/finals-worker.exe" "${ssh_target}:spade-worker/"
-  # Spawn completely detached via WMI Win32_Process.Create so OpenSSH disconnect never kills worker!
-  ssh "${SSH_OPTS[@]}" "${ssh_target}" \
-    "powershell -NoProfile -Command \"\$cmd = \\\"\$env:USERPROFILE\\spade-worker\\finals-worker.exe --host 0.0.0.0 --port 8765 --max-threads ${threads} --name ${name}\\\"; Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=\$cmd} | Out-Null\""
+  # Spawn completely detached via WMI Win32_Process.Create (EncodedCommand avoids cmd.exe quoting issues)
+  local b64_run
+  b64_run="$("${REPO_ROOT}/.venv/bin/python" -c "import base64; s='\$cmd = \"\$env:USERPROFILE\\\\spade-worker\\\\finals-worker.exe --host 0.0.0.0 --port 8765 --max-threads ${threads} --name ${name}\"; Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=\$cmd} | Out-Null'; print(base64.b64encode(s.encode('utf-16le')).decode())")"
+  ssh "${SSH_OPTS[@]}" "${ssh_target}" "powershell -NoProfile -EncodedCommand ${b64_run}" >/dev/null 2>&1 || true
 }
 
 ensure_node_reachability() {
@@ -193,6 +199,7 @@ case "${cmd}" in
     deploy_linux_node "${WORKER7_SSH}" "${WORKER7_IP}" "worker-7" "${WORKER7_THREADS}" &
     deploy_linux_node "${WORKER1_SSH}" "${WORKER1_IP}" "worker-1" "${WORKER1_THREADS}" &
     deploy_linux_node "${STATIC_SSH}" "${STATIC_IP}" "static" "${STATIC_THREADS}" &
+    deploy_windows_node "${WORKER3_SSH}" "${WORKER3_IP}" "worker-3" "${WORKER3_THREADS}" &
     deploy_windows_node "${MSI_SSH}" "${MSI_IP}" "msi" "${MSI_THREADS}" &
     deploy_windows_node "${DESKTOP_SSH}" "${DESKTOP_IP}" "desktop" "${DESKTOP_THREADS}" &
     deploy_windows_node "${WORKER5_SSH}" "${WORKER5_IP}" "worker-5" "${WORKER5_THREADS}" &
@@ -201,6 +208,7 @@ case "${cmd}" in
     sleep 1.2
     WORKER7_URL="$(ensure_node_reachability worker-7 "${WORKER7_IP}" "${WORKER7_SSH}" "${WORKER7_TUNNEL_PORT}" 0 || true)"
     WORKER1_URL="$(ensure_node_reachability worker-1 "${WORKER1_IP}" "${WORKER1_SSH}" "${WORKER1_TUNNEL_PORT}" 0 || true)"
+    WORKER3_URL="$(ensure_node_reachability worker-3 "${WORKER3_IP}" "${WORKER3_SSH}" "${WORKER3_TUNNEL_PORT}" 0 || true)"
     STATIC_URL="$(ensure_node_reachability static "${STATIC_IP}" "${STATIC_SSH}" "${STATIC_TUNNEL_PORT}" 0 || true)"
     MSI_URL="$(ensure_node_reachability msi "${MSI_IP}" "${MSI_SSH}" "${MSI_TUNNEL_PORT}" 0 || true)"
     DESKTOP_URL="$(ensure_node_reachability desktop "${DESKTOP_IP}" "${DESKTOP_SSH}" "${DESKTOP_TUNNEL_PORT}" 0 || true)"
@@ -210,6 +218,7 @@ case "${cmd}" in
   "nodes": [
     {"name": "worker-7", "url": "${WORKER7_URL}", "priority": 0, "enabled": true},
     {"name": "worker-1", "url": "${WORKER1_URL}", "priority": 0, "enabled": true},
+    {"name": "worker-3", "url": "${WORKER3_URL}", "priority": 0, "enabled": true},
     {"name": "msi", "url": "${MSI_URL}", "priority": 0, "enabled": true},
     {"name": "desktop", "url": "${DESKTOP_URL}", "priority": 0, "enabled": true},
     {"name": "worker-5", "url": "${WORKER5_URL}", "priority": 0, "enabled": true},
@@ -226,6 +235,7 @@ JSONEOF
     start_local_worker
     WORKER7_URL="$(ensure_node_reachability worker-7 "${WORKER7_IP}" "${WORKER7_SSH}" "${WORKER7_TUNNEL_PORT}" 0 || true)"
     WORKER1_URL="$(ensure_node_reachability worker-1 "${WORKER1_IP}" "${WORKER1_SSH}" "${WORKER1_TUNNEL_PORT}" 0 || true)"
+    WORKER3_URL="$(ensure_node_reachability worker-3 "${WORKER3_IP}" "${WORKER3_SSH}" "${WORKER3_TUNNEL_PORT}" 0 || true)"
     STATIC_URL="$(ensure_node_reachability static "${STATIC_IP}" "${STATIC_SSH}" "${STATIC_TUNNEL_PORT}" 0 || true)"
     MSI_URL="$(ensure_node_reachability msi "${MSI_IP}" "${MSI_SSH}" "${MSI_TUNNEL_PORT}" 0 || true)"
     DESKTOP_URL="$(ensure_node_reachability desktop "${DESKTOP_IP}" "${DESKTOP_SSH}" "${DESKTOP_TUNNEL_PORT}" 0 || true)"
@@ -233,6 +243,7 @@ JSONEOF
     start_orchestrator
     register_or_update "worker-7" "${WORKER7_URL}" 0
     register_or_update "worker-1" "${WORKER1_URL}" 0
+    register_or_update "worker-3" "${WORKER3_URL}" 0
     register_or_update "msi" "${MSI_URL}" 0
     register_or_update "desktop" "${DESKTOP_URL}" 0
     register_or_update "worker-5" "${WORKER5_URL}" 0
@@ -245,14 +256,14 @@ JSONEOF
     echo "[stop] Stopping Orchestrator, tunnels, and workers..."
     pkill -f "orchestrator.py --port ${ORCH_PORT}" 2>/dev/null || true
     pkill -x finals-worker 2>/dev/null || true
-    for tp in "${WORKER7_TUNNEL_PORT}" "${WORKER1_TUNNEL_PORT}" "${STATIC_TUNNEL_PORT}" "${MSI_TUNNEL_PORT}" "${DESKTOP_TUNNEL_PORT}" "${WORKER5_TUNNEL_PORT}"; do
+    for tp in "${WORKER7_TUNNEL_PORT}" "${WORKER1_TUNNEL_PORT}" "${WORKER3_TUNNEL_PORT}" "${STATIC_TUNNEL_PORT}" "${MSI_TUNNEL_PORT}" "${DESKTOP_TUNNEL_PORT}" "${WORKER5_TUNNEL_PORT}"; do
       pkill -f "127.0.0.1:${tp}:127.0.0.1:8765" 2>/dev/null || true
     done
     for t in "${WORKER7_SSH}" "${WORKER1_SSH}" "${STATIC_SSH}"; do
       ssh "${SSH_OPTS[@]}" "${t}" "pkill -x finals-worker || true" 2>/dev/null &
     done
-    for t in "${MSI_SSH}" "${DESKTOP_SSH}" "${WORKER5_SSH}"; do
-      ssh "${SSH_OPTS[@]}" "${t}" 'powershell -NoProfile -Command "Stop-Process -Name finals-worker -Force -ErrorAction SilentlyContinue"' 2>/dev/null &
+    for t in "${WORKER3_SSH}" "${MSI_SSH}" "${DESKTOP_SSH}" "${WORKER5_SSH}"; do
+      ssh "${SSH_OPTS[@]}" "${t}" 'taskkill /F /IM finals-worker.exe 2>nul & exit /b 0' 2>/dev/null &
     done
     wait || true
     echo "[stop] Done."
