@@ -47,7 +47,7 @@ impl Drop for SymGuard {
 
 /// After a disruption: put the partner of every piece that moved back on its 180-degree image.
 fn restore_symmetry(sep: &mut Separator, before: &[(usize, DTransformation)]) {
-    use sparrow::optimizer::worker::{flat_dist, flat_image};
+    use sparrow::optimizer::worker::{flat_dist, flat_image, pair_of};
     let items: Vec<(PItemKey, usize, DTransformation, bool)> = sep.prob.layout().placed_items().iter().map(|(k, p)| {
         let (i, dt) = (p.item().idx(), p.d_transf());
         (k, i, dt, !before.iter().any(|(j, d)| *j == i && flat_dist(*d, dt) < 0.01))
@@ -56,12 +56,26 @@ fn restore_symmetry(sep: &mut Separator, before: &[(usize, DTransformation)]) {
     for a in 0..items.len() {
         if !open[a] { continue; }
         let im = flat_image(sep.prob.layout(), items[a].2);
-        if let Some(b) = (0..items.len()).find(|&b| b != a && open[b] && items[b].1 == items[a].1 && flat_dist(im, items[b].2) < 0.5) {
+        if let Some(b) = (0..items.len()).find(|&b| b != a && open[b] && items[b].1 == pair_of(items[a].1) && flat_dist(im, items[b].2) < 0.5) {
             open[a] = false;
             open[b] = false;
         }
     }
     let mut rest: Vec<usize> = (0..items.len()).filter(|&i| open[i]).collect();
+    // two types that are each other's image: a moved piece leads, its follower comes from the other type
+    let (two, one): (Vec<usize>, Vec<usize>) = rest.iter().partition(|&&i| pair_of(items[i].1) != items[i].1);
+    rest = one;
+    let mut firsts: Vec<usize> = two.iter().map(|&i| items[i].1).filter(|&t| t < pair_of(t)).collect();
+    firsts.sort_unstable();
+    firsts.dedup();
+    for t in firsts {
+        let side = |ty: usize, moved_first: bool| { let mut v: Vec<usize> = two.iter().copied().filter(|&i| items[i].1 == ty).collect(); v.sort_by_key(|&i| items[i].3 != moved_first); v };
+        for (a, b) in side(t, true).into_iter().zip(side(pair_of(t), false)) {
+            let (lead, follow) = if items[a].3 || !items[b].3 { (a, b) } else { (b, a) };
+            let im = flat_image(sep.prob.layout(), items[lead].2);
+            sep.move_item(items[follow].0, im);
+        }
+    }
     rest.sort_by_key(|&i| (items[i].1, !items[i].3));
     let mut i = 0;
     while i + 1 < rest.len() {
@@ -229,11 +243,17 @@ fn run_single_worker(
         }
     } else {
         plan = task.variant_plan(worker_id);
-        sym = sym_arg
-            && !has_locked
-            && task.mode == OrientMode::Free180
-            && plan.demands.iter().all(|d| d % 2 == 0)
-            && task.marker_items.iter().all(|m| m.fixed_rot180.is_none());
+        // The image of a type is itself when it may turn, else the same shape fixed the other way round
+        // (one direction per set: a set at 0 degrees is paired with a set of the same size at 180).
+        let pair: Option<Vec<usize>> = task.marker_items.iter().enumerate().map(|(i, m)| match m.fixed_rot180 {
+            None => Some(i).filter(|_| plan.demands[i] % 2 == 0),
+            Some(_) if plan.demands[i] == 0 => Some(i),
+            Some(r) => task.marker_items.iter().position(|o| o.shape_id == m.shape_id && o.fixed_rot180 == Some(!r))
+                .filter(|&j| plan.demands[j] == plan.demands[i]),
+        }).collect();
+        sym = sym_arg && !has_locked && pair.is_some();
+        let pair = pair.unwrap_or_default();
+        sparrow::optimizer::worker::FLAT_PAIR.with(|p| *p.borrow_mut() = if sym { pair.clone() } else { vec![] });
         sparrow::optimizer::worker::FLAT_SYM.set(sym);
         let init_w = (area_lb * 1.55).max(min_locked_x + 50.0).max(500.0);
         // Fast LBF: 10x faster startup on big markers (100 samples + 1 coord descent instead of 1000 + 3!)
@@ -244,10 +264,12 @@ fn run_single_worker(
         };
         if sym {
             // Pack half the pieces via LBF, then mirror 180° about strip center for the other half!
-            let hp = VariantPlan {
-                sets: plan.sets.clone(),
-                demands: plan.demands.iter().map(|d| d / 2).collect(),
-            };
+            let mut hd: Vec<usize> = plan.demands.iter().map(|d| d / 2).collect();
+            for i in 0..hd.len() { // two fixed directions: a random share of each goes to the first half
+                let (j, d) = (pair[i], plan.demands[i]);
+                if i < j { let k = rng.random_range(0..=d); hd[i] = k; hd[j] = d - k; }
+            }
+            let hp = VariantPlan { sets: plan.sets.clone(), demands: hd };
             let half = LBFBuilder::new(
                 task.sp_instance(&hp, (init_w * 0.55).max(300.0)),
                 Xoshiro256PlusPlus::seed_from_u64(rng.random()),
@@ -260,7 +282,7 @@ fn run_single_worker(
             for (item_idx, d_transf) in a {
                 prob.place_item(SPPlacement { item_idx, d_transf });
                 let im = sparrow::optimizer::worker::flat_image(prob.layout(), d_transf);
-                prob.place_item(SPPlacement { item_idx, d_transf: im });
+                prob.place_item(SPPlacement { item_idx: pair[item_idx], d_transf: im });
             }
         } else {
             let mut lbf = LBFBuilder::new(
@@ -610,7 +632,7 @@ fn main() -> Result<()> {
         None => vec![],
     };
     let profile_arg = get("--profile").unwrap_or_else(|| "auto".into());
-    // --symmetry on|off|mix: 180-degree symmetric search for even-piece-count markers (free_180 only)
+    // --symmetry on|off|mix: 180-degree symmetric search for even piece counts (free_180) or even set counts per size (set_one_way)
     let sym_arg = get("--symmetry")
         .or_else(|| std::env::var("SPADE_SYMMETRY").ok())
         .unwrap_or_else(|| "off".into());

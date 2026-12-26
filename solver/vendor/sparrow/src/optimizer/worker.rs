@@ -156,7 +156,11 @@ impl AddAssign for SepStats {
 thread_local! {
     /// true while this thread keeps a (non-repeating) strip 180-degree symmetric about its centre
     pub static FLAT_SYM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// item type -> type of its 180-degree image; differs only when each direction is a type of its own (one direction per set)
+    pub static FLAT_PAIR: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
+
+pub fn pair_of(idx: usize) -> usize { FLAT_PAIR.with(|p| p.borrow().get(idx).copied().unwrap_or(idx)) }
 
 /// Image of a pose under the 180-degree rotation about the centre of the strip
 pub fn flat_image(l: &jagua_rs::entities::Layout, dt: DTransformation) -> DTransformation {
@@ -178,7 +182,8 @@ pub fn partner(l: &jagua_rs::entities::Layout, ct: &CollisionTracker, pk: PItemK
         if !FLAT_SYM.get() { return None; }
         let me = &l.placed_items()[pk];
         let im = flat_image(l, me.d_transf());
-        return l.placed_items().iter().filter(|(k, o)| *k != pk && o.item().idx() == me.item().idx())
+        let want = pair_of(me.item().idx());
+        return l.placed_items().iter().filter(|(k, o)| *k != pk && o.item().idx() == want)
             .map(|(k, o)| (flat_dist(im, o.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 < 0.5).map(|x| x.1);
     }
     let p = ct.period.filter(|p| p.sym_h > 0.0)?;

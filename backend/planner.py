@@ -471,8 +471,11 @@ def run_cut_order_plan(
         s: any(int(p["quantity"]) % 2 != 0 for p in inp["pieces"] if str(p["size"]) == s)
         for s in sizes
     }
+    if direction_mode == "per_set_one_way":
+        has_odd_qty_size = {s: True for s in sizes}
     odd_qty_vec = [has_odd_qty_size[s] for s in sizes]
-    sym_allowed_glob = (direction_mode == "free_180") and (not piece_angles)
+    # per_set_one_way: whole sets of one size are paired (0 with 180), so every set count must be even
+    sym_allowed_glob = direction_mode in ("free_180", "per_set_one_way") and (not piece_angles)
 
     def _is_sym_even_vec(v: tuple[int, ...]) -> bool:
         return sym_allowed_glob and all((v[i] % 2 == 0) or (not odd_qty_vec[i]) for i in range(D))
