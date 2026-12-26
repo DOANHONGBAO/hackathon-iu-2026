@@ -1,0 +1,9 @@
+{
+  "team_name": "UIT.BTTN.SPaDe",
+  "competition": "IT Hackathon 2026 — Vòng Chung kết",
+  "members": [
+    {"full_name": "Thành viên 1 (Chỉnh sửa trong Cài đặt)", "student_id": "MSSV001", "role": "Thuật toán & Tối ưu Rust SPaDe"},
+    {"full_name": "Thành viên 2 (Chỉnh sửa trong Cài đặt)", "student_id": "MSSV002", "role": "MILP & Hệ thống Backend"},
+    {"full_name": "Thành viên 3 (Chỉnh sửa trong Cài đặt)", "student_id": "MSSV003", "role": "Giao diện CAD & Kiểm chứng"}
+  ]
+}
