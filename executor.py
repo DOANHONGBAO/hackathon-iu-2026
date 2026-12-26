@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Pluggable MarkerExecutor for finals-nest:
+  - LocalExecutor: runs the local Rust `finals-nest` binary in a thread pool.
+  - HttpClusterExecutor: dispatches marker jobs across remote worker.py nodes
+    over Tailscale HTTP with automatic health-aware scheduling & local fallback.
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+from typing import Any
+import urllib.error
+import urllib.request
+
+DEFAULT_BIN = "./solver/target/release/finals-nest"
+
+
+@dataclass(frozen=True)
+class MarkerJob:
+    job_key: str
+    ratio: dict[str, int]
+    mode: str = "free_180"
+    time_sec: float = 4.0
+    threads: int = 2
+    seed: int = 1
+    piece_angles: dict[str, int] | None = None
+    locked: list[dict[str, Any]] | None = None
+
+
+@dataclass
+class MarkerResult:
+    job_key: str
+    ratio: dict[str, int]
+    placements: list[dict[str, Any]]
+    length_mm: float
+    util_pct: float
+    piece_area_mm2: float
+    sparrow_len_mm: float
+    squeezed_mm: float
+    max_viol_mm: float
+    sec: float
+    worker: str
+
+
+def run_finals_nest_local(
+    inp_json_str: str,
+    job: MarkerJob,
+    bin_path: str = DEFAULT_BIN,
+) -> MarkerResult:
+    with tempfile.TemporaryDirectory() as td:
+        in_p = os.path.join(td, "in.json")
+        out_p = os.path.join(td, "out.json")
+        with open(in_p, "w", encoding="utf-8") as f:
+            f.write(inp_json_str)
+        cmd = [
+            bin_path, in_p,
+            "--ratio", json.dumps(job.ratio, separators=(",", ":")),
+            "--mode", job.mode,
+            "--time", f"{job.time_sec:.3f}",
+            "--threads", str(max(1, job.threads)),
+            "--seed", str(job.seed),
+            "--out", out_p,
+        ]
+        if job.piece_angles:
+            cmd += ["--piece-angles", json.dumps(job.piece_angles, separators=(",", ":"))]
+        if job.locked:
+            lk_p = os.path.join(td, "locked.json")
+            with open(lk_p, "w", encoding="utf-8") as f:
+                f.write(json.dumps(job.locked))
+            cmd += ["--locked", lk_p]
+
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        telem = json.loads(proc.stdout.strip().splitlines()[-1])
+        out = json.loads(open(out_p, encoding="utf-8").read())
+        return MarkerResult(
+            job_key=job.job_key,
+            ratio=dict(job.ratio),
+            placements=out["placements"],
+            length_mm=float(telem["length_mm"]),
+            util_pct=float(telem["util_pct"]),
+            piece_area_mm2=float(telem["piece_area_mm2"]),
+            sparrow_len_mm=float(telem["sparrow_len_mm"]),
+            squeezed_mm=float(telem["squeezed_mm"]),
+            max_viol_mm=float(telem["max_viol_mm"]),
+            sec=float(telem["sec"]),
+            worker="local",
+        )
+
+
+class MarkerExecutor:
+    def run_batch(self, inp: dict[str, Any], jobs: list[MarkerJob]) -> list[MarkerResult]:
+        raise NotImplementedError
+
+
+class LocalExecutor(MarkerExecutor):
+    """Runs marker jobs concurrently on the local machine."""
+
+    def __init__(
+        self,
+        bin_path: str = DEFAULT_BIN,
+        max_concurrent: int = 2,
+        threads_per_job: int = 2,
+    ) -> None:
+        self.bin_path = bin_path
+        self.max_concurrent = max(1, max_concurrent)
+        self.threads_per_job = max(1, threads_per_job)
+
+    def run_batch(self, inp: dict[str, Any], jobs: list[MarkerJob]) -> list[MarkerResult]:
+        if not jobs:
+            return []
+        inp_str = json.dumps(inp, separators=(",", ":"))
+        # If only 1 job, give it all local worker threads (max_concurrent * threads_per_job)
+        total_cores = self.max_concurrent * self.threads_per_job
+        conc = min(self.max_concurrent, len(jobs))
+        per_job_th = max(1, total_cores // conc)
+
+        def _one(j: MarkerJob) -> MarkerResult:
+            eff = MarkerJob(
+                job_key=j.job_key,
+                ratio=j.ratio,
+                mode=j.mode,
+                time_sec=j.time_sec,
+                threads=j.threads if j.threads > 0 else per_job_th,
+                seed=j.seed,
+                piece_angles=j.piece_angles,
+                locked=j.locked,
+            )
+            return run_finals_nest_local(inp_str, eff, self.bin_path)
+
+        results: list[MarkerResult] = []
+        with ThreadPoolExecutor(max_workers=conc) as ex:
+            futs = [ex.submit(_one, j) for j in jobs]
+            for fut in as_completed(futs):
+                results.append(fut.result())
+        return results
+
+
+class HttpClusterExecutor(MarkerExecutor):
+    """Dispatches marker jobs to remote HTTP workers (`worker.py`), with local fallback
+    if any remote node is unreachable or times out."""
+
+    def __init__(
+        self,
+        worker_urls: list[str],
+        local_fallback: LocalExecutor | None = None,
+        include_local: bool = True,
+    ) -> None:
+        self.worker_urls = [u.rstrip("/") for u in worker_urls if u.strip()]
+        self.local_fallback = local_fallback or LocalExecutor()
+        self.include_local = include_local
+        self._lock = threading.Lock()
+        self._busy: dict[str, int] = {u: 0 for u in self.worker_urls}
+        self._cap: dict[str, int] = {}
+        self._threads: dict[str, int] = {}
+        self._refresh_workers()
+
+    def _refresh_workers(self) -> None:
+        for u in list(self.worker_urls):
+            try:
+                req = urllib.request.Request(f"{u}/health", method="GET")
+                with urllib.request.urlopen(req, timeout=2.0) as resp:
+                    info = json.loads(resp.read().decode("utf-8"))
+                    self._cap[u] = max(1, int(info.get("slots", 2)))
+                    self._threads[u] = max(1, int(info.get("threads_per_slot", 4)))
+            except Exception:
+                self._cap[u] = 0
+                self._threads[u] = 2
+
+    def _pick_remote(self) -> tuple[str | None, int]:
+        with self._lock:
+            best_u = None
+            best_load = 1e9
+            for u in self.worker_urls:
+                cap = self._cap.get(u, 0)
+                if cap <= 0:
+                    continue
+                busy = self._busy.get(u, 0)
+                if busy < cap:
+                    load = busy / cap
+                    if load < best_load:
+                        best_load = load
+                        best_u = u
+            if best_u is not None:
+                self._busy[best_u] = self._busy.get(best_u, 0) + 1
+                return best_u, self._threads.get(best_u, 4)
+        return None, 0
+
+    def _release_remote(self, url: str) -> None:
+        with self._lock:
+            self._busy[url] = max(0, self._busy.get(url, 1) - 1)
+
+    def _post_job(self, url: str, inp: dict[str, Any], job: MarkerJob, threads: int) -> MarkerResult:
+        payload = json.dumps({
+            "input": inp,
+            "ratio": job.ratio,
+            "mode": job.mode,
+            "time_sec": job.time_sec,
+            "threads": job.threads if job.threads > 0 else threads,
+            "seed": job.seed,
+            "piece_angles": job.piece_angles,
+            "locked": job.locked,
+        }, separators=(",", ":")).encode("utf-8")
+        req = urllib.request.Request(
+            f"{url}/solve",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        timeout = max(30.0, job.time_sec * 3.0 + 15.0)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return MarkerResult(
+            job_key=job.job_key,
+            ratio=dict(job.ratio),
+            placements=data["placements"],
+            length_mm=float(data["length_mm"]),
+            util_pct=float(data["util_pct"]),
+            piece_area_mm2=float(data["piece_area_mm2"]),
+            sparrow_len_mm=float(data["sparrow_len_mm"]),
+            squeezed_mm=float(data["squeezed_mm"]),
+            max_viol_mm=float(data["max_viol_mm"]),
+            sec=float(data["sec"]),
+            worker=url,
+        )
+
+    def run_batch(self, inp: dict[str, Any], jobs: list[MarkerJob]) -> list[MarkerResult]:
+        if not jobs:
+            return []
+        self._refresh_workers()
+        remote_slots = sum(self._cap.values())
+        local_slots = self.local_fallback.max_concurrent if self.include_local else 0
+        total_slots = max(1, remote_slots + local_slots)
+        inp_str = json.dumps(inp, separators=(",", ":"))
+        local_sem = threading.Semaphore(max(1, local_slots if local_slots > 0 else 1))
+
+        def _dispatch(job: MarkerJob) -> MarkerResult:
+            url, wth = self._pick_remote()
+            if url is not None:
+                try:
+                    return self._post_job(url, inp, job, wth)
+                except Exception:
+                    with self._lock:
+                        self._cap[url] = 0  # temporarily mark unhealthy
+                finally:
+                    self._release_remote(url)
+            # Local fallback
+            with local_sem:
+                eff = MarkerJob(
+                    job_key=job.job_key,
+                    ratio=job.ratio,
+                    mode=job.mode,
+                    time_sec=job.time_sec,
+                    threads=job.threads if job.threads > 0 else self.local_fallback.threads_per_job,
+                    seed=job.seed,
+                    piece_angles=job.piece_angles,
+                    locked=job.locked,
+                )
+                return run_finals_nest_local(inp_str, eff, self.local_fallback.bin_path)
+
+        out: list[MarkerResult] = []
+        with ThreadPoolExecutor(max_workers=min(total_slots, len(jobs))) as ex:
+            futs = [ex.submit(_dispatch, j) for j in jobs]
+            for fut in as_completed(futs):
+                out.append(fut.result())
+        return out
