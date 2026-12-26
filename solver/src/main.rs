@@ -530,7 +530,21 @@ fn main() -> Result<()> {
         let handles: Vec<_> = (0..threads)
             .map(|wid| {
                 let wseed = seed.wrapping_mul(10007).wrapping_add(wid as u64 * 997 + 1);
-                s.spawn(move || run_single_worker(task_ref, sb_ref, allow_stitch_flip, wid, wseed, time_sec, stale_sec))
+                // Hybrid multi-thread warm-start:
+                // - 1-block warm-start with >=2 threads: even workers compress from best layout
+                //   (0s LBF + monotonic stitch_floor), odd workers run fresh Fast-LBF to escape local basins!
+                // - >=2-block seam-zipping with >=4 threads: threads 0..T-2 zip flipped seams,
+                //   last thread tries a fresh global repack.
+                let (w_sb, w_variant) = match sb_ref {
+                    Some(blks) if blks.len() == 1 && threads >= 2 => {
+                        if wid % 2 == 0 { (Some(blks), wid / 2) } else { (None, wid) }
+                    }
+                    Some(blks) if blks.len() >= 2 && threads >= 4 && wid == threads - 1 => {
+                        (None, wid)
+                    }
+                    other => (other, wid),
+                };
+                s.spawn(move || run_single_worker(task_ref, w_sb, allow_stitch_flip, w_variant, wseed, time_sec, stale_sec))
             })
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok().and_then(|r| r.ok())).collect()

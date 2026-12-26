@@ -338,6 +338,89 @@ def _validate_and_finalize(
     return fb
 
 
+def get_cached_marker(
+    inp: dict[str, Any],
+    pattern_hash: str,
+    ratio: dict[str, int],
+    direction_mode: str = "free_180",
+    piece_angles: dict[str, int] | None = None,
+) -> dict[str, Any] | None:
+    """Return the best cached layout (preferring polish over fast) for `ratio`, if present."""
+    rt = ratio_to_tuple(ratio)
+    if not rt:
+        return None
+    pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
+    best: dict[str, Any] | None = None
+    for q in ("polish", "fast"):
+        ck = _cache_key(pattern_hash, rt, direction_mode, q, pa)
+        hit = _cache_get(ck)
+        if hit is not None and (best is None or hit["length_mm"] < best["length_mm"]):
+            best = hit
+    return best
+
+
+def nest_one_marker_direct(
+    inp: dict[str, Any],
+    inp_str: str,
+    pattern_hash: str,
+    ratio: dict[str, int],
+    direction_mode: str = "free_180",
+    time_sec: float = 1.5,
+    threads: int = 1,
+    seed: int = 1,
+    piece_angles: dict[str, int] | None = None,
+    stitch_blocks: list[list[dict[str, Any]]] | None = None,
+    quality: str = "fast",
+    use_cache: bool = True,
+    cluster_ex: HttpClusterExecutor | None = None,
+) -> dict[str, Any]:
+    """Thread-safe single-marker invocation for barrier-free async LP-pricing loops.
+
+    Calls `finals-nest` directly (or dispatches via `cluster_ex` if `SPADE_WORKERS` is active),
+    validates strictly through `backend/validator.py` (eps = 0.01 mm), and updates cache if shorter.
+    """
+    rt = ratio_to_tuple(ratio)
+    rd = {s: c for s, c in rt}
+    pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
+    fn_mode = _to_finals_mode(direction_mode)
+
+    job = MarkerJob(
+        job_key=f"async_{seed}",
+        ratio=rd,
+        mode=fn_mode,
+        time_sec=float(time_sec),
+        threads=max(1, int(threads)),
+        seed=int(seed),
+        piece_angles=pa,
+        stitch_blocks=stitch_blocks,
+        stale_sec=max(4.0, float(time_sec) * 0.55) if float(time_sec) >= 15.0 else None,
+    )
+
+    mres = None
+    try:
+        if cluster_ex is not None:
+            res_list = cluster_ex.run_batch(inp, [job])
+            mres = res_list[0] if res_list else None
+        else:
+            mres = run_finals_nest_local(inp_str, job, str(FINALS_NEST_BIN))
+    except Exception:
+        mres = None
+
+    if mres is not None and mres.placements:
+        clean = _validate_and_finalize(inp, rd, mres.placements, direction_mode, piece_angles=pa)
+    else:
+        items = _build_items_for_ratio(inp, rd)
+        clean = _deterministic_shelf_fallback(inp, items)
+        clean["ratio"] = rd
+
+    if use_cache:
+        ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
+        prev = _cache_get(ck)
+        if prev is None or clean["length_mm"] < prev.get("length_mm", float("inf")):
+            _cache_set(ck, clean)
+    return clean
+
+
 def _run_jobs_via_finals_nest(
     inp: dict[str, Any],
     jobs: list[MarkerJob],
@@ -378,6 +461,8 @@ def nest_markers_batch(
     use_cache: bool = True,
     piece_angles: dict[str, int] | None = None,
     stitch_map: dict[tuple[tuple[str, int], ...], list[list[dict[str, Any]]]] | None = None,
+    time_limits_map: dict[tuple[tuple[str, int], ...], float] | None = None,
+    seed_offset: int = 0,
 ) -> dict[tuple[tuple[str, int], ...], dict[str, Any]]:
     """Nest a batch of candidate ratios in parallel via `finals-nest` (NFP180 + Fast LBF + LP2)
     + optional Tailscale cluster workers + disk/memory cache."""
@@ -407,7 +492,7 @@ def nest_markers_batch(
             continue
         seen_rt.add(rt)
 
-        # Skip cache when explicit stitch_map override is provided (polish seam-zipping!)
+        # Skip cache when explicit stitch_map override is provided (warm-start / seam-zipping!)
         has_stitch = bool(stitch_map and rt in stitch_map)
         if use_cache and not has_stitch:
             ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
@@ -421,17 +506,18 @@ def nest_markers_batch(
         rd = {s: c for s, c in rt}
         jkey = f"job_{idx}"
         pending_rts[jkey] = rt
+        job_t = float(time_limits_map[rt]) if (time_limits_map and rt in time_limits_map) else float(time_limit_sec)
         pending_jobs.append(
             MarkerJob(
                 job_key=jkey,
                 ratio=rd,
                 mode=fn_mode,
-                time_sec=float(time_limit_sec),
+                time_sec=job_t,
                 threads=int(threads_per_job),
-                seed=int(seed + idx * 17),
+                seed=int(seed + seed_offset + idx * 17),
                 piece_angles=pa,
                 stitch_blocks=stitch_map[rt] if has_stitch else None,
-                stale_sec=max(4.0, float(time_limit_sec) * 0.55) if float(time_limit_sec) >= 15.0 else None,
+                stale_sec=max(4.0, job_t * 0.55) if job_t >= 15.0 else None,
             )
         )
 

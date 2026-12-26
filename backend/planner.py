@@ -15,18 +15,26 @@ import itertools
 import math
 import time
 from collections import defaultdict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import reduce
+import json
 from typing import Any, Callable
 
 import numpy as np
-from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 
 from backend.spade_engine import (
+    FINALS_NEST_BIN,
+    compute_pattern_hash,
+    get_cached_marker,
+    get_cluster_workers,
     get_cpu_count,
     nest_markers_batch,
+    nest_one_marker_direct,
     nest_single_marker,
     ratio_to_tuple,
 )
+from executor import HttpClusterExecutor, LocalExecutor
 from backend.validator import (
     EPS,
     polygon_area_mm2,
@@ -83,9 +91,16 @@ def generate_candidate_ratios(
     inp: dict[str, Any],
     effective_max_sets: int,
     max_table_length: float | None = None,
-    max_pool_size: int = 38,
+    max_pool_size: int = 40,
+    max_pieces_cap: int = 135,
 ) -> list[dict[str, int]]:
-    """Phase A: Build a high-value, diverse, feasibility-guaranteed candidate marker pool."""
+    """Phase A: Build an exhaustive short-mix + compact-backbone candidate pool.
+
+    For multi-size orders (D >= 2), prioritizes ALL valid 1..3-set mixes (capturing every
+    asymmetric cross-fabric Y-width fit such as 2S+XL, L+2M, 2L+S) plus (1,...,1) and a few
+    compact order-aligned backbones for Minimal-Marker plans. Larger 4..6-set mixes are then
+    discovered dynamically via LP Dual Shadow-Price Column Generation + `--stitch`!
+    """
     W = float(inp["W"])
     order_raw = {str(s): int(q) for s, q in inp["order"].items() if int(q) > 0}
     sizes = sort_sizes(list(order_raw.keys()))
@@ -94,6 +109,12 @@ def generate_candidate_ratios(
     total_order = sum(ord_vec)
     size_areas = _compute_size_areas(inp)
     area_vec = [size_areas[s] for s in sizes]
+    pcs_per_size_map: dict[str, int] = defaultdict(int)
+    for p in inp["pieces"]:
+        sz = str(p["size"])
+        if sz in order_raw:
+            pcs_per_size_map[sz] += int(p["quantity"])
+    pcs_vec = [pcs_per_size_map[s] for s in sizes]
 
     cap_sets = max(1, min(int(effective_max_sets), total_order))
 
@@ -101,132 +122,94 @@ def generate_candidate_ratios(
         a = sum(vec[i] * area_vec[i] for i in range(D))
         return a / (0.80 * W) if W > 0 else float("inf")
 
-    def _valid_vec(vec: tuple[int, ...], allow_borderline: bool = True) -> bool:
+    def _n_pcs(vec: tuple[int, ...]) -> int:
+        return sum(vec[i] * pcs_vec[i] for i in range(D))
+
+    def _valid_vec(vec: tuple[int, ...], allow_borderline: bool = True, check_pieces: bool = True) -> bool:
         s = sum(vec)
         if s < 1 or s > cap_sets:
             return False
         for i in range(D):
             if vec[i] < 0 or vec[i] > ord_vec[i]:
                 return False
+        if check_pieces and s > 1 and _n_pcs(vec) > max_pieces_cap:
+            return False
         if max_table_length is not None and s > 1:
             margin = 1.15 if allow_borderline else 1.02
             if _est_len(vec) > max_table_length * margin:
                 return False
         return True
 
-    # Ordered tiers so the highest-leverage candidates are always kept under max_pool_size
-    tier1: list[tuple[int, ...]] = []  # Guaranteed feasibility (single-size 1 & 2 sets)
-    tier2: list[tuple[int, ...]] = []  # Proportional backbone + GCD + residual peeling
-    tier3: list[tuple[int, ...]] = []  # 0/1 combinations + ±1 backbone perturbations
-    tier4: list[tuple[int, ...]] = []  # Extra pair / high-multiplicity ratios
+    tier1: list[tuple[int, ...]] = []  # Guaranteed feasibility (1-set) + ALL 2..3-set short mixes
+    tier2: list[tuple[int, ...]] = []  # (1,...,1) + compact order-aligned backbones (for Plan 3)
+    tier3: list[tuple[int, ...]] = []  # Extra residual / 0-1 fallbacks if pool has room
 
-    # Tier 1: Single-size 1-set (ALWAYS feasible!) + 2-set / divisors if allowed
+    # Always include all 1-set mixes first (guaranteed exact-order feasibility!)
     for i in range(D):
-        v1 = tuple(1 if j == i else 0 for j in range(D))
-        tier1.append(v1)
-        if cap_sets >= 2 and ord_vec[i] >= 2:
-            v2 = tuple(2 if j == i else 0 for j in range(D))
-            if _valid_vec(v2):
-                tier1.append(v2)
+        tier1.append(tuple(1 if j == i else 0 for j in range(D)))
 
-    # Special case D == 1 (e.g., dev3-105-pcs.json): prioritize exact divisors (e.g. 15, 21, 7, 5) first!
     if D == 1:
+        # Single-size orders (e.g., dev3-105-pcs): prioritize exact divisors (15, 21, 7, 5...) first!
         q = ord_vec[0]
         for d in sorted(range(1, min(q, cap_sets) + 1), reverse=True):
             if q % d == 0 and _valid_vec((d,)):
                 tier1.append((d,))
         for m in range(min(cap_sets, q), 0, -1):
-            v = (m,)
-            if _valid_vec(v):
-                tier2.append(v)
+            if _valid_vec((m,)):
+                tier2.append((m,))
     else:
-        # Exact GCD-reduced order ratio
+        # Exhaustive 2-set and 3-set mixes (for D=4: 10 two-set + 20 three-set = 30 mixes!)
+        short_max = min(cap_sets, 3 if D <= 5 else 2)
+        for total_m in range(2, short_max + 1):
+            for comb in itertools.combinations_with_replacement(range(D), total_m):
+                v_list = [0] * D
+                for idx in comb:
+                    v_list[idx] += 1
+                v = tuple(v_list)
+                if _valid_vec(v):
+                    tier1.append(v)
+
+        # All-ones mix (1, 1, ..., 1) if D >= 4
+        if D >= 4:
+            all_ones = tuple(1 for _ in range(D))
+            if _valid_vec(all_ones):
+                tier2.append(all_ones)
+
+        # Compact order-aligned backbones + GCD (helps Plan 3 Minimal Markers find 2-3 marker plans)
         g = _gcd_list(ord_vec)
         gcd_vec = tuple(v // g for v in ord_vec)
         if _valid_vec(gcd_vec):
             tier2.append(gcd_vec)
 
-        # Tier 2: Proportional order-aligned ratios for m = cap_sets down to 2
-        backbones: list[tuple[int, ...]] = []
-        for m in range(cap_sets, 1, -1):
-            lr = tuple(_largest_remainder_round([float(x) for x in ord_vec], m, ord_vec))
-            if _valid_vec(lr):
-                tier2.append(lr)
-                backbones.append(lr)
-
-            # Floor / ceil variants
-            exact = [ord_vec[i] / total_order * m for i in range(D)]
-            fl = tuple(min(ord_vec[i], int(math.floor(exact[i]))) for i in range(D))
-            cl = tuple(min(ord_vec[i], int(math.ceil(exact[i]))) for i in range(D))
-            if _valid_vec(fl):
-                tier2.append(fl)
-            if _valid_vec(cl):
-                tier2.append(cl)
-
-        # Residual peeling from top 4 distinct backbone ratios
+        avg_pcs = sum(pcs_vec[i] * ord_vec[i] for i in range(D)) / max(1, total_order)
+        bb_hi = min(cap_sets, max(4, int(max_pieces_cap // max(1.0, avg_pcs))))
         seen_bb: list[tuple[int, ...]] = []
-        for bb in backbones:
-            if bb not in seen_bb:
-                seen_bb.append(bb)
-            if len(seen_bb) >= 4:
+        for m in range(bb_hi, 3, -1):
+            lr = tuple(_largest_remainder_round([float(x) for x in ord_vec], m, ord_vec))
+            if _valid_vec(lr) and lr not in seen_bb:
+                tier2.append(lr)
+                seen_bb.append(lr)
+            if len(seen_bb) >= 3:
                 break
-        for bb in seen_bb:
+
+        # Residual peeling from top 2 compact backbones
+        for bb in seen_bb[:2]:
             max_plies = min(ord_vec[i] // bb[i] for i in range(D) if bb[i] > 0)
             if max_plies >= 1:
                 rem = [ord_vec[i] - max_plies * bb[i] for i in range(D)]
                 tot_rem = sum(rem)
                 if tot_rem > 0:
-                    # Exact GCD of residual
                     gr = _gcd_list(rem)
                     rem_gcd = tuple(r // gr for r in rem)
                     if _valid_vec(rem_gcd):
-                        tier2.append(rem_gcd)
-                    for m_rem in (min(cap_sets, tot_rem), min(cap_sets, max(2, sum(1 for r in rem if r > 0))), 3, 2):
-                        if 1 <= m_rem <= tot_rem:
-                            rv = tuple(_largest_remainder_round([float(r) for r in rem], m_rem, rem))
-                            if _valid_vec(rv):
-                                tier2.append(rv)
+                        tier3.append(rem_gcd)
+                    rv = tuple(_largest_remainder_round([float(r) for r in rem], min(bb_hi, tot_rem), rem))
+                    if _valid_vec(rv):
+                        tier3.append(rv)
 
-            # Also try peeling (max_plies - 1) or half-order residuals
-            if max_plies >= 2:
-                half_p = max_plies // 2
-                rem2 = [ord_vec[i] - half_p * bb[i] for i in range(D)]
-                if sum(rem2) > 0:
-                    rv2 = tuple(_largest_remainder_round([float(r) for r in rem2], min(cap_sets, sum(rem2)), rem2))
-                    if _valid_vec(rv2):
-                        tier3.append(rv2)
-
-        # Tier 3: All valid 0/1 combinations of active sizes (up to 4 sizes -> 15 vectors)
-        if D <= 6:
-            for bits in itertools.product((0, 1), repeat=D):
-                if sum(bits) >= 2 and _valid_vec(bits):
-                    tier3.append(bits)
-
-        # ±1 swap perturbations on top 2 backbones for zero-tail MILP flexibility
-        for bb in seen_bb[:2]:
-            for i in range(D):
-                for j in range(D):
-                    if i == j or bb[j] <= 0:
-                        continue
-                    lst = list(bb)
-                    lst[i] += 1
-                    lst[j] -= 1
-                    vt = tuple(lst)
-                    if _valid_vec(vt):
-                        tier3.append(vt)
-
-        # Tier 4: Pure single-size high-set markers (m = 3, 4, cap_sets) for leftover heavy sizes
-        for i in range(D):
-            for m in (3, 4, min(cap_sets, 6)):
-                if m <= cap_sets and m <= ord_vec[i]:
-                    vm = tuple(m if j == i else 0 for j in range(D))
-                    if _valid_vec(vm):
-                        tier4.append(vm)
-
-    # Deduplicate while preserving priority order
     final_vecs: list[tuple[int, ...]] = []
     seen: set[tuple[int, ...]] = set()
-    for tier in (tier1, tier2, tier3, tier4):
+    for tier in (tier1, tier2, tier3):
         for v in tier:
             if v not in seen:
                 seen.add(v)
@@ -263,6 +246,8 @@ def _solve_milp_instance(
     max_fabric: float | None = None,
     max_markers: int | None = None,
     excluded_marker_sets: list[frozenset[int]] | None = None,
+    time_limit: float = 3.0,
+    mip_rel_gap: float = 1e-5,
 ) -> tuple[list[int], float, int] | None:
     """Solve single MILP over candidate markers using SciPy HiGHS."""
     K = len(cand_vecs)
@@ -346,7 +331,7 @@ def _solve_milp_instance(
         integrality=integrality,
         bounds=Bounds(lb, ub),
         constraints=LinearConstraint(A, row_lb, row_ub),
-        options={"time_limit": 5.0, "mip_rel_gap": 1e-6},
+        options={"time_limit": float(time_limit), "mip_rel_gap": float(mip_rel_gap)},
     )
     if not res.success or res.x is None:
         return None
@@ -456,43 +441,291 @@ def run_cut_order_plan(
             effective_max_sets = max(1, min(piece_aware_cap, total_order))
 
     # ------------------------------------------------------------------
-    # PHASE A: Smart Candidate Pool Generation + Parallel Fast Nesting
+    # PHASE A + B1: Barrier-Free Async Event-Driven LP-Pricing Engine
+    # (Short-Mix 1..3 Sets + Continuous Dual Shadow-Price Column Generation
+    #  for 4..6 Set --stitch Discovery & Progressive Warm/Fresh Re-Runs)
     # ------------------------------------------------------------------
-    _emit("phase_a", 10, "Đang sinh tập tỷ lệ cỡ ứng viên & lọc ước lượng chiều dài...")
+    max_pieces_cap = 135
+    D = len(sizes)
+    area_vec = [size_areas[s] for s in sizes]
+    pcs_vec = [pcs_per_size[s] for s in sizes]
+
+    _emit("phase_a", 10, "Đang sinh tập phối cỡ ngắn (1–3 bộ) & khởi động vòng định giá LP bất đồng bộ...")
     cand_ratios = generate_candidate_ratios(
         inp=inp,
         effective_max_sets=effective_max_sets,
         max_table_length=max_table_length,
-        max_pool_size=36,
+        max_pool_size=40,
+        max_pieces_cap=max_pieces_cap,
     )
 
-    _emit(
-        "phase_a",
-        22,
-        f"Đang giác nhanh song song {len(cand_ratios)} sơ đồ ứng viên bằng SPaDe Rust...",
+    def _ratio_pieces(rt: tuple[tuple[str, int], ...]) -> int:
+        return sum(pcs_per_size[s] * c for s, c in rt)
+
+    # Build extended candidate universe (for D=1: all 1..effective_max_sets; for D<=4: all 1..6 sets;
+    # for D>=5: initial mixes + pairwise sums) strictly respecting constraints & max_pieces_cap
+    universe_vecs: list[tuple[int, ...]] = []
+    seen_u: set[tuple[int, ...]] = set()
+    if D == 1:
+        for m_tot in range(1, effective_max_sets + 1):
+            v = (m_tot,)
+            if m_tot > ord_vec[0]:
+                continue
+            if m_tot > 1 and m_tot * pcs_vec[0] > max_pieces_cap:
+                continue
+            if max_table_length is not None and m_tot > 1:
+                if (m_tot * area_vec[0]) / (0.80 * W) > max_table_length * 1.12:
+                    continue
+            seen_u.add(v)
+            universe_vecs.append(v)
+    elif D <= 4:
+        lp_max_sets = min(effective_max_sets, 6)
+        for m_tot in range(1, lp_max_sets + 1):
+            for comb in itertools.combinations_with_replacement(range(D), m_tot):
+                vl = [0] * D
+                for idx in comb:
+                    vl[idx] += 1
+                v = tuple(vl)
+                if any(v[i] > ord_vec[i] for i in range(D)):
+                    continue
+                if m_tot > 1 and sum(v[i] * pcs_vec[i] for i in range(D)) > max_pieces_cap:
+                    continue
+                if max_table_length is not None and m_tot > 1:
+                    if sum(v[i] * area_vec[i] for i in range(D)) / (0.80 * W) > max_table_length * 1.12:
+                        continue
+                if v not in seen_u:
+                    seen_u.add(v)
+                    universe_vecs.append(v)
+    # Also ensure every initial candidate (e.g. compact order backbones) is inside universe_vecs
+    init_rts: list[tuple[tuple[str, int], ...]] = []
+    for r in cand_ratios:
+        rt = ratio_to_tuple(r)
+        if not rt or rt in init_rts:
+            continue
+        init_rts.append(rt)
+        v = tuple(dict(rt).get(s, 0) for s in sizes)
+        if v not in seen_u:
+            seen_u.add(v)
+            universe_vecs.append(v)
+    if D >= 5:
+        base_vecs = list(universe_vecs)
+        lp_max_sets = min(effective_max_sets, 6)
+        for i in range(len(base_vecs)):
+            for j in range(i, len(base_vecs)):
+                v = tuple(base_vecs[i][k] + base_vecs[j][k] for k in range(D))
+                if v in seen_u or sum(v) > lp_max_sets:
+                    continue
+                if any(v[k] > ord_vec[k] for k in range(D)):
+                    continue
+                if sum(v[k] * pcs_vec[k] for k in range(D)) > max_pieces_cap:
+                    continue
+                seen_u.add(v)
+                universe_vecs.append(v)
+
+    vec_to_rt_all = {
+        v: tuple((sizes[i], v[i]) for i in range(D) if v[i] > 0)
+        for v in universe_vecs
+    }
+
+    pattern_hash = compute_pattern_hash(inp)
+    inp_str = json.dumps(inp, separators=(",", ":"))
+    cpu = get_cpu_count()
+    worker_urls = get_cluster_workers()
+    cluster_ex: HttpClusterExecutor | None = None
+    total_slots = cpu
+    if worker_urls:
+        local_ex = LocalExecutor(bin_path=str(FINALS_NEST_BIN), max_concurrent=cpu, threads_per_job=1)
+        cluster_ex = HttpClusterExecutor(worker_urls, local_fallback=local_ex, include_local=True)
+        remote_slots = sum(cluster_ex._cap.values())
+        total_slots = max(cpu, cpu + remote_slots)
+
+    pool_best: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
+    runs_count: dict[tuple[tuple[str, int], ...], int] = {}
+
+    # Hydrate cache hits across universe (instant re-planning when only max_plies/constraints change!)
+    init_queue: list[tuple[tuple[str, int], ...]] = []
+    cached_init_hits = 0
+    for rt in init_rts:
+        hit = get_cached_marker(inp, pattern_hash, dict(rt), direction_mode=direction_mode, piece_angles=piece_angles)
+        if hit is not None:
+            pool_best[rt] = hit
+            runs_count[rt] = 1
+            cached_init_hits += 1
+        else:
+            init_queue.append(rt)
+
+    # Also hydrate any cached 4..6 set mixes already discovered in prior runs
+    for v, rt in vec_to_rt_all.items():
+        if rt not in pool_best:
+            hit = get_cached_marker(inp, pattern_hash, dict(rt), direction_mode=direction_mode, piece_angles=piece_angles)
+            if hit is not None:
+                pool_best[rt] = hit
+                runs_count[rt] = 1
+
+    # Compute barrier-free Stage 1 wall-clock budget:
+    # - Fast unit tests (fast<0.5, polish<1.2): only run uncached init_queue (~0.5s)
+    # - Fast preset (0.85/3.0): ~7-12s async LP exploration + ~5s polish
+    # - Deep preset (1.8/8.0): ~19-24s async LP exploration (65-90 runs on 16T!) + ~10s polish
+    all_cached = len(init_queue) == 0 and cached_init_hits == len(init_rts)
+    enable_lp_loop = (
+        not all_cached
+        and effective_max_sets >= 2
+        and not (fast_time_sec < 0.5 and polish_time_sec < 1.2)
     )
-    fast_results = nest_markers_batch(
-        inp=inp,
-        ratios=cand_ratios,
-        direction_mode=direction_mode,
-        quality="fast",
-        time_limit_sec=fast_time_sec,
-        max_table_length=max_table_length,
-        threads_per_job=1,
-        pool_threads=get_cpu_count(),
-        piece_angles=piece_angles,
+    init_wave_est = (len(init_queue) / max(1, total_slots)) * max(0.35, float(fast_time_sec))
+    extra_lp_sec = (float(polish_time_sec) * 1.95) if enable_lp_loop else 0.0
+    explore_budget = max(init_wave_est * 1.15, init_wave_est + extra_lp_sec)
+    base_t = (
+        min(4.5, max(float(fast_time_sec) * 0.75, 0.32 * explore_budget * total_slots / max(1, len(init_queue))))
+        if enable_lp_loop
+        else float(fast_time_sec)
     )
+
+    if init_queue or enable_lp_loop:
+        _emit(
+            "phase_a",
+            20,
+            f"Đang chạy vòng khám phá phối cỡ & định giá LP bất đồng bộ ({total_slots} luồng)...",
+        )
+        t_stage1 = time.perf_counter()
+
+        def _stage1_left() -> float:
+            return explore_budget - (time.perf_counter() - t_stage1)
+
+        busy_rts: set[tuple[tuple[str, int], ...]] = set()
+        seed_seq = 0
+        # Pre-sort init_queue shortest-sets first (1-set mixes guarantee immediate LP feasibility!)
+        init_queue.sort(key=lambda rt: (sum(c for _, c in rt), rt))
+
+        def _pick_next_async_job() -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None] | None:
+            if init_queue:
+                rt = init_queue.pop(0)
+                n_pcs = _ratio_pieces(rt)
+                t_job = max(0.35, base_t * min(1.55, max(0.55, n_pcs / 45.0)))
+                return rt, t_job, None
+
+            if not enable_lp_loop or _stage1_left() < 1.35:
+                return None
+
+            done_rts = [
+                rt for rt, res in pool_best.items()
+                if max_table_length is None or float(res["length_mm"]) <= max_table_length + EPS
+            ]
+            if not done_rts:
+                return None
+
+            done_vecs = [tuple(dict(rt).get(s, 0) for s in sizes) for rt in done_rts]
+            vec_to_done = {done_vecs[i]: done_rts[i] for i in range(len(done_rts))}
+
+            A_eq = np.array(done_vecs, dtype=np.float64).T
+            c_lp = np.array([float(pool_best[rt]["length_mm"]) for rt in done_rts], dtype=np.float64)
+            lp_res = linprog(c_lp, A_eq=A_eq, b_eq=np.array(ord_vec, dtype=np.float64), method="highs")
+            if lp_res.status != 0 or lp_res.eqlin is None or lp_res.eqlin.marginals is None:
+                return None
+            prices = np.asarray(lp_res.eqlin.marginals, dtype=np.float64)
+            if float(np.sum(prices)) < 0.0:
+                prices = -prices
+
+            best_choice: tuple[float, tuple[tuple[str, int], ...], list[list[dict[str, Any]]] | None] | None = None
+            for v in universe_vecs:
+                rt = vec_to_rt_all[v]
+                if rt in busy_rts:
+                    continue
+                worth = float(sum(prices[i] * v[i] for i in range(D)))
+                if worth <= 1.0:
+                    continue
+                n_r = runs_count.get(rt, 0)
+                if v in vec_to_done:
+                    cur_L = float(pool_best[rt]["length_mm"])
+                    hope = 0.020 / ((1 + n_r) ** 0.6)
+                    score = (cur_L - worth) / worth - hope
+                    # Continue from best layout; every 3rd run starts fresh to escape local minima!
+                    stitch_src = [pool_best[rt]["placements"]] if (n_r % 3 != 0) else None
+                else:
+                    best_ab: tuple[float, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...]] | None = None
+                    for a_v in done_vecs:
+                        b_v = tuple(v[i] - a_v[i] for i in range(D))
+                        if min(b_v) >= 0 and b_v in vec_to_done:
+                            a_rt, b_rt = vec_to_done[a_v], vec_to_done[b_v]
+                            est_L = float(pool_best[a_rt]["length_mm"]) + float(pool_best[b_rt]["length_mm"])
+                            if best_ab is None or est_L < best_ab[0]:
+                                best_ab = (est_L, a_rt, b_rt)
+                    if best_ab is None:
+                        continue
+                    est_L, a_rt, b_rt = best_ab
+                    if max_table_length is not None and est_L > max_table_length * 1.06:
+                        continue
+                    hope = 0.022 / ((1 + n_r) ** 0.6)
+                    score = (est_L - worth) / worth - hope
+                    stitch_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
+
+                if best_choice is None or score < best_choice[0]:
+                    best_choice = (score, rt, stitch_src)
+
+            if best_choice is None:
+                return None
+
+            _, chosen_rt, stitch_src = best_choice
+            n_r = runs_count.get(chosen_rt, 0)
+            n_pcs = _ratio_pieces(chosen_rt)
+            t_raw = max(1.4, base_t * 1.25) * max(0.6, min(1.5, n_pcs / 50.0)) * (1.0 + 0.35 * n_r)
+            t_job = min(_stage1_left() - 0.25, t_raw)
+            if t_job < 1.1:
+                return None
+            return chosen_rt, t_job, stitch_src
+
+        active_futs: dict[Any, tuple[tuple[str, int], ...]] = {}
+        with ThreadPoolExecutor(max_workers=max(1, total_slots)) as pool:
+            while True:
+                while len(active_futs) < total_slots:
+                    if not init_queue and (not enable_lp_loop or _stage1_left() <= 1.35):
+                        break
+                    nxt = _pick_next_async_job()
+                    if nxt is None:
+                        break
+                    rt, t_job, st_blocks = nxt
+                    seed_seq += 1
+                    busy_rts.add(rt)
+                    fut = pool.submit(
+                        nest_one_marker_direct,
+                        inp,
+                        inp_str,
+                        pattern_hash,
+                        dict(rt),
+                        direction_mode,
+                        t_job,
+                        1,
+                        1000 + seed_seq * 17,
+                        piece_angles,
+                        st_blocks,
+                        "fast",
+                        True,
+                        cluster_ex,
+                    )
+                    active_futs[fut] = rt
+
+                if not active_futs:
+                    break
+
+                done_set, _ = wait(active_futs.keys(), return_when=FIRST_COMPLETED)
+                for fut in done_set:
+                    rt = active_futs.pop(fut)
+                    busy_rts.discard(rt)
+                    runs_count[rt] = runs_count.get(rt, 0) + 1
+                    try:
+                        res = fut.result()
+                    except Exception:
+                        res = None
+                    if res is not None and (rt not in pool_best or float(res["length_mm"]) < float(pool_best[rt]["length_mm"])):
+                        pool_best[rt] = res
 
     # Filter out candidates exceeding user's max_table_length
     valid_rt_list: list[tuple[tuple[str, int], ...]] = []
     valid_vecs: list[list[int]] = []
     valid_lengths: list[float] = []
 
-    for r in cand_ratios:
-        rt = ratio_to_tuple(r)
-        if rt not in fast_results or rt in valid_rt_list:
-            continue
-        L_mm = float(fast_results[rt]["length_mm"])
+    for rt, res in pool_best.items():
+        L_mm = float(res["length_mm"])
         if max_table_length is not None and L_mm > max_table_length + EPS:
             continue
         valid_rt_list.append(rt)
@@ -504,21 +737,21 @@ def run_cut_order_plan(
     for s_idx, sz in enumerate(sizes):
         if not any(v[s_idx] > 0 for v in valid_vecs):
             single_rt = ((sz, 1),)
-            single_L = fast_results.get(single_rt, {}).get("length_mm", 0.0)
+            single_L = pool_best.get(single_rt, {}).get("length_mm", 0.0)
             raise ValueError(
                 f"Không thể lập kế hoạch với chiều dài bàn cắt {max_table_length:g} mm: "
                 f"chỉ riêng 1 bộ cỡ {sz} đã dài tối thiểu {single_L:.1f} mm."
             )
 
     # ------------------------------------------------------------------
-    # PHASE B: MILP Optimization for 3 Distinct Cutting Plan Strategies
+    # PHASE B2: MILP Optimization for 3 Distinct Cutting Plan Strategies
     # ------------------------------------------------------------------
     _emit("phase_b", 58, f"Đang tối ưu MILP (HiGHS) trên {len(valid_rt_list)} sơ đồ hợp lệ...")
     K = len(valid_rt_list)
     L_arr = np.array(valid_lengths, dtype=np.float64)
     ones_y = np.ones(K, dtype=np.float64)
 
-    # Plan 1: Pure Fabric Efficiency
+    # Plan 1: Pure Fabric Efficiency (with zero-loss <= 5 mm tie-break to remove redundant marker splits)
     sol1 = _solve_milp_instance(
         sizes,
         ord_vec,
@@ -531,27 +764,62 @@ def run_cut_order_plan(
         raise ValueError("MILP không tìm được lời giải khớp chính xác đơn hàng với các ràng buộc đã nhập.")
 
     plies1, f_opt, m1 = sol1
+    if m1 > 1:
+        tie_sol = _solve_milp_instance(
+            sizes,
+            ord_vec,
+            valid_vecs,
+            valid_lengths,
+            cost_p=(1e-5 / max(f_opt, 1.0)) * L_arr,
+            cost_y=ones_y,
+            max_fabric=f_opt + 5.0,
+            time_limit=1.2,
+            mip_rel_gap=1e-4,
+        )
+        if tie_sol is not None and tie_sol[2] < m1:
+            sol1 = tie_sol
+            plies1, f_opt, m1 = sol1
+
     sig1 = tuple(plies1)
     sup1 = frozenset(k for k, p in enumerate(plies1) if p > 0)
 
-    # Plan 2: Balanced Efficiency & Marker Count (Pareto intermediate)
+    # Plan 2: Balanced Efficiency & Marker Count (Pareto clean-up removing 1-ply tails within tiny fabric tol)
     sol2 = None
-    for lam_frac in (0.004, 0.008, 0.015, 0.025, 0.045, 0.08):
+    tiny_fab_w = (1e-6 / max(f_opt, 1.0)) * L_arr
+    for tol in (0.001, 0.003, 0.008, 0.02, 0.045):
         cand = _solve_milp_instance(
             sizes,
             ord_vec,
             valid_vecs,
             valid_lengths,
-            cost_p=L_arr,
-            cost_y=(lam_frac * f_opt) * ones_y,
+            cost_p=tiny_fab_w,
+            cost_y=ones_y,
+            max_fabric=f_opt * (1.0 + tol),
+            time_limit=1.2,
+            mip_rel_gap=1e-4,
         )
-        if cand is not None and tuple(cand[0]) != sig1:
-            # Prefer a candidate with strictly fewer markers than Plan 1 if available
-            if cand[2] < m1:
-                sol2 = cand
-                break
-            if sol2 is None:
-                sol2 = cand
+        if cand is not None and tuple(cand[0]) != sig1 and cand[2] < m1:
+            sol2 = cand
+            break
+
+    if sol2 is None:
+        for lam_frac in (0.004, 0.008, 0.015, 0.025, 0.045, 0.08):
+            cand = _solve_milp_instance(
+                sizes,
+                ord_vec,
+                valid_vecs,
+                valid_lengths,
+                cost_p=L_arr,
+                cost_y=(lam_frac * f_opt) * ones_y,
+                time_limit=1.2,
+                mip_rel_gap=1e-4,
+            )
+            if cand is not None and tuple(cand[0]) != sig1:
+                if cand[2] < m1:
+                    sol2 = cand
+                    break
+                if sol2 is None:
+                    sol2 = cand
 
     if sol2 is None and m1 > 1:
         sol2 = _solve_milp_instance(
@@ -562,6 +830,8 @@ def run_cut_order_plan(
             cost_p=L_arr,
             cost_y=1e-2 * ones_y,
             max_markers=m1 - 1,
+            time_limit=1.5,
+            mip_rel_gap=1e-4,
         )
     if sol2 is None:
         # Guarantee distinct alternative via no-good cut on Plan 1
@@ -573,6 +843,8 @@ def run_cut_order_plan(
             cost_p=L_arr,
             cost_y=(0.01 * f_opt) * ones_y,
             excluded_marker_sets=[sup1],
+            time_limit=1.5,
+            mip_rel_gap=1e-4,
         )
 
     # Plan 3: Minimal Markers (Good Efficiency)
@@ -595,6 +867,8 @@ def run_cut_order_plan(
             cost_p=tiny_fab_weight,
             cost_y=ones_y,
             max_fabric=max_f,
+            time_limit=1.2,
+            mip_rel_gap=1e-4,
         )
         if cand is not None and tuple(cand[0]) not in used_sigs:
             sol3 = cand
@@ -613,6 +887,8 @@ def run_cut_order_plan(
                 cost_y=ones_y,
                 max_fabric=max_f,
                 excluded_marker_sets=used_sups,
+                time_limit=1.2,
+                mip_rel_gap=1e-4,
             )
             if cand is not None and tuple(cand[0]) not in used_sigs:
                 sol3 = cand
@@ -646,7 +922,7 @@ def run_cut_order_plan(
     ]
 
     # ------------------------------------------------------------------
-    # PHASE C: Deep Polish on Unique Winning Markers
+    # PHASE C: Impact-Weighted Hybrid Warm-Start Multi-Thread Polish
     # ------------------------------------------------------------------
     winning_rts: list[tuple[tuple[str, int], ...]] = []
     for _, _, _, (plies, _, _) in raw_plans:
@@ -654,38 +930,76 @@ def run_cut_order_plan(
             if p > 0 and valid_rt_list[k] not in winning_rts:
                 winning_rts.append(valid_rt_list[k])
 
-    # Check if any large winning marker (>= 6 sets) can also benefit from `--stitch` Seam-Zipping
-    # using two already-solved smaller markers in `fast_results` (e.g. 4+4=8 or 7+7=14)!
+    # Compute Plan 1 fabric share so high-ply backbone markers get deep polish while 1-ply tails &
+    # secondary-plan-only markers don't starve Plan 1 of wall time or threads!
+    plan1_shares: dict[tuple[tuple[str, int], ...], float] = {}
+    for k, p in enumerate(plies1):
+        if p > 0:
+            rt = valid_rt_list[k]
+            plan1_shares[rt] = (valid_lengths[k] * p) / max(f_opt, 1.0)
+
+    polish_times: dict[tuple[tuple[str, int], ...], float] = {}
     stitch_map: dict[tuple[tuple[str, int], ...], list[list[dict[str, Any]]]] = {}
-    cached_rts = list(fast_results.keys())
+    cached_rts = list(pool_best.keys())
+
+    # Sort winning markers highest Plan-1 fabric impact first so critical markers run first
+    winning_rts.sort(key=lambda rt: -plan1_shares.get(rt, 0.0))
+
     for rt in winning_rts:
+        share = plan1_shares.get(rt, 0.0)
+        if share >= 0.15:
+            polish_times[rt] = float(polish_time_sec) * 1.15
+        elif share >= 0.05:
+            polish_times[rt] = float(polish_time_sec) * 0.85
+        else:
+            # Tiny <5% tail or Plan 2/3-only marker: quick polish (still >=2T warm+fresh!)
+            polish_times[rt] = max(1.2, min(2.5, float(polish_time_sec) * 0.35))
+
+        # Default to 1-block warm-start (even threads warm-start + stitch_floor, odd threads fresh LBF!)
+        cur_L = float(pool_best[rt]["length_mm"])
+        stitch_src = [pool_best[rt]["placements"]]
+
+        # For large markers (>= 6 sets), check if a strictly cheaper 2-block seam-zip exists
         tot_s = sum(c for _, c in rt)
-        if tot_s < 6:
-            continue
-        r_dict = dict(rt)
-        best_pair = None
-        best_pair_eff = -1.0
-        for a_rt in cached_rts:
-            a_s = sum(c for _, c in a_rt)
-            if a_s < 2 or a_s >= tot_s:
-                continue
-            a_d = dict(a_rt)
-            rem = {s: r_dict.get(s, 0) - a_d.get(s, 0) for s in set(r_dict) | set(a_d)}
-            if any(v < 0 for v in rem.values()):
-                continue
-            b_rt = ratio_to_tuple(rem)
-            if b_rt in fast_results:
-                eff = 0.5 * (float(fast_results[a_rt]["efficiency_pct"]) + float(fast_results[b_rt]["efficiency_pct"]))
-                if eff > best_pair_eff:
-                    best_pair_eff = eff
-                    best_pair = (a_rt, b_rt)
-        if best_pair is not None:
-            stitch_map[rt] = [fast_results[best_pair[0]]["placements"], fast_results[best_pair[1]]["placements"]]
+        if tot_s >= 6:
+            r_dict = dict(rt)
+            best_pair_L = cur_L
+            for a_rt in cached_rts:
+                a_s = sum(c for _, c in a_rt)
+                if a_s < 2 or a_s >= tot_s:
+                    continue
+                a_d = dict(a_rt)
+                rem = {s: r_dict.get(s, 0) - a_d.get(s, 0) for s in set(r_dict) | set(a_d)}
+                if any(v < 0 for v in rem.values()):
+                    continue
+                b_rt = ratio_to_tuple(rem)
+                if b_rt in pool_best:
+                    pair_L = float(pool_best[a_rt]["length_mm"]) + float(pool_best[b_rt]["length_mm"])
+                    if pair_L < best_pair_L:
+                        best_pair_L = pair_L
+                        stitch_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
+        stitch_map[rt] = stitch_src
+
+    # Always allocate >= 2 threads/job when cpu >= 4 so finals-nest activates Hybrid Warm-Start
+    # (even threads) + Fresh LBF (odd threads) AND utilizes 100% of CPU cores!
+    cpu = get_cpu_count()
+    n_win = max(1, len(winning_rts))
+    if cpu >= 4:
+        if n_win == 1:
+            pol_threads_per_job = min(4, cpu)
+        elif n_win == 2:
+            pol_threads_per_job = min(4, max(2, cpu // 2))
+        else:
+            pol_threads_per_job = min(4, max(2, cpu // min(n_win, 3)))
+        pol_pool_threads = max(1, cpu // pol_threads_per_job)
+    else:
+        pol_threads_per_job = 1
+        pol_pool_threads = max(1, min(n_win, cpu))
 
     _emit(
         "phase_c",
         72,
-        f"Đang tinh chỉnh sâu (Polish + LP2) {len(winning_rts)} sơ đồ thắng cuộc bằng finals-nest...",
+        f"Đang tinh chỉnh sâu (Hybrid Warm-Start + Fresh {pol_threads_per_job}T + NFP180 + LP2) {len(winning_rts)} sơ đồ...",
     )
     polished_map = nest_markers_batch(
         inp=inp,
@@ -693,24 +1007,26 @@ def run_cut_order_plan(
         direction_mode=direction_mode,
         quality="polish",
         time_limit_sec=polish_time_sec,
+        time_limits_map=polish_times,
         max_table_length=max_table_length,
-        threads_per_job=min(4, max(1, get_cpu_count() // max(1, min(len(winning_rts), 4)))),
-        pool_threads=min(len(winning_rts), max(1, get_cpu_count() // 2)),
+        threads_per_job=pol_threads_per_job,
+        pool_threads=pol_pool_threads,
         piece_angles=piece_angles,
         stitch_map=stitch_map or None,
+        seed_offset=500,
     )
 
-    # Keep strictly better valid layout between fast & polish (and merge into full pool for post-polish MILP!)
-    best_nested: dict[tuple[tuple[str, int], ...], dict[str, Any]] = dict(fast_results)
+    # Keep strictly better valid layout between pool_best & polish (and merge for post-polish MILP!)
+    best_nested: dict[tuple[tuple[str, int], ...], dict[str, Any]] = dict(pool_best)
     for rt in winning_rts:
-        fast_m = fast_results[rt]
+        prev_m = pool_best[rt]
         pol_m = polished_map.get(rt)
-        chosen = fast_m
+        chosen = prev_m
         if pol_m is not None:
             pol_L = float(pol_m["length_mm"])
-            fast_L = float(fast_m["length_mm"])
+            prev_L = float(prev_m["length_mm"])
             within_limit = max_table_length is None or pol_L <= max_table_length + EPS
-            if within_limit and pol_L <= fast_L:
+            if within_limit and pol_L <= prev_L:
                 chosen = pol_m
         best_nested[rt] = chosen
 
@@ -727,8 +1043,20 @@ def run_cut_order_plan(
     )
     if re_sol is not None:
         re_plies, re_fab, re_m = re_sol
-        # Only adopt if all used markers are already in best_nested (always true since best_nested >= fast_results)
-        # and total fabric strictly beats all pre-polish plans
+        if re_m > 1:
+            re_tie = _solve_milp_instance(
+                sizes,
+                ord_vec,
+                valid_vecs,
+                updated_lengths,
+                cost_p=(1e-5 / max(re_fab, 1.0)) * L_upd,
+                cost_y=ones_y,
+                max_fabric=re_fab + 5.0,
+                time_limit=1.2,
+                mip_rel_gap=1e-4,
+            )
+            if re_tie is not None and re_tie[2] < re_m:
+                re_plies, re_fab, re_m = re_tie
         prev_best_fab = min(
             sum(float(best_nested[valid_rt_list[k]]["length_mm"]) * p for k, p in enumerate(plies) if p > 0)
             for _, _, _, (plies, _, _) in raw_plans
@@ -887,7 +1215,7 @@ def run_cut_order_plan(
             "max_table_length": max_table_length,
         },
         "proposed_limits": proposed_limits,
-        "candidates_evaluated": len(cand_ratios),
+        "candidates_evaluated": len(pool_best),
         "candidates_valid": len(valid_rt_list),
         "recommended_plan_id": best_plan["plan_id"],
         "runtime_seconds": round(elapsed_sec, 3),
