@@ -318,6 +318,8 @@ struct SolveRequest {
     stale_sec: Option<f64>,
     #[serde(default)]
     profile: Option<String>,
+    #[serde(default)]
+    symmetry: Option<String>,
 }
 
 fn default_mode() -> String {
@@ -422,6 +424,11 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, String>
     if let Some(prof) = &req.profile {
         if !prof.is_empty() {
             cmd.arg("--profile").arg(prof);
+        }
+    }
+    if let Some(sym) = &req.symmetry {
+        if !sym.is_empty() {
+            cmd.arg("--symmetry").arg(sym);
         }
     }
 

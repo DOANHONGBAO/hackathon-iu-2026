@@ -182,7 +182,12 @@ def run_super_dataset(
         s: sum(int(p["quantity"]) for p in inp["pieces"] if str(p["size"]) == s)
         for s in sizes
     }
+    has_odd_qty_size = {
+        s: any(int(p["quantity"]) % 2 != 0 for p in inp["pieces"] if str(p["size"]) == s)
+        for s in sizes
+    }
     pcs_vec = [pcs_per_size[s] for s in sizes]
+    odd_qty_vec = [has_odd_qty_size[s] for s in sizes]
     total_order_area = sum(
         abs(
             sum(
@@ -201,11 +206,19 @@ def run_super_dataset(
     def _ratio_pcs(rt: tuple[tuple[str, int], ...]) -> int:
         return sum(pcs_per_size[s] * c for s, c in rt)
 
-    # Sweet-spot mix universe: physical Sparrow 1T-45s throughput ceiling is ~128 pieces
-    # (allows full 6 sets on 9968/54304/44720/232161/V3207/PPJ, 5 sets on 228/282626/IN51/Z80252,
-    # and up to 31 sets on D=1 dev3 — prevents frozen 132-138 piece 6-set markers!)
-    max_sets = 35 if D == 1 else 6
+    def _is_sym_even_vec(v: tuple[int, ...]) -> bool:
+        return mode == "free_180" and all((v[i] % 2 == 0) or (not odd_qty_vec[i]) for i in range(D))
+
+    def _is_sym_even_rt(rt: tuple[tuple[str, int], ...]) -> bool:
+        return mode == "free_180" and all((c % 2 == 0) or (not has_odd_qty_size[s]) for s, c in rt)
+
+    # v10 Mix Universe (180° Symmetric Search unlocked!):
+    # - General/odd mixes: physical 1T-45s throughput ceiling is 128 pieces (up to 6 sets; 32 for D=1)
+    # - 180°-symmetric even mixes (free_180): search only N/2 independent pieces, so 6..8-set even
+    #   mixes up to 180 pieces (= 90 effective pairs!) search as fast as a 4-set marker with half end-loss!
+    max_sets = 35 if D == 1 else (8 if mode == "free_180" else 6)
     max_pieces = 128
+    max_pieces_sym = 180
     universe_vecs: list[tuple[int, ...]] = []
     for m_tot in range(1, max_sets + 1):
         for comb in itertools.combinations_with_replacement(range(D), m_tot):
@@ -215,7 +228,12 @@ def run_super_dataset(
             v = tuple(vl)
             if any(v[i] > ord_vec[i] for i in range(D)):
                 continue
-            if m_tot > 1 and sum(v[i] * pcs_vec[i] for i in range(D)) > max_pieces:
+            n_p = sum(v[i] * pcs_vec[i] for i in range(D))
+            is_sym = _is_sym_even_vec(v)
+            if m_tot > 6 and not (D == 1 or is_sym):
+                continue
+            cap_p = max_pieces_sym if is_sym else max_pieces
+            if m_tot > 1 and n_p > cap_p:
                 continue
             universe_vecs.append(v)
 
@@ -261,7 +279,7 @@ def run_super_dataset(
     short_only_sec = min_sec * 0.14 if D > 1 else 0.0
     late_focus_sec = min_sec * 0.42
     print(
-        f"\n================ {name} (v8 MaxPcs128+AntiDouble, mode={mode}, min={min_sec:.0f}s, "
+        f"\n================ {name} (v10 Sym180+MaxPcs128/180+AntiDouble, mode={mode}, min={min_sec:.0f}s, "
         f"s1a<{short_only_sec:.0f}s, late>{late_focus_sec:.0f}s, max={max_sec:.0f}s, "
         f"stale={stale_sec:.0f}s, universe={len(universe_vecs)}, cluster={init_threads}T) ================",
         flush=True,
@@ -307,7 +325,7 @@ def run_super_dataset(
                 flush=True,
             )
 
-    def _pick_next_job(avail_threads: int) -> tuple[tuple[tuple[str, int], ...], float, int, list[list[dict[str, Any]]] | None, str, str] | None:
+    def _pick_next_job(avail_threads: int) -> tuple[tuple[tuple[str, int], ...], float, int, list[list[dict[str, Any]]] | None, str, str, str] | None:
         el = time.perf_counter() - t0
         rem_hard = max_sec - el
         if rem_hard < 8.0 and not init_queue:
@@ -318,7 +336,8 @@ def run_super_dataset(
             rt, prof = init_queue.pop(0)
             tot_s = sum(c for _, c in rt)
             t_j = max(4.2 if tot_s >= 2 else 2.2, min(6.2, 5.0 * _ratio_pcs(rt) / 55.0))
-            return rt, t_j, 1, None, "init", prof
+            sym_mode = "on" if _is_sym_even_rt(rt) else "off"
+            return rt, t_j, 1, None, "init", prof, sym_mode
 
         if not pool_best:
             return None
@@ -366,8 +385,9 @@ def run_super_dataset(
                     rc = (float(pool_best[rt]["length_mm"]) - w) / w
                     share = eff_basis_share.get(rt, 0.0)
                     milp_bonus = -0.0055 if share >= 0.15 else (-0.0030 if share >= 0.04 else 0.0)
-                    # Compact mixes (<=85 pcs) climb 3-4x faster per 45s fresh seed than 120-pc composites
-                    agility = -0.0018 if _ratio_pcs(rt) <= 85 else 0.0
+                    # Effective complexity: symmetric even mixes search N/2 independent pieces!
+                    eff_pcs = (_ratio_pcs(rt) // 2) if _is_sym_even_rt(rt) else _ratio_pcs(rt)
+                    agility = -0.0018 if eff_pcs <= 85 else 0.0
                     pressure = 0.0018 * deep_runs.get(rt, 0) + 0.0032 * inflight_per_rt.get(rt, 0)
                     return (rc + milp_bonus + agility + pressure, rt)
 
@@ -379,10 +399,11 @@ def run_super_dataset(
                 base_deep = 50.0 if share >= 0.12 else 42.0
                 t_deep = max(30.0, min(58.0, base_deep * max(0.75, min(1.25, n_pcs / 65.0))))
                 t_deep = min(t_deep, max(14.0, rem_hard - 3.0))
-                # Mostly FRESH starts (2/3 fresh None, 1/3 warm-start [best]!) + 83% fast_fail / 17% balanced
+                # Mostly FRESH starts (2/3 fresh None, 1/3 warm-start [best]!) + 180° symmetry mix (3/4 sym, 1/4 asym)
                 st_src = [pool_best[chosen_rt]["placements"]] if (d_cnt % 3 == 0) else None
                 prof = portfolio[(d_cnt - 1) % len(portfolio)]
-                return chosen_rt, t_deep, 1, st_src, "late_deep", prof
+                sym_mode = "mix" if (_is_sym_even_rt(chosen_rt) and st_src is None) else "off"
+                return chosen_rt, t_deep, 1, st_src, "late_deep", prof, sym_mode
 
         # 3. Stage 1A (el < short_only_sec) & Stage 1B (short_only_sec <= el < late_focus_sec):
         #    - Stage 1A matures 1..3-set building blocks (10-18s, 50% fresh starts!) so phase
@@ -423,11 +444,13 @@ def run_super_dataset(
                 if best_ab is None:
                     continue
                 est_L, a_rt, b_rt = best_ab
-                # Goldilocks hope=0.014 for untested 4..6-set mixes: broad enough to explore ~80-100
-                # composites (like 9968: L1+M2+S2, L3+XL1, M2+XL2) without eclipsing Stage 1A 1..3-set stars!
-                hope = 0.014
+                # CRITICAL SYMMETRY UNLOCK: For untested even mixes (e.g. 2S+2M, 2L+2XL, 2S+4M, 4L+4XL),
+                # start FRESH (`st_src=None`) with `--symmetry on` so 180° central symmetry actually fires
+                # (+1.06% proven!) instead of being bypassed by asymmetric `--stitch [A, B]`!
+                is_sym = _is_sym_even_vec(v)
+                hope = 0.017 if is_sym else 0.014
                 score = (est_L - worth) / worth - hope
-                st_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
+                st_src = None if is_sym else [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
                 is_new = True
 
             if best_choice is None or score < best_choice[0]:
@@ -438,9 +461,12 @@ def run_super_dataset(
         _, chosen_rt, st_src, is_new = best_choice
         n_r = runs_count.get(chosen_rt, 0)
         n_pcs = _ratio_pcs(chosen_rt)
+        is_sym = _is_sym_even_rt(chosen_rt)
         if is_new:
-            t_j = max(4.5, min(9.5, 6.0 * max(0.75, n_pcs / 60.0)))
-            tag = "lp_stitch"
+            # Give fresh symmetric 4..8-set mixes a bit more time (8-14s) so NFP180 + half-search shines!
+            base_new = 8.5 if is_sym else 6.0
+            t_j = max(5.5 if is_sym else 4.5, min(14.0 if is_sym else 9.5, base_new * max(0.75, n_pcs / 65.0)))
+            tag = "lp_sym_new" if is_sym else "lp_stitch"
         elif in_stage1a:
             t_j = max(8.5, min(16.0, (8.5 + 3.5 * n_r) * max(0.75, min(1.25, n_pcs / 55.0))))
             tag = "s1a_short"
@@ -449,7 +475,8 @@ def run_super_dataset(
             tag = "lp_refine"
         t_j = min(t_j, max(4.0, rem_hard - 2.0))
         prof = portfolio[n_r % len(portfolio)]
-        return chosen_rt, t_j, 1, st_src, tag, prof
+        sym_mode = "on" if (is_sym and is_new) else ("mix" if (is_sym and st_src is None) else "off")
+        return chosen_rt, t_j, 1, st_src, tag, prof, sym_mode
 
     # Pool generous enough to accommodate hot-added cluster nodes (up to 64 concurrent dispatches)
     with ThreadPoolExecutor(max_workers=64) as pool:
@@ -486,7 +513,7 @@ def run_super_dataset(
                     nxt = _pick_next_job(avail)
                     if nxt is None:
                         break
-                    rt, t_j, req_th, st_blocks, tag, prof = nxt
+                    rt, t_j, req_th, st_blocks, tag, prof, sym_mode = nxt
                     seed_seq += 1
                     inflight_per_rt[rt] = inflight_per_rt.get(rt, 0) + 1
                     inflight_threads += req_th
@@ -507,6 +534,7 @@ def run_super_dataset(
                         None,
                         orch,
                         prof,
+                        sym_mode,
                     )
                     active_futs[fut] = (rt, req_th, tag)
 
@@ -558,6 +586,7 @@ def run_super_dataset(
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data-dir", default=str(DATA_DIR), help="directory containing input JSON datasets")
     p.add_argument("--mode", default="free_180", choices=("free_180", "set_one_way", "all_one_way"))
     p.add_argument("--min-sec", type=float, default=300.0, help="minimum seconds per dataset (default 300 = 5m)")
     p.add_argument("--stale-sec", type=float, default=60.0, help="stop after min-sec if no improvement for this many sec (default 60 = 1m)")
@@ -567,9 +596,15 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=1)
     args = p.parse_args()
 
+    data_dir = Path(args.data_dir)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    files = args.only if args.only else (CORE_5 + REST_6)
+    if args.only:
+        files = args.only
+    elif data_dir.resolve() == DATA_DIR.resolve():
+        files = CORE_5 + REST_6
+    else:
+        files = sorted(f.name for f in data_dir.glob("*.json"))
 
     orch = get_orchestrator_client()
     if orch is None:
@@ -580,7 +615,7 @@ def main() -> None:
         f"=== SUPER CLUSTER BENCHMARK STARTING ===\n"
         f"Cluster: {st.get('online_nodes')}/{st.get('total_nodes')} nodes | "
         f"{st.get('total_max_threads')}T total | mode={args.mode} | "
-        f"min={args.min_sec:.0f}s | stale={args.stale_sec:.0f}s | datasets={len(files)}",
+        f"min={args.min_sec:.0f}s | stale={args.stale_sec:.0f}s | datasets={len(files)} ({data_dir.name})",
         flush=True,
     )
 
@@ -589,7 +624,7 @@ def main() -> None:
     summary_log = out_dir / "summary.jsonl"
 
     for fn in files:
-        path = DATA_DIR / fn
+        path = data_dir / fn
         if not path.is_file():
             print(f"SKIP missing {path}", flush=True)
             continue

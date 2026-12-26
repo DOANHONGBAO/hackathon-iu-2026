@@ -75,7 +75,14 @@ impl SeparatorWorker {
                 } else {
                     self.move_item(pk, new_dt)
                 };
-                if let Some(q) = q { let im = self.ct.period.unwrap().image(self.prob.layout().placed_items()[new_pk].d_transf()); self.move_item(q, im); }
+                if let Some(q) = q {
+                    let dt = self.prob.layout().placed_items()[new_pk].d_transf();
+                    let im = match self.ct.period {
+                        Some(p) => p.image(dt),
+                        None => flat_image(self.prob.layout(), dt),
+                    };
+                    self.move_item(q, im);
+                }
                 crate::prof::add(6, t);
                 total_moves += 1;
                 total_evals += n_evals;
@@ -146,8 +153,34 @@ impl AddAssign for SepStats {
     }
 }
 
+thread_local! {
+    /// true while this thread keeps a (non-repeating) strip 180-degree symmetric about its centre
+    pub static FLAT_SYM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Image of a pose under the 180-degree rotation about the centre of the strip
+pub fn flat_image(l: &jagua_rs::entities::Layout, dt: DTransformation) -> DTransformation {
+    let b = l.container().outer_cd().bbox();
+    let (x, y) = dt.translation();
+    let r = if dt.rotation().cos() > 0.0 { std::f32::consts::PI } else { 0.0 };
+    DTransformation::new(r, (b.x_min + b.x_max - x, b.y_min + b.y_max - y))
+}
+
+/// How far apart two poses at 0 or 180 degrees are (mm)
+pub fn flat_dist(a: DTransformation, b: DTransformation) -> f32 {
+    let ((ax, ay), (bx, by)) = (a.translation(), b.translation());
+    (ax - bx).abs() + (ay - by).abs() + if a.rotation().cos() * b.rotation().cos() < 0.0 { 1e6 } else { 0.0 }
+}
+
 /// The item that sits on the 180-degree image of `pk` (same piece type, closest pose); None when no symmetry is kept
 pub fn partner(l: &jagua_rs::entities::Layout, ct: &CollisionTracker, pk: PItemKey) -> Option<PItemKey> {
+    if ct.period.is_none() {
+        if !FLAT_SYM.get() { return None; }
+        let me = &l.placed_items()[pk];
+        let im = flat_image(l, me.d_transf());
+        return l.placed_items().iter().filter(|(k, o)| *k != pk && o.item().idx() == me.item().idx())
+            .map(|(k, o)| (flat_dist(im, o.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 < 0.5).map(|x| x.1);
+    }
     let p = ct.period.filter(|p| p.sym_h > 0.0)?;
     let me = &l.placed_items()[pk];
     let im = p.image(me.d_transf());

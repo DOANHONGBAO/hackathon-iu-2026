@@ -38,6 +38,44 @@ impl Terminator for DeadlineTerm {
     fn timeout_at(&self) -> Option<Instant> { Some(self.end) }
 }
 
+struct SymGuard;
+impl Drop for SymGuard {
+    fn drop(&mut self) {
+        sparrow::optimizer::worker::FLAT_SYM.set(false);
+    }
+}
+
+/// After a disruption: put the partner of every piece that moved back on its 180-degree image.
+fn restore_symmetry(sep: &mut Separator, before: &[(usize, DTransformation)]) {
+    use sparrow::optimizer::worker::{flat_dist, flat_image};
+    let items: Vec<(PItemKey, usize, DTransformation, bool)> = sep.prob.layout().placed_items().iter().map(|(k, p)| {
+        let (i, dt) = (p.item().idx(), p.d_transf());
+        (k, i, dt, !before.iter().any(|(j, d)| *j == i && flat_dist(*d, dt) < 0.01))
+    }).collect();
+    let mut open = vec![true; items.len()];
+    for a in 0..items.len() {
+        if !open[a] { continue; }
+        let im = flat_image(sep.prob.layout(), items[a].2);
+        if let Some(b) = (0..items.len()).find(|&b| b != a && open[b] && items[b].1 == items[a].1 && flat_dist(im, items[b].2) < 0.5) {
+            open[a] = false;
+            open[b] = false;
+        }
+    }
+    let mut rest: Vec<usize> = (0..items.len()).filter(|&i| open[i]).collect();
+    rest.sort_by_key(|&i| (items[i].1, !items[i].3));
+    let mut i = 0;
+    while i + 1 < rest.len() {
+        let t = items[rest[i]].1;
+        let n = rest[i..].iter().take_while(|&&r| items[r].1 == t).count();
+        for h in 0..n / 2 {
+            let (lead, follow) = (rest[i + h], rest[i + n - 1 - h]);
+            let im = flat_image(sep.prob.layout(), items[lead].2);
+            sep.move_item(items[follow].0, im);
+        }
+        i += n;
+    }
+}
+
 /// Localized LNS destroy-repair: rip 5–14% of unlocked pieces near a colliding piece and reinsert greedily.
 fn lns_disrupt(task: &MarkerTask, sep: &mut Separator) {
     let n_total = sep.prob.layout().placed_items().len();
@@ -112,7 +150,7 @@ enum SearchProfile {
 impl SearchProfile {
     fn from_arg(s: &str, wid: usize) -> Self {
         match s {
-            "fast_fail" | "fast" => Self::FastFail,
+            "fast_fail" | "fast" | "coherent" | "all_zero" => Self::FastFail,
             "balanced" | "bal" => Self::Balanced,
             "thorough" | "deep" => Self::Thorough,
             _ => match wid % 4 {
@@ -133,7 +171,10 @@ fn run_single_worker(
     budget_sec: f32,
     stale_sec: Option<f32>,
     profile: SearchProfile,
+    sym_arg: bool,
 ) -> Result<WorkerResult> {
+    let _sym_guard = SymGuard;
+    sparrow::optimizer::worker::FLAT_SYM.set(false);
     let t0 = Instant::now();
     let has_locked = !task.locked.is_empty();
     let use_stitch = stitch_blocks.is_some() && !has_locked;
@@ -167,6 +208,7 @@ fn run_single_worker(
     let mut prob: SPProblem;
     let mut locked_pks: Vec<PItemKey> = vec![];
     let mut seam_xs: Vec<f32> = vec![];
+    let mut sym = false;
     // Guaranteed exact floor from stitched sub-blocks so stitch NEVER degrades below L(A) + L(B)!
     let mut stitch_floor: Option<(Vec<ExactPiece>, Vec<usize>, f64)> = None;
 
@@ -187,6 +229,12 @@ fn run_single_worker(
         }
     } else {
         plan = task.variant_plan(worker_id);
+        sym = sym_arg
+            && !has_locked
+            && task.mode == OrientMode::Free180
+            && plan.demands.iter().all(|d| d % 2 == 0)
+            && task.marker_items.iter().all(|m| m.fixed_rot180.is_none());
+        sparrow::optimizer::worker::FLAT_SYM.set(sym);
         let init_w = (area_lb * 1.55).max(min_locked_x + 50.0).max(500.0);
         // Fast LBF: 10x faster startup on big markers (100 samples + 1 coord descent instead of 1000 + 3!)
         let lbf_cfg = if task.total_pieces <= 45 {
@@ -194,20 +242,41 @@ fn run_single_worker(
         } else {
             SampleConfig { n_container_samples: 100, n_focussed_samples: 0, n_coord_descents: 1 }
         };
-        let mut lbf = LBFBuilder::new(
-            task.sp_instance(&plan, init_w),
-            Xoshiro256PlusPlus::seed_from_u64(rng.random()),
-            lbf_cfg,
-        )?;
-        for lk in &task.locked {
-            let pk = lbf.prob.place_item(SPPlacement {
-                item_idx: lk.marker_item_idx,
-                d_transf: lk.d_transf,
-            });
-            locked_pks.push(pk);
+        if sym {
+            // Pack half the pieces via LBF, then mirror 180° about strip center for the other half!
+            let hp = VariantPlan {
+                sets: plan.sets.clone(),
+                demands: plan.demands.iter().map(|d| d / 2).collect(),
+            };
+            let half = LBFBuilder::new(
+                task.sp_instance(&hp, (init_w * 0.55).max(300.0)),
+                Xoshiro256PlusPlus::seed_from_u64(rng.random()),
+                lbf_cfg,
+            )?.construct()?.prob;
+            let a: Vec<(usize, DTransformation)> = half.layout().placed_items().values()
+                .map(|p| (p.item().idx(), p.d_transf()))
+                .collect();
+            prob = SPProblem::new(task.sp_instance(&plan, half.strip_width() * 2.0 + 0.1))?;
+            for (item_idx, d_transf) in a {
+                prob.place_item(SPPlacement { item_idx, d_transf });
+                let im = sparrow::optimizer::worker::flat_image(prob.layout(), d_transf);
+                prob.place_item(SPPlacement { item_idx, d_transf: im });
+            }
+        } else {
+            let mut lbf = LBFBuilder::new(
+                task.sp_instance(&plan, init_w),
+                Xoshiro256PlusPlus::seed_from_u64(rng.random()),
+                lbf_cfg,
+            )?;
+            for lk in &task.locked {
+                let pk = lbf.prob.place_item(SPPlacement {
+                    item_idx: lk.marker_item_idx,
+                    d_transf: lk.d_transf,
+                });
+                locked_pks.push(pk);
+            }
+            prob = lbf.construct()?.prob;
         }
-        let lbf = lbf.construct()?;
-        prob = lbf.prob;
         if has_locked && prob.strip_width() < min_locked_x {
             let _ = prob.change_strip_width(min_locked_x + 1.0);
         }
@@ -354,13 +423,24 @@ fn run_single_worker(
             let idx = (s * infeas_pool.len() as f32) as usize;
             let chosen = infeas_pool[idx].0.clone();
             sep.rollback(&chosen, None);
+            let before: Vec<(usize, DTransformation)> = if sym {
+                sep.prob.layout().placed_items().values().map(|p| (p.item().idx(), p.d_transf())).collect()
+            } else {
+                vec![]
+            };
             if fail_streak % 3 == 0 {
                 lns_disrupt(task, &mut sep);
             } else {
                 disrupt_solution(&mut sep, &cfg);
             }
+            if sym {
+                restore_symmetry(&mut sep, &before);
+            }
         }
     }
+
+    // Release 180° symmetry for Stage 3 Fine Compression & Stage 4 LP2 so final squeeze can break symmetry!
+    sparrow::optimizer::worker::FLAT_SYM.set(false);
 
     // Stage 3: Fine Compression Phase (keep fast 25/25 worker sampling for 2x more shrink steps;
     // empirically verified +0.55% over 50/25 in paired 25s A/B test across 228 & 9968!)
@@ -503,7 +583,7 @@ fn main() -> Result<()> {
 
     let input_path = &args[1];
     let raw: RawInput = serde_json::from_str(&std::fs::read_to_string(input_path).with_context(|| format!("reading {input_path}"))?)?;
-    let mode = OrientMode::parse(&get("--mode").unwrap_or_else(|| "free_180".into()))?;
+    let requested_mode = OrientMode::parse(&get("--mode").unwrap_or_else(|| "free_180".into()))?;
     let time_sec: f32 = get("--time").unwrap_or_else(|| "8.0".into()).parse()?;
     let stale_sec: Option<f32> = get("--stale-sec").and_then(|s| s.parse().ok());
     let threads: usize = get("--threads").unwrap_or_else(|| "4".into()).parse::<usize>()?.max(1);
@@ -530,7 +610,23 @@ fn main() -> Result<()> {
         None => vec![],
     };
     let profile_arg = get("--profile").unwrap_or_else(|| "auto".into());
+    // --symmetry on|off|mix: 180-degree symmetric search for even-piece-count markers (free_180 only)
+    let sym_arg = get("--symmetry")
+        .or_else(|| std::env::var("SPADE_SYMMETRY").ok())
+        .unwrap_or_else(|| "off".into());
     let out_path = get("--out");
+
+    // Set-Coherent Free180 seed (`--profile coherent`): on deeply concave/asymmetric garments
+    // (e.g., flared dresses), head-to-toe set-coherent 0°/180° layouts are a 100% valid Free180
+    // subset and escape per-piece LBF traps; subsequent `--stitch` warm-starts unlock free flips!
+    let total_sets_req: usize = ratio.values().sum();
+    let use_coherent_set = profile_arg == "coherent"
+        && requested_mode == OrientMode::Free180
+        && piece_angles.is_empty()
+        && locked_in.is_empty()
+        && stitch_paths.is_empty()
+        && total_sets_req >= 2;
+    let mode = if use_coherent_set { OrientMode::SetOneWay } else { requested_mode };
 
     let task = MarkerTask::build(&raw, &ratio, mode, &piece_angles, &locked_in)?;
     let stitch_blocks: Option<Vec<StitchBlock>> = if !stitch_paths.is_empty() && locked_in.is_empty() {
@@ -564,25 +660,38 @@ fn main() -> Result<()> {
         let task_ref = &task;
         let sb_ref = stitch_blocks.as_deref();
         let prof_str = profile_arg.as_str();
+        let sym_str = sym_arg.as_str();
         let handles: Vec<_> = (0..threads)
             .map(|wid| {
                 let wseed = seed.wrapping_mul(10007).wrapping_add(wid as u64 * 997 + 1);
                 let wprof = SearchProfile::from_arg(prof_str, wid);
-                // Hybrid multi-thread warm-start:
-                // - 1-block warm-start with >=2 threads: even workers compress from best layout
-                //   (0s LBF + monotonic stitch_floor), odd workers run fresh Fast-LBF to escape local basins!
-                // - >=2-block seam-zipping with >=4 threads: threads 0..T-2 zip flipped seams,
-                //   last thread tries a fresh global repack.
+                let wsym = match sym_str {
+                    "on" => true,
+                    "mix" => (wseed >> 1) % 4 != 0,
+                    _ => false,
+                };
+                // Hybrid multi-thread warm-start + seed-diversified SetOneWay & seam-flip variants:
+                // - 1T SetOneWay uses alternating/size-grouped 0/180 variants (% 4) so Stage 1 LP
+                //   screening is never poisoned by all-0° on flared garments (H4/H8); explicit
+                //   `--profile all_zero` (or last thread of >=3T polish) tries all-0° safely!
+                let fresh_var = if prof_str == "all_zero" && mode == OrientMode::SetOneWay {
+                    4
+                } else if threads >= 3 && mode == OrientMode::SetOneWay && !use_coherent_set && wid == threads - 1 {
+                    4
+                } else {
+                    wid.wrapping_add(seed as usize) % 4
+                };
                 let (w_sb, w_variant) = match sb_ref {
                     Some(blks) if blks.len() == 1 && threads >= 2 => {
-                        if wid % 2 == 0 { (Some(blks), wid / 2) } else { (None, wid) }
+                        if wid % 2 == 0 { (Some(blks), wid / 2) } else { (None, fresh_var) }
                     }
                     Some(blks) if blks.len() >= 2 && threads >= 4 && wid == threads - 1 => {
-                        (None, wid)
+                        (None, fresh_var)
                     }
-                    other => (other, wid),
+                    Some(blks) => (Some(blks), wid.wrapping_add(seed as usize)),
+                    None => (None, fresh_var),
                 };
-                s.spawn(move || run_single_worker(task_ref, w_sb, allow_stitch_flip, w_variant, wseed, time_sec, stale_sec, wprof))
+                s.spawn(move || run_single_worker(task_ref, w_sb, allow_stitch_flip, w_variant, wseed, time_sec, stale_sec, wprof, wsym))
             })
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok().and_then(|r| r.ok())).collect()
@@ -611,7 +720,7 @@ fn main() -> Result<()> {
         w_fabric: task.w_fabric,
         n_pieces: task.total_pieces,
         n_sets: task.ratio.values().sum(),
-        mode: task.mode.as_str().into(),
+        mode: requested_mode.as_str().into(),
         sparrow_len_mm: (best.sparrow_len_mm * 1000.0).round() / 1000.0,
         squeezed_mm: ((best.sparrow_len_mm - best.length_mm) * 1000.0).round() / 1000.0,
         max_viol_mm: (best.max_viol_mm * 100000.0).round() / 100000.0,

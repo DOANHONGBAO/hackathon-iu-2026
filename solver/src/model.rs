@@ -538,16 +538,18 @@ impl MarkerTask {
         sizes_by_area.sort_by(|a, b| self.area_by_size[b].total_cmp(&self.area_by_size[a]));
 
         let single_set_no_lock = self.ratio.values().sum::<usize>() == 1 && self.locked.is_empty();
+        let all_zero_variant = (flip_variant % 5 == 4) && self.locked.is_empty();
         let mut next_id = 1usize;
         let mut global_toggle = flip_variant % 2 == 1;
 
         for (sz_ord, sz) in sizes_by_area.iter().enumerate() {
             let cnt = rem_ratio[sz];
-            let start_flip = match flip_variant % 4 {
+            let start_flip = match flip_variant % 5 {
                 0 => global_toggle,
                 1 => !global_toggle,
                 2 => sz_ord % 2 == 1,
-                _ => sz_ord % 2 == 0,
+                3 => sz_ord % 2 == 0,
+                _ => false, // all-0° fallback so SetOneWay never trails AllOneWay!
             };
             for k in 0..cnt {
                 while used_ids.contains(&next_id) { next_id += 1; }
@@ -557,7 +559,7 @@ impl MarkerTask {
                     OrientMode::AllOneWay => Some(false),
                     OrientMode::Free180 => None,
                     OrientMode::SetOneWay => {
-                        if single_set_no_lock {
+                        if single_set_no_lock || all_zero_variant {
                             Some(false)
                         } else {
                             Some(if k % 2 == 0 { start_flip } else { !start_flip })

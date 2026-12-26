@@ -34,6 +34,7 @@ class MarkerJob:
     stitch_blocks: list[list[dict[str, Any]]] | None = None
     stale_sec: float | None = None
     profile: str | None = None
+    symmetry: str | None = None
 
 
 @dataclass
@@ -89,6 +90,8 @@ def run_finals_nest_local(
             cmd += ["--stale-sec", f"{job.stale_sec:.3f}"]
         if job.profile:
             cmd += ["--profile", str(job.profile)]
+        if job.symmetry:
+            cmd += ["--symmetry", str(job.symmetry)]
 
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
         telem = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -148,6 +151,7 @@ class LocalExecutor(MarkerExecutor):
                 stitch_blocks=j.stitch_blocks,
                 stale_sec=j.stale_sec,
                 profile=j.profile,
+                symmetry=j.symmetry,
             )
             return run_finals_nest_local(inp_str, eff, self.bin_path)
 
@@ -226,6 +230,7 @@ class HttpClusterExecutor(MarkerExecutor):
             "stitch_blocks": job.stitch_blocks,
             "stale_sec": job.stale_sec,
             "profile": job.profile,
+            "symmetry": job.symmetry,
         }, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             f"{url}/solve",
@@ -284,6 +289,7 @@ class HttpClusterExecutor(MarkerExecutor):
                     stitch_blocks=job.stitch_blocks,
                     stale_sec=job.stale_sec,
                     profile=job.profile,
+                    symmetry=job.symmetry,
                 )
                 return run_finals_nest_local(inp_str, eff, self.local_fallback.bin_path)
 
@@ -364,6 +370,7 @@ class OrchestratorClient(MarkerExecutor):
             "stitch_blocks": job.stitch_blocks,
             "stale_sec": job.stale_sec,
             "profile": job.profile,
+            "symmetry": job.symmetry,
         }, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             f"{self.base_url}/dispatch",

@@ -425,6 +425,7 @@ class ClusterOrchestrator:
             stitch_blocks=payload.get("stitch_blocks"),
             stale_sec=payload.get("stale_sec"),
             profile=payload.get("profile"),
+            symmetry=payload.get("symmetry"),
         )
         res = run_finals_nest_local(
             json.dumps(payload["input"], separators=(",", ":")),

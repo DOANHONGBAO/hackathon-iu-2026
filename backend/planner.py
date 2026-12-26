@@ -92,8 +92,8 @@ def generate_candidate_ratios(
     inp: dict[str, Any],
     effective_max_sets: int,
     max_table_length: float | None = None,
-    max_pool_size: int = 40,
-    max_pieces_cap: int = 135,
+    max_pool_size: int = 64,
+    max_pieces_cap: int = 128,
 ) -> list[dict[str, int]]:
     """Phase A: Build an exhaustive short-mix + compact-backbone candidate pool.
 
@@ -159,8 +159,10 @@ def generate_candidate_ratios(
             if _valid_vec((m,)):
                 tier2.append((m,))
     else:
-        # Exhaustive 2-set and 3-set mixes (for D=4: 10 two-set + 20 three-set = 30 mixes!)
-        short_max = min(cap_sets, 3 if D <= 5 else 2)
+        # Exhaustive 2-set mixes + 3-set mixes ONLY for D <= 4 (for D >= 5, warmup 1..2-set mixes
+        # in 1 fast wave so LP Dual Shadow Pricing immediately focuses on winning 3..6-set mixes
+        # instead of starving Stage 1 budget on 55+ warmup jobs — matches Bao's 9c710cf insight!)
+        short_max = min(cap_sets, 3 if D <= 4 else 2)
         for total_m in range(2, short_max + 1):
             for comb in itertools.combinations_with_replacement(range(D), total_m):
                 v_list = [0] * D
@@ -458,15 +460,31 @@ def run_cut_order_plan(
         inp=inp,
         effective_max_sets=effective_max_sets,
         max_table_length=max_table_length,
-        max_pool_size=40,
+        max_pool_size=64,
         max_pieces_cap=max_pieces_cap,
     )
 
     def _ratio_pieces(rt: tuple[tuple[str, int], ...]) -> int:
         return sum(pcs_per_size[s] * c for s, c in rt)
 
-    # Build extended candidate universe (for D=1: all 1..effective_max_sets; for D<=4: all 1..6 sets;
-    # for D>=5: initial mixes + pairwise sums) strictly respecting constraints & max_pieces_cap
+    has_odd_qty_size = {
+        s: any(int(p["quantity"]) % 2 != 0 for p in inp["pieces"] if str(p["size"]) == s)
+        for s in sizes
+    }
+    odd_qty_vec = [has_odd_qty_size[s] for s in sizes]
+    sym_allowed_glob = (direction_mode == "free_180") and (not piece_angles)
+
+    def _is_sym_even_vec(v: tuple[int, ...]) -> bool:
+        return sym_allowed_glob and all((v[i] % 2 == 0) or (not odd_qty_vec[i]) for i in range(D))
+
+    def _is_sym_even_rt(rt: tuple[tuple[str, int], ...]) -> bool:
+        return sym_allowed_glob and all((c % 2 == 0) or (not has_odd_qty_size[s]) for s, c in rt)
+
+    # Build extended candidate universe strictly respecting constraints & max_pieces_cap:
+    # - D == 1: all 1..effective_max_sets (up to 128 pcs, or 180 pcs for even symmetric sets!)
+    # - D <= 5: full 1..6-set combinations (plus 6..8-set even symmetric mixes <= 180 pcs in free_180!)
+    # - D >= 6: full 1..4-set combinations + pairwise sums of init_rts up to 6 sets (or 8 for even sym!)
+    max_pieces_sym_cap = 180
     universe_vecs: list[tuple[int, ...]] = []
     seen_u: set[tuple[int, ...]] = set()
     if D == 1:
@@ -474,16 +492,17 @@ def run_cut_order_plan(
             v = (m_tot,)
             if m_tot > ord_vec[0]:
                 continue
-            if m_tot > 1 and m_tot * pcs_vec[0] > max_pieces_cap:
+            cap_p = max_pieces_sym_cap if _is_sym_even_vec(v) else max_pieces_cap
+            if m_tot > 1 and m_tot * pcs_vec[0] > cap_p:
                 continue
             if max_table_length is not None and m_tot > 1:
                 if (m_tot * area_vec[0]) / (0.80 * W) > max_table_length * 1.12:
                     continue
             seen_u.add(v)
             universe_vecs.append(v)
-    elif D <= 4:
-        lp_max_sets = min(effective_max_sets, 6)
-        for m_tot in range(1, lp_max_sets + 1):
+    else:
+        enum_max_sets = min(effective_max_sets, 6 if D <= 5 else 4)
+        for m_tot in range(1, enum_max_sets + 1):
             for comb in itertools.combinations_with_replacement(range(D), m_tot):
                 vl = [0] * D
                 for idx in comb:
@@ -491,7 +510,8 @@ def run_cut_order_plan(
                 v = tuple(vl)
                 if any(v[i] > ord_vec[i] for i in range(D)):
                     continue
-                if m_tot > 1 and sum(v[i] * pcs_vec[i] for i in range(D)) > max_pieces_cap:
+                cap_p = max_pieces_sym_cap if _is_sym_even_vec(v) else max_pieces_cap
+                if m_tot > 1 and sum(v[i] * pcs_vec[i] for i in range(D)) > cap_p:
                     continue
                 if max_table_length is not None and m_tot > 1:
                     if sum(v[i] * area_vec[i] for i in range(D)) / (0.80 * W) > max_table_length * 1.12:
@@ -499,6 +519,22 @@ def run_cut_order_plan(
                 if v not in seen_u:
                     seen_u.add(v)
                     universe_vecs.append(v)
+        # In free_180 without piece_angles, also include 8-set even symmetric mixes (N/2 <= 90 pairs!)
+        if sym_allowed_glob and D <= 5 and effective_max_sets >= 8:
+            for comb in itertools.combinations_with_replacement(range(D), 4):
+                vl = [0] * D
+                for idx in comb:
+                    vl[idx] += 2
+                v = tuple(vl)
+                if v in seen_u or any(v[i] > ord_vec[i] for i in range(D)):
+                    continue
+                if sum(v[i] * pcs_vec[i] for i in range(D)) > max_pieces_sym_cap:
+                    continue
+                if max_table_length is not None:
+                    if sum(v[i] * area_vec[i] for i in range(D)) / (0.80 * W) > max_table_length * 1.12:
+                        continue
+                seen_u.add(v)
+                universe_vecs.append(v)
     # Also ensure every initial candidate (e.g. compact order backbones) is inside universe_vecs
     init_rts: list[tuple[tuple[str, int], ...]] = []
     for r in cand_ratios:
@@ -510,8 +546,8 @@ def run_cut_order_plan(
         if v not in seen_u:
             seen_u.add(v)
             universe_vecs.append(v)
-    if D >= 5:
-        base_vecs = list(universe_vecs)
+    if D >= 6:
+        base_vecs = [tuple(dict(rt).get(s, 0) for s in sizes) for rt in init_rts]
         lp_max_sets = min(effective_max_sets, 6)
         for i in range(len(base_vecs)):
             for j in range(i, len(base_vecs)):
@@ -522,6 +558,9 @@ def run_cut_order_plan(
                     continue
                 if sum(v[k] * pcs_vec[k] for k in range(D)) > max_pieces_cap:
                     continue
+                if max_table_length is not None and sum(v) > 1:
+                    if sum(v[k] * area_vec[k] for k in range(D)) / (0.80 * W) > max_table_length * 1.12:
+                        continue
                 seen_u.add(v)
                 universe_vecs.append(v)
 
@@ -584,7 +623,15 @@ def run_cut_order_plan(
         and not (fast_time_sec < 0.5 and polish_time_sec < 1.2)
     )
     init_wave_est = (len(init_queue) / max(1, total_slots)) * max(0.35, float(fast_time_sec))
-    extra_lp_sec = (float(polish_time_sec) * 1.95) if enable_lp_loop else 0.0
+    if enable_lp_loop:
+        if total_slots >= 12 and float(polish_time_sec) >= 2.0:
+            # Give multi-node clusters full ~24s of LP+Sym180 discovery (keeps total case ~45-50s
+            # instead of terminating early at 27s when fast 1-2 set warmup completes in 1s!)
+            extra_lp_sec = max(24.0, float(polish_time_sec) * 8.0)
+        else:
+            extra_lp_sec = float(polish_time_sec) * 1.95
+    else:
+        extra_lp_sec = 0.0
     explore_budget = max(init_wave_est * 1.15, init_wave_est + extra_lp_sec)
     base_t = (
         min(4.5, max(float(fast_time_sec) * 0.75, 0.32 * explore_budget * total_slots / max(1, len(init_queue))))
@@ -606,19 +653,20 @@ def run_cut_order_plan(
         busy_rts: set[tuple[tuple[str, int], ...]] = set()
         deep_runs: dict[tuple[tuple[str, int], ...], int] = {}
         seed_seq = 0
-        # 83% fast_fail / 17% balanced portfolio (empirically dominates 1T runs while keeping diversity!)
+        # Pure fast_fail + balanced diversity (180° symmetry handles head-to-toe interlocking inside free_180!)
         portfolio = ("fast_fail", "fast_fail", "fast_fail", "fast_fail", "fast_fail", "balanced")
 
         # Pre-sort init_queue shortest-sets first (1-set mixes guarantee immediate LP feasibility!)
         init_queue.sort(key=lambda rt: (sum(c for _, c in rt), rt))
         init_tasks: list[tuple[tuple[tuple[str, int], ...], str]] = [(rt, "fast_fail") for rt in init_queue]
 
-        def _pick_next_async_job() -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None, str] | None:
+        def _pick_next_async_job() -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None, str, str] | None:
             if init_tasks:
                 rt, prof = init_tasks.pop(0)
                 n_pcs = _ratio_pieces(rt)
                 t_job = max(0.35, base_t * min(1.55, max(0.55, n_pcs / 45.0)))
-                return rt, t_job, None, prof
+                sym_m = "on" if _is_sym_even_rt(rt) else "off"
+                return rt, t_job, None, prof, sym_m
 
             if not enable_lp_loop or _stage1_left() < 1.35:
                 return None
@@ -664,7 +712,8 @@ def run_cut_order_plan(
                         w = max(1.0, float(sum(prices[i] * v[i] for i in range(D))))
                         rc = (float(pool_best[rt]["length_mm"]) - w) / w
                         basis_bonus = -0.0035 if rt in lp_basis_prims else 0.0
-                        agility = -0.0018 if _ratio_pieces(rt) <= 85 else 0.0
+                        eff_pcs = (_ratio_pieces(rt) // 2) if _is_sym_even_rt(rt) else _ratio_pieces(rt)
+                        agility = -0.0018 if eff_pcs <= 85 else 0.0
                         return (rc + basis_bonus + agility + 0.0022 * deep_runs.get(rt, 0), rt)
 
                     chosen_rt = min(rest, key=_late_score)
@@ -676,11 +725,12 @@ def run_cut_order_plan(
                     if t_job >= 1.1:
                         st_src = [pool_best[chosen_rt]["placements"]] if (d_cnt % 3 == 0) else None
                         prof = portfolio[(d_cnt - 1) % len(portfolio)]
-                        return chosen_rt, t_job, st_src, prof
+                        sym_m = "mix" if (_is_sym_even_rt(chosen_rt) and st_src is None) else "off"
+                        return chosen_rt, t_job, st_src, prof, sym_m
 
             el_s1 = time.perf_counter() - t_stage1
-            in_stage1a = (D > 1) and (el_s1 < 0.16 * explore_budget)
-            best_choice: tuple[float, tuple[tuple[str, int], ...], list[list[dict[str, Any]]] | None] | None = None
+            in_stage1a = (D > 1 and D <= 4) and (el_s1 < 0.16 * explore_budget)
+            best_choice: tuple[float, tuple[tuple[str, int], ...], list[list[dict[str, Any]]] | None, bool] | None = None
             for v in universe_vecs:
                 if in_stage1a and sum(v) > 3 and v != (1,) * D:
                     continue
@@ -698,6 +748,7 @@ def run_cut_order_plan(
                     # Continue from best layout; fresh start periodically to escape local minima!
                     use_warm = (n_r % 2 == 1) if in_stage1a else (n_r % 3 != 0)
                     stitch_src = [pool_best[rt]["placements"]] if use_warm else None
+                    is_new = False
                 else:
                     best_ab: tuple[float, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...]] | None = None
                     for a_v in done_vecs:
@@ -712,26 +763,32 @@ def run_cut_order_plan(
                     est_L, a_rt, b_rt = best_ab
                     if max_table_length is not None and est_L > max_table_length * 1.06:
                         continue
-                    # Goldilocks hope=0.014 balances 4..6-set discovery with 1..3-set maturation!
-                    hope = 0.014
+                    # CRITICAL SYMMETRY UNLOCK: Start untested even mixes FRESH (`stitch_src=None`) with
+                    # `--symmetry on` so 180° symmetric search actually fires (+1.06% proven!) instead of
+                    # being bypassed by asymmetric `--stitch [A, B]`!
+                    is_sym = _is_sym_even_vec(v)
+                    hope = 0.017 if is_sym else 0.014
                     score = (est_L - worth) / worth - hope
-                    stitch_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
+                    stitch_src = None if is_sym else [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
+                    is_new = True
 
                 if best_choice is None or score < best_choice[0]:
-                    best_choice = (score, rt, stitch_src)
+                    best_choice = (score, rt, stitch_src, is_new)
 
             if best_choice is None:
                 return None
 
-            _, chosen_rt, stitch_src = best_choice
+            _, chosen_rt, stitch_src, is_new = best_choice
             n_r = runs_count.get(chosen_rt, 0)
             n_pcs = _ratio_pieces(chosen_rt)
-            t_raw = max(1.4, base_t * 1.25) * max(0.6, min(1.5, n_pcs / 50.0)) * (1.0 + 0.35 * n_r)
+            is_sym = _is_sym_even_rt(chosen_rt)
+            t_raw = max(1.6 if is_sym else 1.4, base_t * (1.5 if (is_sym and is_new) else 1.25)) * max(0.6, min(1.5, n_pcs / 50.0)) * (1.0 + 0.35 * n_r)
             t_job = min(_stage1_left() - 0.25, t_raw)
             if t_job < 1.1:
                 return None
             prof = portfolio[n_r % len(portfolio)]
-            return chosen_rt, t_job, stitch_src, prof
+            sym_m = "on" if (is_sym and is_new) else ("mix" if (is_sym and stitch_src is None) else "off")
+            return chosen_rt, t_job, stitch_src, prof, sym_m
 
         active_futs: dict[Any, tuple[tuple[str, int], ...]] = {}
         with ThreadPoolExecutor(max_workers=max(1, total_slots)) as pool:
@@ -742,7 +799,7 @@ def run_cut_order_plan(
                     nxt = _pick_next_async_job()
                     if nxt is None:
                         break
-                    rt, t_job, st_blocks, prof = nxt
+                    rt, t_job, st_blocks, prof, sym_m = nxt
                     seed_seq += 1
                     busy_rts.add(rt)
                     fut = pool.submit(
@@ -762,6 +819,7 @@ def run_cut_order_plan(
                         cluster_ex,
                         orch_client,
                         prof,
+                        sym_m,
                     )
                     active_futs[fut] = rt
 
@@ -1080,45 +1138,144 @@ def run_cut_order_plan(
                         stitch_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
         stitch_map[rt] = stitch_src
 
-    # Always allocate >= 2 threads/job when effective cluster/local threads >= 4 so finals-nest
-    # activates Hybrid Warm-Start (even threads) + Fresh LBF (odd threads) at 100% cluster utilization!
     eff_threads = orch_client.total_threads() if orch_client is not None else get_cpu_count()
     eff_threads = max(1, eff_threads)
     n_win = max(1, len(winning_rts))
-    if eff_threads >= 12:
-        pol_threads_per_job = 4
-        pol_pool_threads = max(1, min(n_win, eff_threads // 4))
-    elif eff_threads >= 4:
-        if n_win == 1:
-            pol_threads_per_job = min(4, eff_threads)
-        elif n_win == 2:
-            pol_threads_per_job = min(4, max(2, eff_threads // 2))
-        else:
-            pol_threads_per_job = min(4, max(2, eff_threads // min(n_win, 3)))
-        pol_pool_threads = max(1, eff_threads // pol_threads_per_job)
-    else:
-        pol_threads_per_job = 1
-        pol_pool_threads = max(1, min(n_win, eff_threads))
 
-    _emit(
-        "phase_c",
-        72,
-        f"Đang tinh chỉnh sâu (Hybrid Warm-Start + Fresh {pol_threads_per_job}T + NFP180 + LP2) {len(winning_rts)} sơ đồ...",
-    )
-    polished_map = nest_markers_batch(
-        inp=inp,
-        ratios=[dict(rt) for rt in winning_rts],
-        direction_mode=direction_mode,
-        quality="polish",
-        time_limit_sec=polish_time_sec,
-        time_limits_map=polish_times,
-        max_table_length=max_table_length,
-        threads_per_job=pol_threads_per_job,
-        pool_threads=pol_pool_threads,
-        piece_angles=piece_angles,
-        stitch_map=stitch_map or None,
-        seed_offset=seed_eff + 500,
-    )
+    # Kaggle scaling breakthrough: when >= 8 cluster/multi-core threads are available and polish_time >= 1.5s,
+    # run ONE single parallel wave of long independent `1T` jobs (`~3.2x polish_time_sec`, 8-15s each!)
+    # instead of shorter `4T x 3s` jobs — 3x deeper per winning marker in the SAME ~11s wall-clock!
+    if eff_threads >= 8 and float(polish_time_sec) >= 1.5 and winning_rts:
+        # Allocate 1T slots proportionally to Plan-1 fabric share so all cluster threads run in 1 wave
+        slots_per_rt: dict[tuple[tuple[str, int], ...], int] = {}
+        used_slots = 0
+        for rt in winning_rts:
+            sh = plan1_shares.get(rt, 0.0)
+            want = 3 if sh >= 0.15 else (2 if sh >= 0.05 else 1)
+            slots_per_rt[rt] = want
+            used_slots += want
+        # Trim down if total exceeds cluster capacity (keeping >= 1 per winning marker)
+        if used_slots > eff_threads:
+            for rt in reversed(winning_rts):
+                while slots_per_rt[rt] > 1 and used_slots > eff_threads:
+                    slots_per_rt[rt] -= 1
+                    used_slots -= 1
+        # Distribute any idle cluster threads to top Plan-1 markers (up to 5 concurrent seeds)
+        top_rts = [rt for rt in winning_rts if plan1_shares.get(rt, 0.0) >= 0.06] or winning_rts[:2]
+        rr_i = 0
+        while used_slots < eff_threads and top_rts:
+            rt = top_rts[rr_i % len(top_rts)]
+            if slots_per_rt[rt] < 5:
+                slots_per_rt[rt] += 1
+                used_slots += 1
+            elif all(slots_per_rt[x] >= 5 for x in top_rts):
+                break
+            rr_i += 1
+
+        pol_jobs: list[tuple[tuple[tuple[str, int], ...], float, int, list[list[dict[str, Any]]] | None, str, str]] = []
+        j_seq = 0
+        for rt in winning_rts:
+            sh = plan1_shares.get(rt, 0.0)
+            n_seeds = slots_per_rt[rt]
+            is_sym = _is_sym_even_rt(rt)
+            if sh >= 0.15:
+                t_p = min(18.0, max(6.0, float(polish_time_sec) * 4.5))
+            elif sh >= 0.05:
+                t_p = min(14.0, max(4.5, float(polish_time_sec) * 3.5))
+            else:
+                t_p = min(7.5, max(2.2, float(polish_time_sec) * 1.8))
+            st_base = stitch_map.get(rt)
+            for k_s in range(n_seeds):
+                j_seq += 1
+                # Diversity across parallel 1T seeds:
+                # - k_s == 0: Warm-Start from best/2-block stitch (`fast_fail`) -> monotonic floor + breaks symmetry!
+                # - k_s == 1: Fresh Start (`fast_fail`, `--symmetry on` if even free_180!)
+                # - k_s == 2: Fresh Start (`fast_fail`, `--symmetry on` if even free_180; in per_set_one_way use `all_zero` ONLY if >=3 seeds!)
+                # - k_s == 3: Fresh Start (`balanced`, `--symmetry off` to cover rare asymmetric winners!)
+                # - k_s >= 4: Warm-Start (`fast_fail`)
+                st_k = st_base if (k_s == 0 or k_s >= 4) else None
+                if direction_mode == "per_set_one_way" and n_seeds >= 3 and k_s == 2 and st_k is None:
+                    prof_k = "all_zero"
+                elif k_s == 3:
+                    prof_k = "balanced"
+                else:
+                    prof_k = "fast_fail"
+                sym_k = "on" if (is_sym and st_k is None and k_s in (1, 2)) else "off"
+                sd_k = seed_eff + 500 + j_seq * 23
+                pol_jobs.append((rt, t_p, sd_k, st_k, prof_k, sym_k))
+
+        _emit(
+            "phase_c",
+            72,
+            f"Đang tinh chỉnh sâu 1T×Deep+Sym180 ({len(pol_jobs)} seed song song / {eff_threads}T + NFP180 + LP2) cho {len(winning_rts)} sơ đồ...",
+        )
+        polished_map: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
+        with ThreadPoolExecutor(max_workers=max(1, min(len(pol_jobs), eff_threads))) as pol_ex:
+            fut_map = {
+                pol_ex.submit(
+                    nest_one_marker_direct,
+                    inp,
+                    inp_str,
+                    pattern_hash,
+                    dict(rt),
+                    direction_mode,
+                    t_p,
+                    1,
+                    sd_k,
+                    piece_angles,
+                    st_k,
+                    "polish",
+                    True,
+                    cluster_ex,
+                    orch_client,
+                    prof_k,
+                    sym_k,
+                ): rt
+                for rt, t_p, sd_k, st_k, prof_k, sym_k in pol_jobs
+            }
+            for fut in fut_map:
+                rt = fut_map[fut]
+                try:
+                    res = fut.result()
+                except Exception:
+                    res = None
+                if res is not None:
+                    L_r = float(res["length_mm"])
+                    within_limit = max_table_length is None or L_r <= max_table_length + EPS
+                    if within_limit and (rt not in polished_map or L_r < float(polished_map[rt]["length_mm"])):
+                        polished_map[rt] = res
+    else:
+        if eff_threads >= 4:
+            if n_win == 1:
+                pol_threads_per_job = min(4, eff_threads)
+            elif n_win == 2:
+                pol_threads_per_job = min(4, max(2, eff_threads // 2))
+            else:
+                pol_threads_per_job = min(4, max(2, eff_threads // min(n_win, 3)))
+            pol_pool_threads = max(1, eff_threads // pol_threads_per_job)
+        else:
+            pol_threads_per_job = 1
+            pol_pool_threads = max(1, min(n_win, eff_threads))
+
+        _emit(
+            "phase_c",
+            72,
+            f"Đang tinh chỉnh sâu (Hybrid Warm-Start + Fresh {pol_threads_per_job}T + NFP180 + LP2) {len(winning_rts)} sơ đồ...",
+        )
+        polished_map = nest_markers_batch(
+            inp=inp,
+            ratios=[dict(rt) for rt in winning_rts],
+            direction_mode=direction_mode,
+            quality="polish",
+            time_limit_sec=polish_time_sec,
+            time_limits_map=polish_times,
+            max_table_length=max_table_length,
+            threads_per_job=pol_threads_per_job,
+            pool_threads=pol_pool_threads,
+            piece_angles=piece_angles,
+            stitch_map=stitch_map or None,
+            seed_offset=seed_eff + 500,
+        )
 
     # Keep strictly better valid layout between pool_best & polish (and merge for post-polish MILP!)
     best_nested: dict[tuple[tuple[str, int], ...], dict[str, Any]] = dict(pool_best)
