@@ -27,19 +27,60 @@ struct PoseEntry {
     pub y_range: Range<f32>,
 }
 
+// Reuse only geometry. A period change or a new focus window must still
+// recompute the translation ranges. Bound the cache per worker, and keep
+// the Arc alive so a newly loaded item cannot reuse a stale address.
+struct Bounds {
+    shape: std::sync::Arc<jagua_rs::geometry::primitives::SPolygon>,
+    orientations: jagua_rs::geometry::AllowedOrientations,
+    poses: Vec<(bool, f32, Rect)>,
+}
+
+impl Bounds {
+    fn generate(item: &Item) -> impl Iterator<Item = (bool, f32, Rect)> + '_ {
+        let mut buffer = item.shape_cd().as_ref().clone();
+        allowed_poses(item).map(move |(reflected, r)| {
+            let pose = DTransformation::new(r, (0.0, 0.0)).with_reflection(reflected);
+            let bbox = buffer.transform_from(item.shape_cd(), &pose.compose()).bbox();
+            (reflected, r, bbox)
+        })
+    }
+
+    fn new(item: &Item) -> Self {
+        let poses = Self::generate(item).collect();
+        Self { shape: item.shape_cd().clone(), orientations: item.allowed_orientations().clone(), poses }
+    }
+}
+
+thread_local! {
+    static BOUNDS: std::cell::RefCell<Vec<Option<Bounds>>> =
+        std::cell::RefCell::new((0..64).map(|_| None).collect());
+}
+
 impl UniformBBoxSampler {
     pub fn new(sample_bbox: Rect, item: &Item, container_bbox: Rect) -> Option<Self> {
-        let mut shape_buffer = item.shape_cd().as_ref().clone();
+        if !super::quick() && !super::opt() {
+            return Self::from_bounds(sample_bbox, container_bbox, Bounds::generate(item));
+        }
+        BOUNDS.with_borrow_mut(|cache| {
+            let slot = &mut cache[item.idx() % 64];
+            if slot.as_ref().is_none_or(|b| !std::sync::Arc::ptr_eq(&b.shape, item.shape_cd())
+                || &b.orientations != item.allowed_orientations()) {
+                *slot = Some(Bounds::new(item));
+            }
+            Self::from_bounds(sample_bbox, container_bbox, slot.as_ref().unwrap().poses.iter().copied())
+        })
+    }
+
+    fn from_bounds(sample_bbox: Rect, container_bbox: Rect, bounds: impl Iterator<Item = (bool, f32, Rect)>) -> Option<Self> {
 
         let sample_x_range = sample_bbox.x_min..sample_bbox.x_max;
         let sample_y_range = sample_bbox.y_min..sample_bbox.y_max;
 
         // for each allowed pose, calculate the sample ranges (x and y)
         // where the item resides fully inside the container and is within the sample bounding box
-        let pose_entries = allowed_poses(item)
-            .filter_map(|(reflected, r)| {
-                let pose = DTransformation::new(r, (0.0, 0.0)).with_reflection(reflected);
-                let shape_bbox = shape_buffer.transform_from(item.shape_cd().as_ref(), &pose.compose()).bbox();
+        let pose_entries = bounds
+            .filter_map(|(reflected, r, shape_bbox)| {
 
                 //narrow the container range to account for the transformed shape
                 let cont_x_range = (container_bbox.x_min - shape_bbox.x_min)..(container_bbox.x_max - shape_bbox.x_max);
@@ -56,6 +97,20 @@ impl UniformBBoxSampler {
             true => None,
             false => Some(Self { pose_entries }),
         }
+    }
+
+    /// Try each feasible turn at the nearest in-bounds position to the current one.
+    pub fn turns_near(&self, pose: DTransformation) -> impl Iterator<Item = DTransformation> + '_ {
+        let (x, y) = pose.translation();
+        self.pose_entries.iter().filter_map(move |entry| {
+            let delta = normalize_rotation(entry.r - pose.rotation());
+            if entry.reflected == pose.reflected && delta.min(2.0 * PI - delta) < 1e-5 {
+                return None;
+            }
+            let xy = (x.clamp(entry.x_range.start, entry.x_range.end),
+                      y.clamp(entry.y_range.start, entry.y_range.end));
+            Some(DTransformation::new(entry.r, xy).with_reflection(entry.reflected))
+        })
     }
 
     pub fn sample(&self, rng: &mut impl Rng) -> DTransformation {
@@ -124,9 +179,9 @@ pub fn convert_sample_to_closest_feasible(dt: DTransformation, item: &Item) -> D
         RotationRange::Discrete(v) => {
             // find the closest rotation in the discrete set
             v.iter().min_by_key(|&&r| {
-                // make sure to normalize the delta to the range [-PI, PI]
+                // normalize_rotation returns [0, 2*PI), so compare both arcs.
                 let norm_delta = normalize_rotation(dt.rotation() - r);
-                OrderedFloat(norm_delta.abs())
+                OrderedFloat(norm_delta.min(2.0 * PI - norm_delta))
             }).cloned().unwrap()
         }
         RotationRange::Continuous => {

@@ -20,10 +20,17 @@ pub fn save_blocks(f: &str, bs: &[Block]) {
     let _ = std::fs::write(f, serde_json::json!(j).to_string());
 }
 
-pub fn load_blocks(f: &str) -> Result<Vec<Block>> {
+/// Blocks as `save_blocks` wrote them (EDGE unchanged)
+pub fn load_raw(f: &str) -> Result<Vec<Block>> {
     #[derive(serde::Deserialize)] struct B { k: usize, w: f32, pls: Vec<(usize, f32, f32, f32)> }
     let v: Vec<B> = serde_json::from_str(&std::fs::read_to_string(f)?)?;
     Ok(v.into_iter().map(|b| Block { k: b.k, w: b.w, pls: b.pls.into_iter().map(|(i, r, x, y)| (i, DTransformation::new(r, (x, y)))).collect() }).collect())
+}
+
+pub fn load_blocks(f: &str) -> Result<Vec<Block>> {
+    #[derive(serde::Deserialize)] struct B { k: usize, w: f32, pls: Vec<(usize, f32, f32, f32)> }
+    let v: Vec<B> = serde_json::from_str(&std::fs::read_to_string(f)?)?;
+    Ok(v.into_iter().map(|b| Block { k: b.k, w: b.w, pls: b.pls.into_iter().map(|(i, r, x, y)| (i, DTransformation::new(r, (x, y + crate::inst::edge() as f32)))).collect() }).collect())
 }
 
 /// Starting layout as in `periodic`
@@ -40,14 +47,28 @@ pub fn dev(file: &str, bf: &str, th: usize, seed: u64, time: f32, method: &str, 
     let mut inst = Inst::load(file)?;
     let mut blocks = load_blocks(bf)?;
     let m = blocks.len(); blocks.rotate_left(bi % m);
-    let b = blocks[0].clone();
     let per_set = inst.pieces.iter().map(|p| p.qty).sum::<usize>();
-    let l0 = inst.l;
+    let (l0, w0) = (inst.l, blocks[0].w); // the length is that of the block as it was saved
+    if let Ok(s) = std::env::var("RECOMP") { // compact the saved blocks again first (they may come from a run with another EDGE)
+        for b in blocks.iter_mut() { let c = crate::compact::compact_with(&inst, b, Instant::now() + Duration::from_secs_f32(s.parse()?), crate::compact::Opt { sym: true, ..Default::default() }); eprintln!("RECOMP k{} {:.3} -> {:.3} sym {}", b.k, b.density(&inst) * 100.0, c.density(&inst) * 100.0, crate::compact::is_sym(&inst, &c)); *b = c; }
+    }
+    if method == "hop" { // dev: block hopping for `time` s from each of the first ten blocks, one thread per block
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let r = crate::par(th, |_| { let mut r = vec![]; loop { let i = next.fetch_add(1, Relaxed); if i >= blocks.len().min(10) || !crate::compact::is_sym(&inst, &blocks[i]) { if i >= 10 { break r; } continue; }
+            let m = crate::block::hop_with(&inst, &blocks[i], seed * 100 + i as u64, Instant::now() + Duration::from_secs_f32(time), crate::block::Hop::default()).unwrap(); r.push((i, blocks[i].density(&inst) * 100.0, m.density(&inst) * 100.0)); } });
+        for (i, a, b) in r.into_iter().flatten() { println!("HOP {} {i} {a:.3} {b:.3}", file.rsplit(['/', '\\']).next().unwrap()); }
+        std::process::exit(0);
+    }
+    { // how much larger the collision shapes are than the outlines with half the gap around them, mm of fabric per set
+        let mut e = 0.0; for (it, p) in inst.items.iter().zip(&inst.pieces) { let c = it.shape_cd(); let v = c.vertices(); let per: f32 = (0..p.verts.len()).map(|i| { let (a, b) = (p.verts[i], p.verts[(i + 1) % p.verts.len()]); (a[0] - b[0]).hypot(a[1] - b[1]) as f32 }).sum(); let _ = v; e += p.qty as f32 * (c.area() - crate::inst::area(&p.verts) as f32 - 0.5 * per - 0.785); }
+        eprintln!("SHAPES {:.3} mm per set of {:.1}", e / inst.wr as f32, inst.set_area / inst.wr);
+    }
+    let b = blocks[0].clone();
     for mg in margins.split(',') {
         let mg: f64 = mg.parse()?;
         // number of sets: what the block density promises on the real fabric
-        let n = (l0 / (b.w as f64 / b.k as f64)) as usize;
-        inst.l = n as f64 * b.w as f64 / b.k as f64 * (1.0 + mg / 100.0);
+        let n = (l0 / (w0 as f64 / b.k as f64)) as usize;
+        inst.l = n as f64 * w0 as f64 / b.k as f64 * (1.0 + mg / 100.0);
         let t = Instant::now();
         let dl = t + Duration::from_secs_f32(time);
         let sd = seed * 77;
@@ -128,7 +149,7 @@ fn ext(inst: &Inst, p: &Pl) -> (f32, f32) {
 
 /// Cut the endless pattern along the piece outlines: for every cut position the shortest fabric that holds `n` complete sets.
 /// Returns (length, cut) sorted by length.
-fn cuts(inst: &Inst, b: &Block, n: usize) -> Vec<(f32, f32)> {
+pub fn cuts(inst: &Inst, b: &Block, n: usize) -> Vec<(f32, f32)> {
     let h = crate::inst::SEP / 2.0 + 0.01;
     let ex: Vec<(f32, f32)> = b.pls.iter().map(|p| ext(inst, p)).collect();
     let mut r: Vec<(f32, f32)> = ex.iter().map(|e| e.0.rem_euclid(b.w)).map(|x0| { // the best cuts touch the left side of a piece
@@ -193,7 +214,7 @@ fn untangle(inst: &Inst, n: usize, c: &End, l: f32, pls: &[Pl], first: Kick, tri
     let fr = pls[..c.f].to_vec();
     let mut sep = sep_for(inst, n, c.f, l, pls, rng)?;
     sep.config.iter_no_imprv_limit = patience;
-    match first { Kick::None => {} Kick::Cluster => lns(inst, &mut sep), Kick::Swap => disrupt_solution(&mut sep, &DEFAULT_SPARROW_CONFIG.expl_cfg), Kick::Flip => flip_free(inst, &mut sep), Kick::Exch => exchange_free(inst, &mut sep) }
+    match first { Kick::None => {} Kick::Cluster => lns(inst, &mut sep), Kick::Swap => disrupt_solution(&mut sep, &DEFAULT_SPARROW_CONFIG.expl_cfg), Kick::Flip => flip_free(inst, &mut sep), Kick::Exch => exchange_free(inst, &mut sep), Kick::Fresh => fresh_free(inst, &mut sep), Kick::Put => put_last(inst, &mut sep) }
     let mut pool: Vec<(SPSolution, f32)> = vec![];
     for _ in 0..tries {
         let (sol, ct) = sep.separate(term, &mut DummySolListener {});
@@ -248,11 +269,15 @@ fn squeeze(inst: &Inst, n: usize, start: End, seed: u64, fails: usize, dl: Insta
 }
 
 /// Basin hopping for one end: widen it a little, re-place a cluster or swap two pieces, separate, compact all its pieces together
-fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBool) -> Result<End> {
+fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBool) -> Result<End> { hop_at(inst, n, start, seed, dl, hit, 1.0) }
+
+/// `hot`: factor on the length that may be lost from hop to hop
+fn hop_at(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBool, hot: f32) -> Result<End> {
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let term = Term(dl, hit);
     let stop = || hit.load(Relaxed) || Instant::now() >= dl;
     let t: Vec<f32> = std::env::var("TUNEH").unwrap_or("10,1,1,15,5,15,8".into()).split(',').map(|x| x.parse().unwrap()).collect(); // widest, tries, temperature mm, patience, repair steps, longest layout and deepest overlap worth repairing
+    let mut t = t; t[2] *= hot;
     let mut best = start.clone();
     let mut cur = start;
     let km: Vec<f32> = std::env::var("KICKS").unwrap_or("0.3,0.2,0.15".into()).split(',').map(|x| x.parse().unwrap()).collect(); // share of flips, exchanges, swaps; the rest reinserts a cluster
@@ -291,12 +316,51 @@ fn hop(inst: &Inst, n: usize, start: End, seed: u64, dl: Instant, hit: &AtomicBo
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kick { None, Cluster, Swap, Flip, Exch }
+enum Kick { None, Cluster, Swap, Flip, Exch, /** re-place a third up to all of the free pieces */ Fresh, /** find a place for the last piece */ Put }
 
 /// All pieces of the end and its wall move together
 fn compact_end(inst: &Inst, c: &mut End, tr: f64, stop: &dyn Fn() -> bool) {
     let (p, d) = crate::endlp::shorten(inst, &c.pls, c.l, c.f, c.left, tr, 14, stop);
     if d > 0.0 { c.pls = if c.left { p.iter().map(|p| shift(p, -d)).collect() } else { p }; c.l -= d; }
+}
+
+/// A new packing of the free pieces of an end from scratch (all of them or those around a random one), then the usual shortening
+fn restart(inst: &Inst, n: usize, c: &End, seed: u64, sec: f32, dl: Instant, hit: &AtomicBool) -> Result<Option<End>> {
+    let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
+    let d = rng.random_range(15.0..45.0);
+    let p = stretch(c, d, &mut rng);
+    let Some(mut e) = untangle(inst, n, c, c.l + d, &p, Kick::Fresh, 4, 40, false, &mut rng, &Term(dl, hit))? else { return Ok(None) };
+    compact_end(inst, &mut e, 8.0, &|| Instant::now() >= dl);
+    if e.l > c.l + 25.0 { return Ok(None); } // hopping gains about 10 mm in the time given
+    Ok(Some(hop(inst, n, e, rng.random(), dl.min(Instant::now() + Duration::from_secs_f32(sec)), hit)?))
+}
+
+/// One free piece of `a` goes to the other end `b`, or two pieces of different types change ends. Returns the ends and the types that moved
+fn trade(inst: &Inst, n: usize, a: &End, b: &End, seed: u64, sec: f32, dl: Instant, hit: &AtomicBool) -> Result<Option<(End, End, usize, Option<usize>)>> {
+    let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
+    let top = inst.items.iter().map(|i| i.area()).fold(0.0, f32::max);
+    let big = |e: &End| (e.f..e.pls.len()).filter(|i| inst.items[e.pls[*i].0].area() > 0.01 * top).collect::<Vec<_>>();
+    let (u, v) = (big(a), big(b));
+    if u.len() < 3 || v.len() < 3 { return Ok(None); }
+    let i = u[rng.random_range(0..u.len())]; let t = a.pls[i].0;
+    let j = if rng.random_bool(0.65) { let v: Vec<usize> = v.into_iter().filter(|j| b.pls[*j].0 != t).collect(); if v.is_empty() { None } else { Some(v[rng.random_range(0..v.len())]) } } else { None };
+    let q = j.map(|j| b.pls[j].0);
+    let ar = |t: Option<usize>| t.map_or(0.0, |t| inst.items[t].area() / inst.w as f32);
+    let mut one = |e: &End, gone: Option<usize>, new: Option<usize>| -> Result<Option<End>> {
+        let mut c = e.clone(); let d = (ar(new) - ar(gone.map(|g| e.pls[g].0))).max(0.0) + rng.random_range(1.0..8.0);
+        if let Some(g) = gone { c.pls.remove(g); }
+        let mut p = stretch(&c, d, &mut rng);
+        if let Some(t) = new { p.push((t, DTransformation::new(rng.random_range(0.0..6.28), (rng.random_range(0.3..0.7) * c.l, inst.w as f32 / 2.0)))); }
+        let Some(mut r) = untangle(inst, n, &c, c.l + d, &p, if new.is_some() { Kick::Put } else { Kick::None }, 3, 30, false, &mut rng, &Term(dl, hit))? else { return Ok(None) };
+        compact_end(inst, &mut r, 6.0, &|| Instant::now() >= dl);
+        Ok(Some(r))
+    };
+    let Some(x) = one(b, j, Some(t))? else { return Ok(None) };
+    let Some(y) = one(a, Some(i), q)? else { return Ok(None) };
+    if x.l + y.l > a.l + b.l + 25.0 { return Ok(None); }
+    let half = |s: u64, e: End| hop(inst, n, e, s, dl.min(Instant::now() + Duration::from_secs_f32(sec / 2.0)), hit);
+    let (x, y) = (half(seed ^ 1, x)?, half(seed ^ 2, y)?);
+    Ok(Some((y, x, t, q)))
 }
 
 /// The same end after a half turn of the fabric, set against the fixed pieces of `to` (same pieces, other side)
@@ -404,15 +468,127 @@ pub fn caps_more(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
 
 /// A left end of the pattern of block `blk`. Pattern copies with x >= `xc` (pattern coordinates) are unchanged, the free pieces of `e` replace the others.
 #[derive(Clone)]
-struct Side { e: End, /** pattern coordinate of the wall when the end was `l0` long */ x0: f32, l0: f32, xc: f32, blk: usize, /** pieces per type left of the centres C0 and C1 */ cnt: [Vec<i32>; 2], busy: usize, runs: usize, dry: usize, /** how often the free zone was widened */ wide: usize }
+struct Side { e: End, /** pattern coordinate of the wall when the end was `l0` long */ x0: f32, l0: f32, xc: f32, blk: usize, /** pieces per type left of the centres C0 and C1 */ cnt: [Vec<i32>; 2], busy: usize, runs: usize, dry: usize, /** how often the free zone was widened */ wide: usize, /** small pieces per type that went to the holes of the pattern */ out: Vec<i32> }
 impl Side { fn wall(&self) -> f32 { self.x0 + self.l0 - self.e.l } }
 
 /// Ends `i` and `j` of the same pattern; the fabric is `base` - wall(i) - wall(j) long
 struct Couple { i: usize, j: usize, base: f32 }
 
 #[derive(Default)]
-pub struct Pool { n: usize, blocks: Vec<Block>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, unused, start when at most this much too long, best gain */ sheet: (usize, f32, f32, f32),
+pub struct Pool { n: usize, blocks: Vec<Block>, /** size and period of the blocks as they came */ src: Vec<(usize, f32)>, /** per block: poses in its holes for further copies of small pieces, once per period */ vac: Vec<Vec<Pl>>, sides: Vec<Side>, pairs: Vec<Couple>, /** mm too long at the last try with wider ends */ tested: f32, /** whole-sheet squeeze: running, unused, start when at most this much too long, best gain */ sheet: (usize, f32, f32, f32),
     /** squeezed pairs of ends and how much too long they were before */ tried: Vec<(usize, usize, f32)>, /** longest squeeze so far, s */ sqsec: f32 }
+
+/// Holes of a symmetric block that take further copies of its small pieces (below `amax` of the largest piece), each with its half-turn image.
+/// The pattern repeats many times between the ends, so one hole per period relieves the ends of all copies of a small piece.
+/// `tight`: a hole that is a little too small may be widened by moving all pieces of the block (which is returned too), the period stays nearly the same.
+fn vacancies(inst: &Inst, b: &Block, n: usize, seed: u64, amax: f32, sec: f32, tight: bool) -> (Block, Vec<Pl>) {
+    let mut b = b.clone();
+    let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
+    let t0 = Instant::now();
+    type Poly = (Vec<(f32, f32)>, [f32; 4]);
+    let h = crate::inst::SEP / 2.0 + 0.01;
+    let ymax = (inst.w - 2.0 * crate::inst::PAD) as f32 - h;
+    let poly_s = |p: &Pl, dx: f32, z: f32| -> Poly { // `z`: size of the piece (1 = full)
+        let (s, c) = p.1.rotation().sin_cos(); let (x, y) = p.1.translation();
+        let v: Vec<(f32, f32)> = inst.items[p.0].shape_cd().vertices().iter().map(|q| (z * (q.0 * c - q.1 * s) + x + dx, z * (q.0 * s + q.1 * c) + y)).collect();
+        let b = v.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| [b[0].min(q.0), b[1].min(q.1), b[2].max(q.0), b[3].max(q.1)]);
+        (v, b)
+    };
+    let poly = |p: &Pl, dx: f32| poly_s(p, dx, 1.0);
+    let inside = |v: &[(f32, f32)], q: (f32, f32)| { let mut r = false; for i in 0..v.len() { let (a, c) = (v[i], v[(i + 1) % v.len()]); if (a.1 > q.1) != (c.1 > q.1) && q.0 < (c.0 - a.0) * (q.1 - a.1) / (c.1 - a.1) + a.0 { r = !r; } } r };
+    let hits = |p: &Poly, q: &Poly| -> bool {
+        if p.1[0] > q.1[2] || q.1[0] > p.1[2] || p.1[1] > q.1[3] || q.1[1] > p.1[3] { return false; }
+        let cr = |o: (f32, f32), a: (f32, f32), b: (f32, f32)| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
+        for i in 0..q.0.len() {
+            let (c, d) = (q.0[i], q.0[(i + 1) % q.0.len()]);
+            if c.0.min(d.0) > p.1[2] || c.0.max(d.0) < p.1[0] || c.1.min(d.1) > p.1[3] || c.1.max(d.1) < p.1[1] { continue; }
+            for j in 0..p.0.len() { let (a, b) = (p.0[j], p.0[(j + 1) % p.0.len()]); if cr(a, b, c) * cr(a, b, d) <= 0.0 && cr(c, d, a) * cr(c, d, b) <= 0.0 { return true; } }
+        }
+        inside(&q.0, p.0[0]) || inside(&p.0, q.0[0])
+    };
+    let mut obst: Vec<Poly> = b.pls.iter().flat_map(|p| [-1.0, 0.0, 1.0].map(|j| poly(p, j * b.w))).filter(|p| p.1[2] > -200.0 && p.1[0] < b.w + 200.0).collect();
+    // points of the free fabric with their distance to the pieces
+    let mut pts: Vec<(f32, f32, f32)> = vec![];
+    for _ in 0..12000 {
+        let q = (rng.random_range(0.0..b.w), rng.random_range(h..ymax)); let mut r = 60f32;
+        for (v, bb) in &obst {
+            if q.0 < bb[0] - r || q.0 > bb[2] + r || q.1 < bb[1] - r || q.1 > bb[3] + r { continue; }
+            if inside(v, q) { r = -1.0; break; }
+            for i in 0..v.len() { let (a, c) = (v[i], v[(i + 1) % v.len()]); let e = (c.0 - a.0, c.1 - a.1); let t = (((q.0 - a.0) * e.0 + (q.1 - a.1) * e.1) / (e.0 * e.0 + e.1 * e.1).max(1e-9)).clamp(0.0, 1.0); r = r.min((q.0 - a.0 - t * e.0).hypot(q.1 - a.1 - t * e.1)); }
+        }
+        if r > 2.0 { pts.push((q.0, q.1, r)); }
+    }
+    let top = inst.items.iter().map(|i| i.area()).fold(0.0, f32::max);
+    let mut ts: Vec<usize> = (0..inst.pieces.len()).filter(|t| inst.pieces[*t].qty > 0 && inst.items[*t].area() < amax * top).collect();
+    ts.sort_by(|a, c| inst.items[*c].area().total_cmp(&inst.items[*a].area()));
+    let per = ((inst.inner_l() - 3.8 * inst.dmax) / b.w).floor().max(1.0);
+    let mut out: Vec<Pl> = vec![];
+    for &t in &ts {
+        let until = t0.elapsed().as_secs_f32() + sec / ts.len() as f32;
+        // widest direction and half width of the piece
+        let v = poly(&(t, DTransformation::new(0.0, (0.0, 0.0))), 0.0).0;
+        let (hw, dir, hl) = (0..90).map(|a| { let (s, c) = (a as f32 * 2f32.to_radians()).sin_cos(); let f = |x: f32, y: f32| { let (a, b) = v.iter().map(|q| q.0 * x + q.1 * y).fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x))); (b - a) / 2.0 }; (f(-s, c), a as f32 * 2f32.to_radians(), f(c, s)) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        // the ends hold about three sets of pieces; an orbit gives two places per period
+        let want = ((2.0f32.min(n as f32 / 4.0) * 1.5 * inst.pieces[t].qty as f32) / (2.0 * per)).ceil().max(1.0) as usize;
+        let own: Vec<(f32, f32, f32)> = pts.iter().copied().filter(|p| p.2 > 0.65 * hw).collect();
+        if own.is_empty() { continue; }
+        let mut close: Vec<(f32, Pl)> = vec![]; // places that are a little too small
+        let (mut got, mut m) = (0, 0u32);
+        while got < want {
+            m += 1; if m % 16 == 0 && t0.elapsed().as_secs_f32() > until { break; }
+            let q = own[rng.random_range(0..own.len())];
+            let a: f32 = rng.random_range(0.0..std::f32::consts::TAU);
+            let u = rng.random_range(-1.0..1.0) * (hl - hw).max(0.0); let (s, c) = (a + dir).sin_cos();
+            let mut p: Pl = (t, DTransformation::new(a, (q.0 + u * c, q.1 + u * s)));
+            // a smaller copy first, which grows while it finds its place by small random moves
+            let fits = |p: &Pl, z: f32, ob: &[Poly]| { let g = poly_s(p, 0.0, z); g.1[1] >= h && g.1[3] <= ymax && !ob.iter().any(|o| hits(&g, o)) };
+            let mut z = 0.75;
+            if !fits(&p, z, &obst) { continue; }
+            let near: Vec<Poly> = { let g = poly_s(&p, 0.0, 1.5); obst.iter().filter(|o| o.1[2] > g.1[0] - 30.0 && o.1[0] < g.1[2] + 30.0 && o.1[3] > g.1[1] - 30.0 && o.1[1] < g.1[3] + 30.0).cloned().collect() };
+            let (p0, mut bad) = (p, 0);
+            while z < 1.0 && bad < 80 {
+                let (z1, m) = ((z + 0.03f32).min(1.0), rng.random_range(0.05..2.5f32));
+                let (x, y) = p.1.translation();
+                let r: Pl = (t, DTransformation::new(p.1.rotation() + rng.random_range(-1.0..1.0) * m / hl, (x + rng.random_range(-m..m), y + rng.random_range(-m..m))));
+                let d = r.1.translation(); let o = p0.1.translation();
+                if (d.0 - o.0).abs() < 28.0 && (d.1 - o.1).abs() < 28.0 && fits(&r, z1, &near) { p = r; z = z1; bad = 0; } else { bad += 1; if bad % 4 == 0 && fits(&r, z, &near) && (d.0 - o.0).abs() < 28.0 && (d.1 - o.1).abs() < 28.0 { p = r; } }
+            }
+            if z < 1.0 {
+                if z >= 0.84 { let c = |q: &Pl| { let (a, b) = (q.1.translation(), p.1.translation()); (a.0 - b.0).hypot(a.1 - b.1) > 15.0 || (q.1.rotation() - p.1.rotation()).cos() < 0.9 };
+                    if let Some(o) = close.iter_mut().find(|o| !c(&o.1)) { if z > o.0 { *o = (z, p); } } else { close.push((z, p)); } }
+                continue;
+            }
+            if !fits(&p, 1.0, &obst) { continue; }
+            let g = poly(&p, 0.0);
+            let im = turn(inst, &p, 0.0); let im = shift(&im, ((p.1.translation().0 - im.1.translation().0) / b.w).round() * b.w);
+            if [-1.0, 0.0, 1.0].iter().any(|j| hits(&g, &poly(&im, j * b.w))) || hits(&g, &poly(&p, b.w)) { continue; }
+            for r in [p, im] { for j in [-1.0, 0.0, 1.0] { obst.push(poly(&r, j * b.w)); } out.push(r); }
+            got += 1;
+        }
+        if !tight || got >= want { continue; }
+        close.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // the holes are worth about a third of the area that leaves the ends
+        let more = 0.6 * (inst.pieces[t].qty as f32) * inst.items[t].area() / inst.w as f32 * b.k as f32 / n as f32;
+        for (z, p) in close.into_iter().take(4) {
+            if got >= want { break; }
+            let im = turn(inst, &p, 0.0);
+            let all = Block { k: b.k, w: b.w, pls: [&b.pls[..], &out, &[p, im]].concat() };
+            let c = crate::compact::compact_with(inst, &all, Instant::now() + Duration::from_secs(2), crate::compact::Opt { sym: true, deep: 40.0, ..Default::default() });
+            let (u, v) = (c.pls[c.pls.len() - 2].1.translation(), p.1.translation());
+            // a failed compaction gives the block back as it was: the piece may lie left or right of the period then (x < 0 or x > w)
+            let same = c.w == b.w && { let d = (u.0 - v.0).rem_euclid(b.w); d.min(b.w - d) < 1e-3 } && (u.1 - v.1).abs() < 1e-3;
+            if std::env::var("CMPLOG").is_ok() { eprintln!("  hole of type {t} at size {z:.2}: {} period {:+.3}, allowed {more:.3}", if same { "failed" } else { "widened" }, c.w - b.w); }
+            if same || c.w > b.w + more || !crate::compact::is_sym(inst, &c) { continue; }
+            // the new pieces, a little smaller, must be clear of everything, their own images included
+            let cl = c.pls.len();
+            if (cl - 2..cl).any(|i| { let g = poly_s(&c.pls[i], 0.0, 0.95); (0..cl).any(|j| [-1.0, 0.0, 1.0].iter().any(|s| (j != i || *s != 0.0) && hits(&g, &poly(&c.pls[j], s * c.w)))) }) { if std::env::var("CMPLOG").is_ok() { eprintln!("  hole of type {t}: still overlaps, refused"); } continue; }
+            let m = b.pls.len();
+            b = Block { k: b.k, w: c.w, pls: c.pls[..m].to_vec() }; out = c.pls[m..].to_vec(); got += 1;
+            obst = b.pls.iter().chain(&out).flat_map(|p| [-1.0, 0.0, 1.0].map(|j| poly(p, j * b.w))).filter(|p| p.1[2] > -200.0 && p.1[0] < b.w + 200.0).collect();
+        }
+    }
+    (b, out)
+}
 
 const FAR: f32 = 3.0; // the two centres of the counts are this many periods behind the wall
 
@@ -439,7 +615,7 @@ impl Pool {
         let fixed: Vec<Pl> = all.iter().filter(|p| p.1.translation().0 >= xc).map(|p| shift(p, -x)).filter(|p| ext(inst, p).0 < lw).collect();
         if fixed.is_empty() || free.len() < 2 { return None; }
         let cnt = [0.0, 0.5].map(|s| { let c = (s + FAR) * b.w; let mut n = vec![0i32; inst.pieces.len()]; for p in &free { n[p.0] += 1; } for p in &all { let t = p.1.translation().0; if t >= xc && t < c { n[p.0] += 1; } } n });
-        Some(Side { e: End { f: fixed.len(), pls: [fixed, free].concat(), l: lw, left: true }, x0: x, l0: lw, xc, blk, cnt, busy: 0, runs: 0, dry: 0, wide: 0 })
+        Some(Side { e: End { f: fixed.len(), pls: [fixed, free].concat(), l: lw, left: true }, x0: x, l0: lw, xc, blk, cnt, busy: 0, runs: 0, dry: 0, wide: 0, out: vec![0; inst.pieces.len()] })
     }
 
     fn add(&mut self, s: Side) {
@@ -458,8 +634,17 @@ impl Pool {
                 let mut m = None; let mut ok = true;
                 for (t, p) in inst.pieces.iter().enumerate().filter(|(_, p)| p.qty > 0) {
                     let (d, q) = ((self.n * p.qty) as i32 - a.cnt[s][t] - b.cnt[s][t], (bl.k * p.qty) as i32);
+                    if self.vac[a.blk].iter().any(|v| v.0 == t) { continue; }
                     if d % q != 0 || m.is_some_and(|m| m != d / q) { ok = false; break; }
                     m = Some(d / q);
+                }
+                if let (true, Some(m)) = (ok, m) { // the small pieces that are missing have to fit into the holes between the ends
+                    let base = (2.0 * (s as f32 * 0.5 + FAR) + m as f32) * bl.w;
+                    let mut sl = None;
+                    ok = inst.pieces.iter().enumerate().filter(|(t, p)| p.qty > 0 && self.vac[a.blk].iter().any(|v| v.0 == *t)).all(|(t, p)| {
+                        let need = (self.n * p.qty) as i32 - a.cnt[s][t] - b.cnt[s][t] - m * (bl.k * p.qty) as i32;
+                        need == 0 || need > 0 && sl.get_or_insert_with(|| self.slots(inst, a, b, base)).iter().filter(|v| v.0 == t).count() as i32 >= need
+                    });
                 }
                 if let (true, Some(m)) = (ok, m) { self.pairs.push(Couple { i, j, base: (2.0 * (s as f32 * 0.5 + FAR) + m as f32) * bl.w }); }
             }
@@ -471,16 +656,47 @@ impl Pool {
         let mut v: Vec<Pl> = a.e.pls[a.e.f..].to_vec();
         for p in &bl.pls { for j in -1..=(self.n / bl.k) as i32 + 2 { let q = shift(p, j as f32 * bl.w); let x = q.1.translation().0; if x >= a.xc && c.base - x >= b.xc { v.push(shift(&q, -a.wall())); } } }
         v.extend(b.e.pls[b.e.f..].iter().map(|p| turn(inst, p, l)));
+        let mut need: Vec<i32> = inst.pieces.iter().map(|p| (p.qty * self.n) as i32).collect();
+        for p in &v { need[p.0] -= 1; }
+        if need.iter().any(|x| *x > 0) {
+            let mut s = self.slots(inst, a, b, c.base); let m = (a.x0 + a.l0 + c.base - b.x0 - b.l0) / 2.0;
+            s.sort_by(|p, q| (p.1.translation().0 - m).abs().total_cmp(&(q.1.translation().0 - m).abs()));
+            for p in s { if need[p.0] > 0 { need[p.0] -= 1; v.push(shift(&p, -a.wall())); } }
+        }
         v
     }
 
+    /// Free places in the holes of the pattern between the two ends (pattern coordinates)
+    fn slots(&self, inst: &Inst, a: &Side, b: &Side, base: f32) -> Vec<Pl> {
+        let (lo, hi, w) = (a.x0 + a.l0, base - b.x0 - b.l0, self.blocks[a.blk].w);
+        self.vac[a.blk].iter().flat_map(|p| (-1..=(self.n / self.blocks[a.blk].k) as i32 + 2).map(move |j| shift(p, j as f32 * w))).filter(|p| { let e = ext(inst, p); e.0 > lo && e.1 < hi }).collect()
+    }
+
+    /// Small pieces of an end go to the holes of the pattern (`vac`), as many as surely find a place there
+    fn strip(&self, inst: &Inst, s: &mut Side) -> bool {
+        let (vac, w) = (&self.vac[s.blk], self.blocks[s.blk].w);
+        let per = ((inst.inner_l() - 3.8 * inst.dmax) / w).floor().max(0.0) as i32; // periods that no end reaches
+        let mut any = false;
+        for t in 0..inst.pieces.len() {
+            let lim = vac.iter().filter(|p| p.0 == t).count() as i32 * per / 2;
+            while s.out[t] < lim && s.e.pls.len() > s.e.f + 2 {
+                let Some(i) = (s.e.f..s.e.pls.len()).find(|i| s.e.pls[*i].0 == t) else { break };
+                s.e.pls.remove(i); s.out[t] += 1; for c in s.cnt.iter_mut() { c[t] -= 1; } any = true;
+            }
+        }
+        any
+    }
+
     /// New candidates from the blocks; the pieces that leave are chosen in `var` ways
-    fn fill(&mut self, inst: &Inst, blocks: &[Block], cap: f32, np: usize, var: usize, rng: &mut Xoshiro256PlusPlus, log: bool) {
+    fn fill(&mut self, inst: &Inst, blocks: &[Block], cap: f32, np: usize, var: usize, rng: &mut Xoshiro256PlusPlus, log: bool, vacs: &[(usize, f32, Block, Vec<Pl>)]) {
         let h = crate::inst::SEP / 2.0 + 0.01;
         let l = inst.inner_l();
         let sets = self.n as f32;
         for b in blocks.iter().filter(|b| sets * b.w / (b.k as f32) < l * 1.003).take(4) {
-            if self.blocks.iter().any(|o| o.k == b.k && (o.w - b.w).abs() < 1e-3) || !crate::compact::is_sym(inst, b) { continue; }
+            if self.src.iter().any(|o| o.0 == b.k && (o.1 - b.w).abs() < 1e-3) || !crate::compact::is_sym(inst, b) { continue; }
+            self.src.push((b.k, b.w));
+            let v = vacs.iter().find(|x| x.0 == b.k && (x.1 - b.w).abs() < 1e-3);
+            let b = v.map_or(b, |x| &x.2); let v = v.map(|x| x.3.clone()).unwrap_or_default();
             let blk = self.blocks.len(); self.blocks.push(b.clone());
             let n0 = self.sides.len(); let mut new: Vec<Side> = vec![];
             let copies: Vec<Pl> = b.pls.iter().flat_map(|p| (-2..=(self.n / b.k) as i32 + 4).map(move |j| shift(p, j as f32 * b.w))).collect();
@@ -511,7 +727,8 @@ impl Pool {
                     if let Some(s) = Self::side(inst, b, blk, &v, x, cap, c - x) { new.push(s); }
                 }
             }
-            for s in new { self.add(s); }
+            self.vac.push(v);
+            for mut s in new { self.strip(inst, &mut s); self.add(s); }
             if log { eprintln!("  POOL k{} {:.1}: {} ends", b.k, b.w, self.sides.len() - n0); }
         }
         self.couple(inst);
@@ -562,14 +779,14 @@ fn carry(inst: &Inst, s: &Side, nb: &Block, blk: usize, n: usize, seed: u64, dl:
     if let Some((p, more)) = r {
         let mut r = End { pls: p.iter().map(|p| shift(p, more)).collect(), l: lw + more, ..e };
         compact_end(inst, &mut r, 5.0, &|| Instant::now() >= dl);
-        return Ok(Some(Side { e: r, x0: w1 - more, l0: lw + more, xc, blk, cnt, busy: 0, runs: 2, dry: 0, wide: s.wide }));
+        return Ok(Some(Side { e: r, x0: w1 - more, l0: lw + more, xc, blk, cnt, busy: 0, runs: 2, dry: 0, wide: s.wide, out: s.out.clone() }));
     }
     if std::env::var("CARRYSEP").is_err() { return Ok(None); }
     for more in [6.0] {
         let q = if more > 0.0 { stretch(&e, more, &mut rng) } else { e.pls.clone() };
         if let Some(mut r) = untangle(inst, n, &e, lw + more, &q, Kick::None, 2, 40, false, &mut rng, &Term(dl, hit))? {
             compact_end(inst, &mut r, 5.0, &|| Instant::now() >= dl);
-            return Ok(Some(Side { e: r, x0: w1 - more, l0: lw + more, xc, blk, cnt, busy: 0, runs: 2, dry: 0, wide: s.wide }));
+            return Ok(Some(Side { e: r, x0: w1 - more, l0: lw + more, xc, blk, cnt, busy: 0, runs: 2, dry: 0, wide: s.wide, out: s.out.clone() }));
         }
     }
     Ok(None)
@@ -582,6 +799,10 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     let (cap, np, var) = (env("CAPW", 0.9) * inst.dmax, env("NPLAN", 12.0) as usize, env("NVAR", 1.0) as usize);
     let (dryc, bonus, crowd) = (env("DRY", 20.0), env("BONUS", 45.0), env("CROWD", 30.0));
     let (wmax, wstep) = (env("WMAX", 2.0) as usize, env("WSTEP", 0.35));
+    // share of the turns that pack an end anew / let two ends exchange pieces, their hopping time, turns without gain before that, mm a result may be longer
+    let (rst, xfer, rsec, dryr, keep) = (env("RST", 0.0), env("XFER", 0.0), env("RSEC", 1.5), env("DRYR", 2.0) as usize, env("KEEP", 5.0));
+    let sqall = env("SQALL", 0.0); // squeeze all fabrics that are at most this much longer than the shortest, from the beginning
+    let hotf = env("HOT", 0.0); // the longer an end has not improved, the more length hopping may lose on the way
     let t0 = Instant::now();
     let slice = (dl - t0).mul_f32(env("SLICE", 0.12)).min(Duration::from_secs_f32(env("SLICEMAX", 4.0)));
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
@@ -591,7 +812,14 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
     let mut top: Vec<usize> = vec![];
     { let mut c: Vec<(f32, usize, usize)> = pool.pairs.iter().map(|c| (pool.len(c), c.i, c.j)).collect(); c.sort_by(|a, b| a.0.total_cmp(&b.0));
       for x in c.iter().flat_map(|c| [c.1, c.2]) { if top.len() < env("NCARRY", 6.0) as usize && !top.contains(&x) && pool.sides[x].runs > 1 { top.push(x); } } }
-    pool.fill(inst, blocks, cap, np, var, &mut rng, log);
+    // holes of the new blocks that take more copies of small pieces
+    let vacs: Vec<(usize, f32, Block, Vec<Pl>)> = if env("VAC", 0.0) > 0.0 {
+        let new: Vec<&Block> = blocks.iter().filter(|b| n as f32 * b.w / (b.k as f32) < l * 1.003).take(4).filter(|b| pool.src.iter().all(|o| o.0 != b.k || (o.1 - b.w).abs() >= 1e-3) && crate::compact::is_sym(inst, b)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        crate::par(th.min(new.len().max(1)), |_| { let mut r = vec![]; while let Some(b) = new.get(next.fetch_add(1, Relaxed)) { let (c, v) = vacancies(inst, b, n, seed, env("VAC", 0.0), env("VACSEC", 1.0), env("VACLP", 0.0) > 0.0); r.push((b.k, b.w, c, v)); } r }).into_iter().flatten().collect()
+    } else { vec![] };
+    if log { for v in &vacs { eprintln!("  holes of k{} {:.1} ({:+.2}) after {:.2}s: {:?}", v.0, v.1, v.2.w - v.1, t0.elapsed().as_secs_f32(), (0..inst.pieces.len()).filter(|t| v.3.iter().any(|p| p.0 == *t)).map(|t| (t, inst.pieces[t].qty, v.3.iter().filter(|p| p.0 == t).count())).collect::<Vec<_>>()); } }
+    pool.fill(inst, blocks, cap, np, var, &mut rng, log, &vacs);
     let jobs: Vec<(usize, usize)> = (old..pool.blocks.len()).take(2).flat_map(|b| top.iter().map(move |x| (*x, b))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     if pool.pairs.is_empty() { return Ok(None); }
@@ -628,8 +856,8 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
             // that are nearly as short in the last part, and with all threads when there is time for one squeeze only
             let job = { let mut g = lock.lock().unwrap(); let left = (dl - Instant::now()).as_secs_f32();
                 let (best, last) = (g.length() - l, left < 1.6 * g.sqsec);
-                if best > 0.0 && best < g.sheet.2 + 1.0 && g.sheet.0 < if last { th } else { (th / 3).max(1) } && left > 0.3 * g.sqsec {
-                    let mut c: Vec<(f32, usize)> = g.pairs.iter().enumerate().map(|(x, c)| (g.len(c) - l, x)).filter(|c| c.0 < best + if left < 0.4 * total { 6.0 } else { 0.01 } && c.0 < g.sheet.2 + 1.0).collect();
+                if best > 0.0 && best < g.sheet.2 + 1.0 && g.sheet.0 < if last { th } else if sqall > 0.0 { (2 * th / 3).max(1) } else { (th / 3).max(1) } && left > 0.3 * g.sqsec {
+                    let mut c: Vec<(f32, usize)> = g.pairs.iter().enumerate().map(|(x, c)| (g.len(c) - l, x)).filter(|c| c.0 < best + if sqall > 0.0 { sqall } else if left < 0.4 * total { 6.0 } else { 0.01 } && c.0 < g.sheet.2 + 1.0).collect();
                     c.sort_by(|a, b| a.0.total_cmp(&b.0));
                     let c = c.into_iter().find(|(o, x)| { let c = &g.pairs[*x]; g.tried.iter().all(|t| (t.0, t.1) != (c.i.min(c.j), c.i.max(c.j)) || *o < t.2 - 0.7) });
                     c.map(|(over, x)| { let c = &g.pairs[x]; let (t, q) = ((c.i.min(c.j), c.i.max(c.j), over), g.layout(inst, c)); g.sheet.0 += 1; g.tried.push(t); (q, over) })
@@ -659,7 +887,42 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 continue;
             }
             round += 1;
-            let (x, e, kind) = {
+            // ends that hopping does not improve any more: pack one of them anew, or let the two ends of a short fabric exchange pieces
+            if rst + xfer > 0.0 {
+                let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed * 7919 + 100_000 * i as u64 + round);
+                let u: f32 = rng.random();
+                let pick = if u >= rst + xfer { None } else { let g = lock.lock().unwrap();
+                    g.pairs.iter().filter(|c| [c.i, c.j].iter().all(|x| g.sides[*x].runs > 2)).map(|c| (g.len(c) - 5.0 * rng.random::<f32>().max(1e-6).ln(), c)).min_by(|a, b| a.0.total_cmp(&b.0))
+                        .filter(|(_, c)| g.sides[c.i].dry + g.sides[c.j].dry >= dryr).map(|(_, c)| (c.i, c.j, g.sides[c.i].clone(), g.sides[c.j].clone())) };
+                if let Some((x, y, a, b)) = pick {
+                    let sd = rng.random::<u64>(); let t = Instant::now();
+                    let new: Vec<Side> = if u < rst {
+                        let (o, s) = if rng.random_bool(0.5) { (x, a) } else { (y, b) };
+                        let r = restart(inst, n, &s.e, sd, rsec, dl, &hit).ok()?;
+                        if log { eprintln!("  {:.1}s RESTART end {o}: wall {:.1} -> {:.1} in {:.1}s", t0.elapsed().as_secs_f32(), s.wall(), r.as_ref().map_or(-1.0, |e| s.x0 + s.l0 - e.l), t.elapsed().as_secs_f32()); }
+                        r.filter(|e| e.l < s.e.l + keep).map(|e| Side { e, busy: 0, runs: 3, dry: 0, ..s.clone() }).into_iter().collect()
+                    } else {
+                        let r = trade(inst, n, &a.e, &b.e, sd, rsec, dl, &hit).ok()?;
+                        if log { eprintln!("  {:.1}s TRADE ends {x} {y}: {:?} in {:.1}s", t0.elapsed().as_secs_f32(), r.as_ref().map(|r| (r.2, r.3, r.0.l + r.1.l - a.e.l - b.e.l)), t.elapsed().as_secs_f32()); }
+                        r.filter(|r| r.0.l + r.1.l < a.e.l + b.e.l + keep).map(|(p, q, t, u)| {
+                            let side = |e: End, s: &Side, m: i32| { let mut c = s.cnt.clone(); for c in c.iter_mut() { c[t] -= m; if let Some(u) = u { c[u] += m; } } Side { e, cnt: c, busy: 0, runs: 3, dry: 0, ..s.clone() } };
+                            vec![side(p, &a, 1), side(q, &b, -1)]
+                        }).unwrap_or_default()
+                    };
+                    if !new.is_empty() {
+                        let mut g = lock.lock().unwrap(); let o = g.length();
+                        for s in new { // at most four ends with the same pieces
+                            let mut v: Vec<usize> = (0..g.sides.len()).filter(|x| g.sides[*x].blk == s.blk && g.sides[*x].cnt == s.cnt && (g.sides[*x].x0 - s.x0).abs() < 2.0 * g.blocks[s.blk].w).collect();
+                            v.sort_by(|a, b| g.sides[*a].wall().total_cmp(&g.sides[*b].wall()));
+                            if v.len() < 4 { g.sides.push(s); } else if let Some(x) = v.into_iter().find(|x| g.sides[*x].busy == 0 && g.sides[*x].wall() < s.wall()) { g.sides[x] = s; }
+                        }
+                        g.couple(inst);
+                        if log && g.length() < o { eprintln!("  {:.1}s {} -> over {:.1}", t0.elapsed().as_secs_f32(), if u < rst { "restart wins" } else { "trade wins" }, g.length() - l); }
+                    }
+                    continue;
+                }
+            }
+            let (x, e, dry, kind) = {
                 let mut g = lock.lock().unwrap();
                 // least remaining length first, with a handicap for ends without recent gains and the usual first gains assumed for ends not searched yet
                 let f = |c: &Couple, x: usize| { let r = |s: &Side| match s.runs { 0 => 1.0, 1 => 0.4, _ => 0.0 }; let s = &g.sides[x];
@@ -667,15 +930,15 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 let Some((_, x)) = g.pairs.iter().flat_map(|c| [(f(c, c.i), c.i), (f(c, c.j), c.j)]).filter(|(_, x)| g.sides[*x].busy == 0 || crowd > 0.0 && g.sides[*x].busy < 3 && g.sides[*x].runs > 1).min_by(|a, b| a.0.total_cmp(&b.0)) else { drop(g); std::thread::sleep(Duration::from_millis(5)); continue };
                 // an end that does not get shorter any more: release more of the pattern
                 if g.sides[x].busy == 0 && g.sides[x].dry >= 2 && g.sides[x].wide < wmax {
-                    if let Some(mut d) = deepen(inst, &g.sides[x], &g.blocks[g.sides[x].blk], wstep * inst.dmax) { d.wide += 1; d.dry = 1; g.sides[x] = d; }
+                    if let Some(mut d) = deepen(inst, &g.sides[x], &g.blocks[g.sides[x].blk], wstep * inst.dmax) { d.wide += 1; d.dry = 1; let any = g.strip(inst, &mut d); g.sides[x] = d; if any { g.couple(inst); } }
                 }
                 let s = &mut g.sides[x];
                 s.busy += 1; s.runs += 1;
-                (x, s.e.clone(), if s.runs == 1 { 2 } else if s.runs == 2 || s.dry % 4 == 3 { 0 } else { 1 })
+                (x, s.e.clone(), s.dry, if s.runs == 1 { 2 } else if s.runs == 2 || s.dry % 4 == 3 { 0 } else { 1 })
             };
             let (sd, end) = (seed * 1000 + 100 * i as u64 + round, (Instant::now() + slice).min(dl));
             let l1 = e.l;
-            let e = if kind == 2 { let mut e = e; compact_end(inst, &mut e, 5.0, &|| Instant::now() >= end); e } else if kind == 1 { hop(inst, n, e, sd, end, &hit).ok()? } else { squeeze(inst, n, e, sd, 99, end, &hit).ok()? };
+            let e = if kind == 2 { let mut e = e; compact_end(inst, &mut e, 5.0, &|| Instant::now() >= end); e } else if kind == 1 { hop_at(inst, n, e, sd, if hotf > 0.0 { (end + slice * (dry.min(2) as u32)).min(dl) } else { end }, &hit, 1.0 + hotf * dry.min(5) as f32).ok()? } else { squeeze(inst, n, e, sd, 99, end, &hit).ok()? };
             let mut g = lock.lock().unwrap();
             let s = &mut g.sides[x];
             s.busy -= 1;
@@ -689,7 +952,7 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                 g.tested = over;
                 let c = g.pairs.iter().min_by(|a, b| g.len(a).total_cmp(&g.len(b))).unwrap();
                 let q = if over <= 0.0 { g.layout(inst, c) } else { // nearly there: one more period of the pattern beside each end gives way
-                    let (a, b, base) = (g.sides[c.i].clone(), g.sides[c.j].clone(), c.base); let bl = g.blocks[a.blk].clone();
+                    let (a, b, base) = (g.sides[c.i].clone(), g.sides[c.j].clone(), c.base); let bl = g.blocks[a.blk].clone(); let vac = g.vac[a.blk].clone();
                     drop(g);
                     let deep = |s: &Side| deepen(inst, s, &bl, bl.w).map(|mut d| { compact_end(inst, &mut d.e, 3.0, &|| hit.load(Relaxed) || Instant::now() >= dl); d });
                     let (Some(a), Some(b)) = (deep(&a), deep(&b)) else { continue };
@@ -701,11 +964,12 @@ pub fn caps_pool(inst: &Inst, blocks: &[Block], n: usize, th: usize, seed: u64, 
                         g.sides.extend(new); g.couple(inst); g.tested = g.length() - l;
                         continue;
                     }
-                    let p = Pool { n, blocks: vec![bl], sides: vec![Side { blk: 0, ..a }, Side { blk: 0, ..b }], pairs: vec![], ..Default::default() };
+                    let p = Pool { n, blocks: vec![bl], vac: vec![vac], sides: vec![Side { blk: 0, ..a }, Side { blk: 0, ..b }], pairs: vec![], ..Default::default() };
                     let q = p.layout(inst, &Couple { i: 0, j: 1, base });
                     g = lock.lock().unwrap(); q
                 };
                 drop(g);
+                if inst.pieces.iter().enumerate().any(|(t, p)| q.iter().filter(|x| x.0 == t).count() < p.qty * n) { continue; } // holes of the pattern ran out
                 if let Some(p) = attempt(inst, n, &q, &[], 1, seed, dl.max(Instant::now() + Duration::from_secs(1)), Disrupt::Lns).ok()? { hit.store(true, Relaxed); return Some(p); }
                 if log { eprintln!("  layout did not separate"); }
             }

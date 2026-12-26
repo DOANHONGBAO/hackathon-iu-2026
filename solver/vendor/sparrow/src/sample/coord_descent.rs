@@ -25,6 +25,7 @@ pub fn refine_coord_desc(
     (init_dt, init_eval): (DTransformation, SampleEval),
     evaluator: &mut impl SampleEvaluator,
     cd_config: CDConfig,
+    /* stop at a position without collisions */ first: bool, /* the search for a piece of a separation */ quick: bool,
     rng: &mut impl Rng,
 ) -> (DTransformation, SampleEval) {
     let n_evals_init = evaluator.n_evals();
@@ -42,12 +43,18 @@ pub fn refine_coord_desc(
         wiggle: cd_config.wiggle,
     };
 
+    #[cfg(feature = "simd")]
+    if quick && crate::eval::fast::CD2.load(std::sync::atomic::Ordering::Relaxed) { return quick_descent(cd, first, evaluator, rng); }
+
+    let zero = super::quick() || super::opt();
     // From the CD state, ask for candidate positions to evaluate. If none provided, stop.
     while let Some(c) = cd.ask() {
         // Evaluate the candidates using the evaluator.
         // The second candidate only matters if it beats the first
         let e0 = evaluator.evaluate_sample(c[0], Some(cd.eval));
+        if zero && e0 == (SampleEval::Clear { loss: 0.0 }) { return (c[0], e0); }
         let e1 = evaluator.evaluate_sample(c[1], Some(e0.min(cd.eval)));
+        if zero && e1 == (SampleEval::Clear { loss: 0.0 }) { return (c[1], e1); }
         let c_eval = [e0, e1];
         
         let best = c.into_iter().zip(c_eval)
@@ -56,11 +63,35 @@ pub fn refine_coord_desc(
 
         // Report the best candidate to the coordinate descent state.
         cd.tell(best, rng);
+        if first && matches!(cd.eval, SampleEval::Clear { .. }) { break; }
         trace!("CD: {:?}", cd);
         debug_assert!(evaluator.n_evals() - n_evals_init < 1000, "coordinate descent exceeded 1000 evals");
     }
     trace!("CD: {} evals, {} -> {}, eval: {:?}",evaluator.n_evals() - n_evals_init, init_pos, cd.pos, cd.eval);
     // Return the best transformation found by the coordinate descent.
+    (cd.pos, cd.eval)
+}
+
+/// The same descent with fewer evaluations: the second candidate of a step is only looked at when the first one is no better, a step that
+/// helped is repeated in the same direction, and axes whose step size has reached its limit are left alone
+fn quick_descent(mut cd: CoordinateDescent, first: bool, evaluator: &mut impl SampleEvaluator, rng: &mut impl Rng) -> (DTransformation, SampleEval) {
+    let mut side = rng.random_range(0..2);
+    while let Some(c) = cd.ask() {
+        let e = evaluator.evaluate_sample(c[side], Some(cd.eval));
+        let best = if e < cd.eval { (c[side], e) } else {
+            let f = evaluator.evaluate_sample(c[1 - side], Some(e.min(cd.eval)));
+            if f < e { side = 1 - side; (c[side], f) } else { (c[side], e) }
+        };
+        let better = best.1 < cd.eval;
+        cd.tell(best, rng);
+        if first && matches!(cd.eval, SampleEval::Clear { .. }) { break; }
+        if !better {
+            side = rng.random_range(0..2);
+            let (x, y, r) = (cd.t_steps.0 >= cd.t_step_limit, cd.t_steps.1 >= cd.t_step_limit, cd.wiggle && cd.r_step >= cd.r_step_limit);
+            if !(x || y || r) { break; }
+            while !match cd.axis { CDAxis::Horizontal => x, CDAxis::Vertical => y, CDAxis::ForwardDiag | CDAxis::BackwardDiag => x || y, CDAxis::Wiggle => r } { cd.axis = CDAxis::random(rng, cd.wiggle); }
+        }
+    }
     (cd.pos, cd.eval)
 }
 
@@ -147,7 +178,16 @@ impl CoordinateDescent {
 
         // Every time a state is not improved, the axis gets changed to a new random one.
         if !better {
-            self.axis = CDAxis::random(rng, self.wiggle);
+            if super::opt() {
+                self.axis = CDAxis::random_active(
+                    rng,
+                    self.t_steps.0 >= self.t_step_limit,
+                    self.t_steps.1 >= self.t_step_limit,
+                    self.wiggle && self.r_step >= self.r_step_limit,
+                );
+            } else {
+                self.axis = CDAxis::random(rng, self.wiggle);
+            }
         }
     }
 }
@@ -181,5 +221,22 @@ impl CDAxis {
             4..6 => CDAxis::Wiggle,
             _ => unreachable!(),
         }
+    }
+
+    /// Under `--opt`, pick only from axes whose step size has not yet reached its limit.
+    fn random_active(rng: &mut impl Rng, ax: bool, ay: bool, ar: bool) -> Self {
+        let mut choices = [CDAxis::Horizontal; 6];
+        let mut n = 0usize;
+        if ax { choices[n] = CDAxis::Horizontal; n += 1; }
+        if ay { choices[n] = CDAxis::Vertical; n += 1; }
+        if ax && ay {
+            choices[n] = CDAxis::ForwardDiag; n += 1;
+            choices[n] = CDAxis::BackwardDiag; n += 1;
+        }
+        if ar {
+            choices[n] = CDAxis::Wiggle; n += 1;
+            choices[n] = CDAxis::Wiggle; n += 1;
+        }
+        if n == 0 { CDAxis::Horizontal } else { choices[rng.random_range(0..n)] }
     }
 }

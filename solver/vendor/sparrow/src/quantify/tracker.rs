@@ -70,6 +70,17 @@ pub type CTSnapshot = CollisionTracker;
 impl CollisionTracker {
     pub fn new(l: &Layout) -> Self { Self::new_periodic(l, None) }
 
+    pub fn empty(period: Option<Period>) -> Self {
+        Self {
+            size: 0,
+            pk_idx_map: SecondaryMap::new(),
+            pair_collisions: PairMatrix::new(0),
+            container_collisions: vec![],
+            period,
+            exempt: vec![],
+        }
+    }
+
     pub fn new_periodic(l: &Layout, period: Option<Period>) -> Self {
         let size = l.placed_items().len();
 
@@ -86,6 +97,12 @@ impl CollisionTracker {
         };
 
         // Recompute the loss for all items
+        #[cfg(feature = "simd")]
+        if crate::sample::opt() && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
+            crate::eval::fast::losses_all(l, period, &mut ot);
+            debug_assert!(tracker_matches_layout(&ot, l));
+            return ot;
+        }
         l.placed_items().keys().for_each(|pk| {
             ot.recompute_loss_for_item(pk, l)
         });
@@ -184,6 +201,17 @@ impl CollisionTracker {
         self.recompute_loss_for_item(new_pk, l);
 
         debug_assert!(tracker_matches_layout(self, l));
+    }
+
+    /// Fast path when the evaluator already proved `new_pk` has zero loss against
+    /// the container and every other currently placed item.
+    pub fn register_item_move_clear(&mut self, old_pk: PItemKey, new_pk: PItemKey) {
+        let idx = self.pk_idx_map.remove(old_pk).unwrap();
+        self.pk_idx_map.insert(new_pk, idx);
+        for i in 0..self.size {
+            self.pair_collisions[(idx, i)].loss = 0.0;
+        }
+        self.container_collisions[idx].loss = 0.0;
     }
 
 

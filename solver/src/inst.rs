@@ -13,6 +13,9 @@ pub const SEP: f32 = 1.005; // knife gap 1 mm + margin for f32 rounding
 pub fn arg(k: &str) -> Option<String> { let mut a = std::env::args().skip_while(|x| x != k); a.next(); a.next() }
 
 pub const PAD: f64 = 0.01; // keep this far from the fabric edge, then shift back
+/// The collision library keeps the gap between two pieces from the fabric edge as well, but the task does not ask for it there. EDGE=1: the fabric
+/// of the search is this much larger on every side, so pieces may touch the real edge (`Inst::w` is then the width of the search, `wr` the real one)
+pub fn edge() -> f64 { static E: std::sync::OnceLock<f64> = std::sync::OnceLock::new(); *E.get_or_init(|| std::env::var("EDGE").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0)) }
 
 #[derive(Deserialize)]
 struct RawPiece { id: String, quantity: usize, vertices: Option<Vec<[f64; 2]>>, radius: Option<f64> }
@@ -22,10 +25,12 @@ struct Raw { #[serde(rename = "L", default = "sheet_l")] l: f64, #[serde(rename 
 fn sheet_l() -> f64 { 6000.0 }
 fn sheet_w() -> f64 { 1500.0 }
 
+#[derive(Clone)]
 pub struct Piece { pub id: String, pub qty: usize, pub verts: Vec<[f64; 2]>, pub radius: Option<f64> }
 
+#[derive(Clone)]
 pub struct Inst {
-    pub l: f64, pub w: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
+    pub l: f64, pub w: f64, /** real width */ pub wr: f64, pub pieces: Vec<Piece>, pub set_area: f64, pub dmax: f32, /** smallest usable period */ pub min_w: f32,
     /** no more sets than this (room in the strip rows) */ pub cap: usize, /** strips laid in rows beside this narrower fabric */ pub rows: Option<Arc<Rows>>,
     pub items: Vec<Arc<Item>>, base: Strip, /** allowed rotations, degrees; empty = free */ pub rots: Vec<f32>,
 }
@@ -63,7 +68,7 @@ impl Rows {
         const G: f64 = 1.01;
         let full = Inst::load(path)?;
         if !full.rots.is_empty() { return Ok(None); }
-        let (l, w) = (full.l - 0.01, full.w - 0.005);
+        let (l, w) = (full.l - 0.01, full.wr - 0.005);
         let mut st: Vec<(usize, Vec<[f64; 2]>, f64, f64, f64)> = full.pieces.iter().enumerate().filter(|(_, p)| p.radius.is_none() && p.qty > 0).filter_map(|(i, p)| {
             let (v, a, h) = flat(&p.verts); let ar = area(&p.verts);
             (a > 100.0 && a < l && ar / (a * h) > 0.93).then_some((i, v, a, h, ar * p.qty as f64))
@@ -72,8 +77,8 @@ impl Rows {
         // densities the pattern may reach, all equally likely
         let rho: Vec<f64> = (0..=16).map(|i| 0.865 + 0.0025 * i as f64).collect();
         let mean = |f: &dyn Fn(f64) -> f64| rho.iter().map(|r| f(*r)).sum::<f64>() / rho.len() as f64;
-        let usual = mean(&|r| (r * full.l * full.w / full.set_area).floor());
-        let top = (full.l * full.w / full.set_area) as usize;
+        let usual = mean(&|r| (r * full.l * full.wr / full.set_area).floor());
+        let top = (full.l * full.wr / full.set_area) as usize;
         let mut best: Option<(f64, usize, Vec<usize>, f64, Vec<Shape>)> = None; // gain, sets, types, free width, strips
         for m in 1usize..1 << st.len() {
             let s: Vec<_> = st.iter().enumerate().filter(|(j, _)| m >> j & 1 == 1).map(|x| x.1).collect();
@@ -86,8 +91,8 @@ impl Rows {
                 for t in it {
                     match rows.iter_mut().find(|r| r.0 + t.2 <= l) { Some(r) => { r.2.push((t.0, &t.1, r.0)); r.0 += t.2 + G; } None => rows.push((0.005 + t.2 + G, t.3, vec![(t.0, &t.1, 0.005)])) }
                 }
-                let free = full.w - rows.iter().map(|r| r.1 + G).sum::<f64>();
-                if free < full.w * 0.4 { break; }
+                let free = full.wr - rows.iter().map(|r| r.1 + G).sum::<f64>();
+                if free < full.wr * 0.4 { break; }
                 let gain = mean(&|r| ((r - loss) * full.l * free / rest).floor().min(n as f64)) - usual;
                 if best.as_ref().is_some_and(|b| gain <= b.0 + 1e-9) { continue; }
                 let (mut y, mut fixed) = (w, vec![]);
@@ -110,6 +115,7 @@ impl Inst {
     pub fn load_part(path: &str, rots: Option<Vec<f64>>, rows: Option<Arc<Rows>>) -> Result<Inst> {
         let mut raw: Raw = serde_json::from_str(&std::fs::read_to_string(path)?)?;
         if let Some(r) = &rows { raw.w = r.w; let mut i = 0; raw.pieces.retain(|_| { i += 1; !r.ids.contains(&(i - 1)) }); }
+        let turned = rots.is_some(); // the coarse instance of the first stage
         if let Some(r) = rots { raw.rotations = r; }
         let mut pieces = vec![];
         let mut set_area = 0.0;
@@ -128,7 +134,7 @@ impl Inst {
         // allowed rotations in degrees; empty = free rotation
         let rot = if raw.rotations.is_empty() { serde_json::json!({"mode": "continuous"}) } else { serde_json::json!({"mode": "discrete", "angles": raw.rotations}) };
         let angs: Vec<f32> = if raw.rotations.is_empty() { (0..90).map(|a| a as f32 * 2.0).collect() } else { raw.rotations.iter().map(|a| *a as f32).collect() };
-        let ext = serde_json::json!({"name": "x", "min_item_separation": SEP, "strip_height": raw.w - 2.0 * PAD,
+        let ext = serde_json::json!({"name": "x", "min_item_separation": SEP, "strip_height": raw.w + 2.0 * edge() - 2.0 * PAD,
             "items": pieces.iter().enumerate().map(|(i, p)| serde_json::json!({"id": i, "demand": p.qty.max(1),
                 "orientation": {"rotation": rot},
                 "shape": {"type": "simple_polygon", "data": p.verts}})).collect::<Vec<_>>()});
@@ -136,6 +142,7 @@ impl Inst {
         let mut c = DEFAULT_SPARROW_CONFIG;
         // --poles a,b,c: at most a circles per piece in the overlap measure, b from 80 % coverage on, c from 90 % (--fast: 20,10,8)
         if let Some(p) = arg("--poles").or(std::env::args().any(|a| a == "--fast").then(|| "20,10,8".into())) { let p: Vec<usize> = p.split(',').map(|x| x.parse().unwrap()).collect(); c.cde_config.item_surrogate_config.n_pole_limits = [(p[0], 0.0), (p[1], 0.8), (p[2], 0.9)]; }
+        if let (true, Some(v)) = (!turned, std::env::var("SIMPL").ok().and_then(|v| v.parse().ok())) { c.poly_simpl_tolerance = Some(v); } // share of the area an outline may grow when it is simplified
         let imp = Importer::new(c.cde_config, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
         let sp = jagua_rs::probs::spp::io::import_instance(&imp, &ext)?;
         let items: Vec<_> = sp.items.iter().map(|(i, _)| i.clone()).collect();
@@ -147,10 +154,13 @@ impl Inst {
             hi - lo
         }).fold(f32::MAX, f32::min)).fold(0.0, f32::max) * 1.1 + 2.0;
         let rots = if raw.rotations.is_empty() { vec![] } else { angs.clone() };
-        Ok(Inst { cap: rows.as_ref().map_or(usize::MAX, |r| r.cap), rows, rots, min_w, l: raw.l, w: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
+        Ok(Inst { cap: rows.as_ref().map_or(usize::MAX, |r| r.cap), rows, rots, min_w, l: raw.l, w: raw.w + 2.0 * edge(), wr: raw.w, pieces, set_area, dmax, items, base: sp.base_strip })
     }
 
-    pub fn inner_l(&self) -> f32 { (self.l - 2.0 * PAD) as f32 }
+    /// The same instance with items of its own: placing a piece counts references, and threads that share the counters slow each other down
+    pub fn own(&self) -> Inst { Inst { items: self.items.iter().map(|i| Arc::new((**i).clone())).collect(), ..self.clone() } }
+
+    pub fn inner_l(&self) -> f32 { (self.l + 2.0 * edge() - 2.0 * PAD) as f32 }
 
     pub fn sp(&self, sets: usize, width: f32) -> SPInstance {
         let mut s = self.base; s.set_width(width);
@@ -161,10 +171,10 @@ impl Inst {
     pub fn place(&self, (idx, dt): &Pl) -> (Vec<[f64; 2]>, [f64; 2]) {
         let pre = self.items[*idx].shape_orig().pre_transform.translation();
         let (s, c) = (dt.rotation() as f64).sin_cos();
-        let (tx, ty) = dt.translation();
+        let (tx, ty) = dt.translation(); let pad = PAD - edge();
         let f = |x: f64, y: f64| {
             let (x, y) = (x + pre.0 as f64, y + pre.1 as f64);
-            [c * x - s * y + tx as f64 + PAD, s * x + c * y + ty as f64 + PAD]
+            [c * x - s * y + tx as f64 + pad, s * x + c * y + ty as f64 + pad]
         };
         (self.pieces[*idx].verts.iter().map(|v| f(v[0], v[1])).collect(), f(0.0, 0.0))
     }
@@ -188,7 +198,7 @@ impl Inst {
             let ps: Vec<_> = self.pieces.iter().map(|p| {
                 let quarter = self.rots.is_empty() || self.rots.iter().any(|r| (r.rem_euclid(180.0) - 90.0).abs() < 1e-3);
                 let (a, b) = (pose(p, false), if quarter { pose(p, true) } else { pose(p, false) });
-                let fits = |q: &(Vec<[f64; 2]>, [f64; 2], f64, f64)| q.2 <= self.l && q.3 <= self.w;
+                let fits = |q: &(Vec<[f64; 2]>, [f64; 2], f64, f64)| q.2 <= self.l && q.3 <= self.wr;
                 let a_first = (a.3 >= a.2) == tall;
                 let (x, y) = if a_first { (a, b) } else { (b, a) };
                 if fits(&x) { Some(x) } else if fits(&y) { Some(y) } else { None }
@@ -202,14 +212,14 @@ impl Inst {
                 let (mut x, mut cw, mut y, mut out) = (0.0, 0.0f64, 0.0, vec![]);
                 for &i in &ord { for _ in 0..self.pieces[i].qty * n {
                     let p = &ps[i];
-                    if y + p.3 > self.w { x += cw + g; cw = 0.0; y = 0.0; }
+                    if y + p.3 > self.wr { x += cw + g; cw = 0.0; y = 0.0; }
                     if x + p.2 > self.l { return None; }
                     if keep { out.push((i, p.0.iter().map(|v| [v[0] + x, v[1] + y]).collect(), [p.1[0] + x, p.1[1] + y])); }
                     cw = cw.max(p.2); y += p.3 + g;
                 } }
                 Some(out)
             };
-            let (mut lo, mut hi) = (0, ((self.l * self.w / self.set_area) as usize).min(200_000 / self.pieces.iter().map(|p| p.qty).sum::<usize>().max(1)) + 1);
+            let (mut lo, mut hi) = (0, ((self.l * self.wr / self.set_area) as usize).min(200_000 / self.pieces.iter().map(|p| p.qty).sum::<usize>().max(1)) + 1);
             while hi - lo > 1 { let m = (lo + hi) / 2; if run(m, false).is_some() { lo = m } else { hi = m } }
             if lo > best.0 { best = (lo, run(lo, true).unwrap()); }
         }
@@ -224,7 +234,7 @@ impl Inst {
             Some(r) => [c[0] - r, c[1] - r, c[0] + r, c[1] + r],
             None => v.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]),
         }).collect();
-        let mut ok: Vec<bool> = bb.iter().map(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= self.l && b[3] <= self.w).collect();
+        let mut ok: Vec<bool> = bb.iter().map(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= self.l && b[3] <= self.wr).collect();
         let mut ord: Vec<usize> = (0..shapes.len()).collect();
         ord.sort_by(|a, b| bb[*a][0].total_cmp(&bb[*b][0]));
         for (a, &i) in ord.iter().enumerate() {

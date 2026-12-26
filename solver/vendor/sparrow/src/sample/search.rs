@@ -7,7 +7,7 @@ use jagua_rs::entities::{Item, Layout, PItemKey};
 use jagua_rs::geometry::geo_enums::RotationRange;
 use jagua_rs::geometry::DTransformation;
 use log::debug;
-use rand::Rng;
+use rand::{Rng, RngExt};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SampleConfig {
@@ -18,18 +18,31 @@ pub struct SampleConfig {
 
 /// Best position for the placed item `pk`, with the evaluator that is switched on
 pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::tracker::CollisionTracker, sc: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
+    // Under --quick, narrow most repairs to (10,10,1). Under --opt, zero-loss
+    // early exit already stops easy repairs after a few evaluations, so keeping
+    // the full (25,25,3) budget gives stronger escape moves on jammed pieces.
+    let sc = if super::quick() && sc.n_container_samples < 100 && rng.random_bool(0.8) {
+        SampleConfig { n_container_samples: 10, n_focussed_samples: 10, n_coord_descents: 1 }
+    } else { sc };
     #[cfg(feature = "simd")]
     if crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
-        return search_placement(l, item, Some(pk), crate::eval::fast::FastEvaluator::new(l, item, pk, ct), sc, rng);
+        let first = crate::eval::fast::FIRST.load(std::sync::atomic::Ordering::Relaxed);
+        return search_placement_until(first, true, l, item, Some(pk), crate::eval::fast::FastEvaluator::new(l, item, pk, ct), sc, rng);
     }
     search_placement(l, item, Some(pk), crate::eval::sep_evaluator::SeparationEvaluator::new(l, item, pk, ct), sc, rng)
 }
 
 /// Algorithm 6 and Figure 7 from https://doi.org/10.48550/arXiv.2509.13329
-pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
+pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) { search_placement_until(false, false, l, item, ref_pk, evaluator, sample_config, rng) }
+
+/// `first`: a position without any collision ends the search at once (all such positions are worth the same to the separation)
+pub fn search_placement_until(first: bool, quick: bool, l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
+    let done = |e: &SampleEval| first && matches!(e, SampleEval::Clear { .. });
     let item_min_dim = f32::min(item.shape_cd().bbox().width(), item.shape_cd().bbox().height());
 
     let mut best_samples = BestSamples::new(sample_config.n_coord_descents, item_min_dim * UNIQUE_SAMPLE_THRESHOLD);
+
+    let repair = (super::quick() || super::opt()) && ref_pk.is_some();
 
     //Create the two uniform samplers, one focussed around the reference placement, one for the whole container
     let focussed_sampler = match ref_pk {
@@ -51,18 +64,37 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
 
     //Perform the focussed sampling
     if let Some(focussed_sampler) = focussed_sampler {
-        for _ in 0..sample_config.n_focussed_samples {
+        // Replace some random probes with in-place turns. Coordinate descent
+        // only translates discrete poses, so give each angle a chance first.
+        let mut remaining = sample_config.n_focussed_samples;
+        if let RotationRange::Discrete(angles) = item.allowed_orientations().rotations()
+            && angles.len() <= remaining
+        {
+            let current = l.placed_items()[ref_pk.unwrap()].d_transf();
+            for dt in focussed_sampler.turns_near(current).take(remaining) {
+                let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+                if super::opt() && repair && eval == (SampleEval::Clear { loss: 0.0 }) {
+                    return (Some((dt, eval)), evaluator.n_evals());
+                }
+                best_samples.report(dt, eval);
+                remaining -= 1;
+            }
+        }
+        for _ in 0..remaining {
             let dt = focussed_sampler.sample(rng);
             let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+            if done(&eval) { return (Some((dt, eval)), evaluator.n_evals()); }
             best_samples.report(dt, eval);
         }
     }
 
     //Perform the container-wide sampling
     if let Some(container_sampler) = container_sampler {
-        for _ in 0..sample_config.n_container_samples {
+        let remaining = sample_config.n_container_samples;
+        for _ in 0..remaining {
             let dt = container_sampler.sample(rng);
             let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
+            if done(&eval) { return (Some((dt, eval)), evaluator.n_evals()); }
             best_samples.report(dt, eval);
         }
     }
@@ -71,14 +103,15 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
 
     //1. Do a first refinement of all 'best samples' using coordinate descent
     for start in best_samples.samples.clone() {
-        let descended = refine_coord_desc(start, &mut evaluator, prerefine_cd_config(item), rng);
+        let descended = refine_coord_desc(start, &mut evaluator, prerefine_cd_config(item), first, quick, rng);
+        if done(&descended.1) { return (Some(descended), evaluator.n_evals()); }
         best_samples.report(descended.0, descended.1);
     }
 
 
     //2. Take the best one and do an even finer coordinate descent refinement
     let final_sample = best_samples.best().map(|s|
-        refine_coord_desc(s, &mut evaluator, final_refine_cd_config(item), rng)
+        refine_coord_desc(s, &mut evaluator, final_refine_cd_config(item), first, quick, rng)
     );
 
     debug!("[S] {} samples evaluated, final: {:?}",evaluator.n_evals(),final_sample);

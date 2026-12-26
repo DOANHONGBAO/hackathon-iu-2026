@@ -32,6 +32,8 @@ pub struct Separator {
     pub prob: SPProblem,
     pub ct: CollisionTracker,
     pub total_evals: usize,
+    /// one separation gives up after this many evaluated positions
+    pub max_evals: usize,
     pub workers: Vec<SeparatorWorker>,
     pub config: SeparatorConfig,
     pub thread_pool: Option<ThreadPool>,
@@ -46,14 +48,32 @@ impl Separator {
 
     pub fn new_periodic(prob: SPProblem, mut rng: Xoshiro256PlusPlus, config: SeparatorConfig, period: Option<Period>) -> Self {
         let ct = CollisionTracker::new_periodic(prob.layout(), period);
-        let workers = (0..config.n_workers).map(|_|
-            SeparatorWorker {
-                prob: prob.clone(),
-                ct: ct.clone(),
+        #[cfg(feature = "simd")]
+        let fast_single = crate::sample::opt() && config.n_workers == 1 && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed);
+        #[cfg(not(feature = "simd"))]
+        let fast_single = false;
+        let workers = if fast_single {
+            // move_items_multi swaps `self.prob` and `self.ct` directly into `workers[0]`,
+            // so the placeholder worker never needs a full copy of the populated layout/CDE.
+            let dummy_prob = SPProblem::new(prob.instance().clone()).unwrap_or_else(|_| prob.clone());
+            let dummy_ct = CollisionTracker::empty(period);
+            vec![SeparatorWorker {
+                prob: dummy_prob,
+                ct: dummy_ct,
                 rng: Xoshiro256PlusPlus::seed_from_u64(rng.random()),
                 sample_config: config.sample_config,
                 frozen: vec![],
-            }).collect();
+            }]
+        } else {
+            (0..config.n_workers).map(|_|
+                SeparatorWorker {
+                    prob: prob.clone(),
+                    ct: ct.clone(),
+                    rng: Xoshiro256PlusPlus::seed_from_u64(rng.random()),
+                    sample_config: config.sample_config,
+                    frozen: vec![],
+                }).collect()
+        };
 
         let pool = if cfg!(target_arch = "wasm32") || config.n_workers == 1 {
             // On wasm32, only the global thread pool is available
@@ -68,6 +88,7 @@ impl Separator {
             rng,
             ct,
             total_evals: 0,
+            max_evals: usize::MAX,
             workers,
             config,
             thread_pool: pool,
@@ -103,13 +124,13 @@ impl Separator {
         let start = Instant::now();
 
         // As long as the strike limit is not reached, and the solution is not yet separated.
-        'outer: while n_strikes < self.config.strike_limit && !term.kill() {
+        'outer: while n_strikes < self.config.strike_limit && !term.kill() && sep_stats.total_evals < self.max_evals {
             let mut n_iter_no_improvement = 0;
 
             let initial_strike_loss = self.ct.get_total_loss();
             debug!("[SEP] [s:{n_strikes},i:{n_iter}]     init_l: {}",FMT().fmt2(initial_strike_loss));
 
-            while n_iter_no_improvement < self.config.iter_no_imprv_limit && !term.kill() {
+            while n_iter_no_improvement < self.config.iter_no_imprv_limit && !term.kill() && sep_stats.total_evals < self.max_evals {
                 let (loss_before, w_loss_before) = (self.ct.get_total_loss(), self.ct.get_total_weighted_loss(),);
                 sep_stats += self.move_items_multi();
                 let (loss, w_loss) = (self.ct.get_total_loss(), self.ct.get_total_weighted_loss(),);
@@ -124,15 +145,17 @@ impl Separator {
                     sol_listener.report_separation_progress(progress(n_iter + 1, loss));
                     break 'outer;
                 } else if loss < min_loss {
+                    let ts = crate::prof::now();
                     //Not all collisions are resolved, but we found a new 'best' solution
                     log!(self.config.log_level,"[SEP] [s:{n_strikes},i:{n_iter}] (*) min_l: {}",FMT().fmt2(loss));
-                    sol_listener.report(ReportType::ExplImproving, &self.prob.save());
                     if loss < min_loss * 0.98 {
                         //Reset the `iter_no_improvement` counter if the best solution is a substantial improvement
                         n_iter_no_improvement = 0;
                     }
                     min_loss_sol = (self.prob.save(), self.ct.save());
+                    sol_listener.report(ReportType::ExplImproving, &min_loss_sol.0);
                     min_loss = loss;
+                    crate::prof::add(12, ts);
                 } else {
                     // No improvement this iteration
                     n_iter_no_improvement += 1;
@@ -153,7 +176,9 @@ impl Separator {
                 // Substantial improvement, reset strike counter
                 n_strikes = 0;
             }
+            let ts = crate::prof::now();
             self.rollback(&min_loss_sol.0, Some(&min_loss_sol.1));
+            crate::prof::add(22, ts);
         }
         crate::prof::add(0, t_tot);
         let secs = start.elapsed().as_secs_f32();
@@ -312,6 +337,13 @@ impl Separator {
     /// Rebuilds tracker and workers after external changes to `self.prob`.
     pub fn reset(&mut self, period: Option<Period>) {
         self.ct = CollisionTracker::new_periodic(self.prob.layout(), period);
+        #[cfg(feature = "simd")]
+        if crate::sample::opt() && self.workers.len() == 1 && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
+            self.workers[0].rng = Xoshiro256PlusPlus::seed_from_u64(self.rng.random());
+            self.workers[0].sample_config = self.config.sample_config;
+            self.workers[0].frozen.clear();
+            return;
+        }
         for opt in self.workers.iter_mut() {
             *opt = SeparatorWorker {
                 prob: self.prob.clone(),

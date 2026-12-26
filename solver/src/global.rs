@@ -170,6 +170,25 @@ pub fn exchange_free(inst: &Inst, sep: &mut Separator) {
     }
 }
 
+/// Random poses for a third up to all of the free pieces (those around a random one), then each goes where it overlaps least
+pub fn fresh_free(inst: &Inst, sep: &mut Separator) {
+    let l = sep.prob.strip_width();
+    let v: Vec<(PItemKey, usize, (f32, f32))> = sep.prob.layout().placed_items().iter().filter(|(k, _)| !sep.frozen.contains(k)).map(|(k, p)| (k, p.item().idx(), p.d_transf().translation())).collect();
+    let c = v[sep.rng.random_range(0..v.len())].2;
+    let mut v: Vec<(f32, PItemKey, usize)> = v.into_iter().map(|(k, i, t)| ((t.0 - c.0).hypot(t.1 - c.1), k, i)).collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let m = ((v.len() as f32 * sep.rng.random_range(0.33..1.2f32)) as usize).clamp(2, v.len());
+    let mut pks = vec![];
+    for (_, k, i) in v.into_iter().take(m) {
+        let dt = sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible(DTransformation::new(sep.rng.random_range(0.0..6.28), (sep.rng.random_range(0.0..l), sep.rng.random_range(0.0..inst.w as f32))), &inst.items[i]);
+        pks.push(sep.move_item(k, clamp(inst, (i, dt), l).1));
+    }
+    reinsert(inst, sep, pks);
+}
+
+/// The piece placed last goes where it overlaps least
+pub fn put_last(inst: &Inst, sep: &mut Separator) { let k = sep.prob.layout().placed_items().keys().last().unwrap(); reinsert(inst, sep, vec![k]); }
+
 /// Turn one or two free pieces by 180 degrees in place
 pub fn flip_free(inst: &Inst, sep: &mut Separator) {
     let l = sep.prob.strip_width();
@@ -184,21 +203,32 @@ pub fn flip_free(inst: &Inst, sep: &mut Separator) {
 }
 
 /// Symmetric block: two pieces of different types but similar size (and their images) exchange places
-pub fn exchange_sym(inst: &Inst, sep: &mut Separator) {
-    let l = sep.ct.period.unwrap().container_width();
-    let v: Vec<(PItemKey, usize, DTransformation)> = sep.prob.layout().placed_items().iter().map(|(k, p)| (k, p.item().idx(), p.d_transf())).collect();
-    for _ in 0..50 {
+/// `min`: smallest area of the pieces that are exchanged
+pub fn exchange_sym(inst: &Inst, sep: &mut Separator, min: f32, best_of: usize) {
+    let per = sep.ct.period.unwrap(); let l = per.container_width();
+    let v: Vec<(usize, DTransformation)> = sep.prob.layout().placed_items().values().map(|p| (p.item().idx(), p.d_transf())).filter(|p| inst.items[p.0].area() > min).collect();
+    if v.is_empty() { return; }
+    let find = |sep: &Separator, i: usize, dt: DTransformation| sep.prob.layout().placed_items().iter().filter(|(_, p)| p.item().idx() == i).map(|(k, p)| (per.pose_dist(dt, p.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    // of `best_of` random exchanges the one that begins with the least overlap: it separates far more often
+    let (mut won, mut seen) = (None::<(f32, [(usize, DTransformation, DTransformation); 2])>, 0);
+    for _ in 0..50 * best_of {
+        if seen >= best_of { break; }
         let (a, b) = (v[sep.rng.random_range(0..v.len())], v[sep.rng.random_range(0..v.len())]);
-        let r = inst.items[a.1].area() / inst.items[b.1].area();
-        if a.1 == b.1 || !(0.5..2.0).contains(&r) { continue; }
-        let (pa, pb) = (centre(inst, a.1, a.2), centre(inst, b.1, b.2));
-        let (ta, tb) = (axis(inst, a.1).1 + a.2.rotation(), axis(inst, b.1).1 + b.2.rotation());
+        let r = inst.items[a.0].area() / inst.items[b.0].area();
+        if a.0 == b.0 || !(0.5..2.0).contains(&r) { continue; }
+        let (pa, pb) = (centre(inst, a.0, a.1), centre(inst, b.0, b.1));
+        let (ta, tb) = (axis(inst, a.0).1 + a.1.rotation(), axis(inst, b.0).1 + b.1.rotation());
         let half = |s: &mut Separator| if s.rng.random_bool(0.5) { std::f32::consts::PI } else { 0.0 };
-        let (ra, rb) = (tb - axis(inst, a.1).1 + half(sep), ta - axis(inst, b.1).1 + half(sep));
-        sep.move_pair(a.0, centred(inst, a.1, pb, ra, l));
-        sep.move_pair(b.0, centred(inst, b.1, pa, rb, l)); // of another type, so its key is still valid
-        return;
+        let (ra, rb) = (tb - axis(inst, a.0).1 + half(sep), ta - axis(inst, b.0).1 + half(sep));
+        let m = [(a.0, a.1, centred(inst, a.0, pb, ra, l)), (b.0, b.1, centred(inst, b.0, pa, rb, l))];
+        seen += 1;
+        if best_of == 1 { won = Some((0.0, m)); break; }
+        let k: Vec<_> = m.iter().map(|x| { let k = find(sep, x.0, x.1); sep.move_pair(k, x.2) }).collect();
+        let e = sep.ct.get_total_loss();
+        for (k, x) in k.into_iter().zip(&m) { sep.move_pair(k, x.1); }
+        if won.as_ref().is_none_or(|w| e < w.0) { won = Some((e, m)); }
     }
+    if let Some((_, m)) = won { for x in &m { let k = find(sep, x.0, x.1); sep.move_pair(k, x.2); } }
 }
 
 /// Symmetric block: a small piece (and its image) moves into a large empty spot
@@ -250,6 +280,27 @@ pub fn dig_sym(inst: &Inst, sep: &mut Separator) {
     let a0 = sep.rng.random_range(0.0..6.28f32); let mut b = (f32::MAX, 0.0);
     for q in 0..24 { let a = a0 + q as f32 * 6.2832 / 24.0; k = sep.move_pair(k, centred(inst, i, c, a, l)); let e = sep.ct.get_loss(k); if e < b.0 { b = (e, a); } }
     sep.move_pair(k, centred(inst, i, c, b.1, l));
+}
+
+/// Symmetric block: all pieces around a point turn about it by one angle, less and less towards the edge of the region (with their images)
+pub fn twist_sym(inst: &Inst, sep: &mut Separator) {
+    let per = sep.ct.period.unwrap(); let l = per.container_width();
+    let v: Vec<(usize, DTransformation, (f32, f32))> = sep.prob.layout().placed_items().values().map(|p| (p.item().idx(), p.d_transf(), centre(inst, p.item().idx(), p.d_transf()))).collect();
+    let c = v[sep.rng.random_range(0..v.len())].2;
+    let reach = sep.rng.random_range(250.0..700.0f32).min(0.5 * per.w);
+    let a = sep.rng.random_range(0.09..0.6f32) * if sep.rng.random_bool(0.5) { 1.0 } else { -1.0 }; // 5 to 35 degrees
+    let mut w: Vec<(f32, f32, usize)> = v.iter().enumerate().map(|(j, p)| { let dx = (p.2.0 - c.0 + per.w / 2.0).rem_euclid(per.w) - per.w / 2.0; (dx.hypot(p.2.1 - c.1), dx, j) }).filter(|p| p.0 < reach).collect();
+    w.sort_by(|a, b| a.0.total_cmp(&b.0)); // of a pair the piece nearer to the point leads
+    let mut done: Vec<(usize, DTransformation)> = vec![];
+    for (e, dx, j) in w {
+        let (i, dt, q) = v[j];
+        if done.iter().any(|(o, t)| *o == i && per.pose_dist(per.image(*t), dt) < 0.5) { continue; }
+        let g = a * (1.0 - (e / reach).powi(2)); let (s, k) = g.sin_cos(); let dy = q.1 - c.1;
+        let to = (q.0 - dx + dx * k - dy * s, c.1 + dx * s + dy * k);
+        let pk = sep.prob.layout().placed_items().iter().filter(|(_, p)| p.item().idx() == i).map(|(k, p)| (per.pose_dist(dt, p.d_transf()), k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+        sep.move_pair(pk, centred(inst, i, to, dt.rotation() + g, l));
+        done.push((i, dt));
+    }
 }
 
 pub fn lns_sym(inst: &Inst, sep: &mut Separator) { lns_sym_with(inst, sep, 0.04, 0.15, 0.0) }
@@ -380,7 +431,7 @@ pub fn lbf(inst: &Inst, n: usize, seed: u64) -> Result<(Vec<Pl>, f32)> {
 
 /// Largest n for which plain LBF fits in the fabric
 pub fn lbf_max(inst: &Inst, seed: u64) -> Result<(usize, Vec<Pl>)> {
-    let ub = (inst.l * inst.w / inst.set_area) as usize;
+    let ub = (inst.l * inst.wr / inst.set_area) as usize;
     let mut n = ((ub as f64 * 0.72) as usize).max(1);
     let mut best = (0, vec![]);
     loop {

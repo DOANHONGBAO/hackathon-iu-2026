@@ -4,6 +4,7 @@ mod endlp;
 mod ends;
 mod global;
 mod lp;
+#[allow(dead_code)] mod lp2;
 mod inst;
 mod rko;
 use block::{Block, solve_block, solve_block_sym};
@@ -17,6 +18,9 @@ fn main() -> anyhow::Result<()> {
     let get = |k: &str, d: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone()).unwrap_or(d.to_string());
     let t0 = Instant::now();
     if a.iter().any(|x| x == "--fast") { sparrow::eval::fast::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
+    sparrow::sample::OPT.store(block::on("OPTS", false), std::sync::atomic::Ordering::Relaxed); // search speed-ups by LVThuc
+    if block::on("FIRST", block::quick()) { sparrow::eval::fast::FIRST.store(true, std::sync::atomic::Ordering::Relaxed); }
+    if block::on("CD2", block::quick()) { sparrow::eval::fast::CD2.store(true, std::sync::atomic::Ordering::Relaxed); }
     let inst = Inst::load(&a[1])?;
     // --coarse 0,90,180,270: first search with these angles only, then free rotation (free-rotation instances only)
     let ca = get("--coarse", "");
@@ -27,7 +31,7 @@ fn main() -> anyhow::Result<()> {
     let mode = get("--mode", "periodic");
     let at = |s: f32| t0 + Duration::from_secs_f32(s);
     let end = at(time);
-    let ub = inst.l * inst.w / inst.set_area;
+    let ub = inst.l * inst.wr / inst.set_area;
     let mut log = String::new();
     let mut note = |s: String| { log += &format!("{:.1}s {s}; ", t0.elapsed().as_secs_f32()); };
 
@@ -38,7 +42,7 @@ fn main() -> anyhow::Result<()> {
     std::fs::write(&out, &jb)?;
     *BEST.lock().unwrap() = (nb, jb);
     if mode == "periodic" {
-        let (o, f, hard) = (out.clone(), a[1].clone(), at(time + 1.5));
+        let (o, f, hard) = (out.clone(), a[1].clone(), at(time + 1.5 + std::env::var("EXT").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0)));
         std::thread::spawn(move || { while Instant::now() < hard { std::thread::sleep(Duration::from_millis(50)); } finish(&o, &f, ub, t0, "watchdog") });
         let (o, f) = (out.clone(), a[1].clone());
         std::panic::set_hook(Box::new(move |i| { eprintln!("{i}"); finish(&o, &f, ub, t0, "panic") }));
@@ -80,6 +84,17 @@ fn main() -> anyhow::Result<()> {
                 println!("HOPT {:.2} {}   sym {} {}", b.density(&inst) * 100.0, r.iter().map(|r| format!("{:.2}", r.as_ref().unwrap().density(&inst) * 100.0)).collect::<Vec<_>>().join(" "), compact::is_sym(&inst, b), compact::is_sym(&inst, &two));
             });
             return Ok(());
+        }
+        "bench" => { // dev: a fixed number of hopping tries from saved blocks, one thread each: the same result and less time is a speed-up
+            let bs = ends::load_blocks(&get("--blocks", ""))?; let (nb, m): (usize, u32) = (get("--nb", "2").parse()?, get("--tries", "4000000000").parse()?); let secs: f32 = get("--secs", "1e5").parse()?;
+            let u = block::Hop::usual(); let ev = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+            let u = block::Hop { best_of: ev("XBEST", 1.0) as usize, kick: ev("KICK", 0.0), chain: ev("CHAIN", 0.0) as u32, twist: ev("TWIST", 0.0) as f64, big: ev("BIGMV", 0.0) as f64, pat: ev("PAT", u.pat as f32) as usize, size: (ev("SZLO", u.size.0), ev("SZHI", u.size.1)), temp: ev("HTEMP", u.temp), ..u };
+            let done = std::sync::Mutex::new(vec![]);
+            let r = par(th, |i| (i..nb.min(bs.len())).step_by(th).map(|j| { let t = Instant::now(); let b = block::hop_with(&inst, &bs[j], seed * 100 + j as u64, Instant::now() + Duration::from_secs_f32(secs), block::Hop { dbl: std::env::var("HDBL").map_or(u.dbl, |v| v.parse().unwrap()), cap: block::caps(u.cap), cut: block::on("CUT", u.cut), fixed: std::env::var("FIXED").is_ok(), max_tries: m, smp: block::smp(u.smp), ..u }).unwrap(); done.lock().unwrap().push(b.clone()); (j, bs[j].k, bs[j].density(&inst) * 100.0, b.density(&inst) * 100.0, t.elapsed().as_secs_f32()) }).collect::<Vec<_>>());
+            for (j, k, a, b, t) in r.into_iter().flatten() { println!("BENCH {j} k{k} {a:.4} {b:.4} {t:.3}"); }
+            let f = get("--save", ""); if !f.is_empty() { ends::save_blocks(&f, &done.lock().unwrap()); }
+            sparrow::prof::show();
+            std::process::exit(0);
         }
         "accept" => { // dev: how far the walk may drift from the best block (--blocks file), `--hop` seconds each
             let bs = ends::load_blocks(&get("--blocks", ""))?; let (nb, s): (usize, f32) = (get("--nb", "2").parse()?, get("--hop", "40").parse()?);
@@ -129,7 +144,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 let b = if std::env::args().any(|a| a == "--compact") { compact::compact(&inst, &b, end + Duration::from_secs(20)) } else { b };
                 if let Ok(d) = std::env::var("DUMP") { // blocks as polygons, for compaction experiments
-                    let j = serde_json::json!({"w": b.w, "k": k, "W": inst.w, "set_area": inst.set_area, "free": inst.rots.is_empty(), "polys": inst.shapes(&b.pls).iter().map(|s| &s.1).collect::<Vec<_>>()});
+                    let j = serde_json::json!({"w": b.w, "k": k, "W": inst.wr, "set_area": inst.set_area, "free": inst.rots.is_empty(), "polys": inst.shapes(&b.pls).iter().map(|s| &s.1).collect::<Vec<_>>()});
                     std::fs::write(format!("{d}_{i}.json"), j.to_string()).unwrap();
                 }
                 b.density(&inst) * 100.0
@@ -241,7 +256,7 @@ fn stock(inst: &Inst, n: usize, th: usize, seed: u64, end: Instant) -> anyhow::R
 /// Warm-started N+1: add one set with minimal overlap, then separate at fixed fabric size
 fn n_plus_1(inst: &Inst, mut best: (usize, Vec<Pl>), th: usize, seed: u64, end: Instant, dis: Disrupt, note: &mut dyn FnMut(String)) -> anyhow::Result<(usize, Vec<Pl>)> {
     note(format!("start n={}", best.0));
-    let ub = (inst.l * inst.w / inst.set_area) as usize;
+    let ub = (inst.l * inst.wr / inst.set_area) as usize;
     while Instant::now() < end && best.0 < ub {
         let n = best.0 + 1;
         match attempt(inst, n, &best.1, &extra_set(inst, seed * 31 + n as u64), th, seed * 17 + n as u64, end, dis)? {
@@ -257,11 +272,11 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let at = |s: f32| t0 + Duration::from_secs_f32(s);
     let now = || t0.elapsed().as_secs_f32();
     let per_set = inst.pieces.iter().map(|p| p.qty).sum::<usize>();
-    let set_w = (inst.set_area / inst.w) as f32; // length of one set at 100 %
+    let set_w = (inst.set_area / inst.wr) as f32; // length of one set at 100 %
     let kmin = ((inst.min_w / (set_w * 1.12)).ceil() as usize).max(1);
     if kmin * per_set > 160 { note("pieces too small for blocks".into()); return Ok((0, vec![])); }
     let l = inst.inner_l();
-    let n_max = ((inst.l * inst.w / inst.set_area) as usize).min(inst.cap);
+    let n_max = ((inst.l * inst.wr / inst.set_area) as usize).min(inst.cap);
     if n_max == 0 { return Ok((0, vec![])); }
     let gap_try: f64 = std::env::var("GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9); // % density the whole-fabric stage can usually add
     let has = |f: &str| std::env::args().any(|a| a == f);
@@ -283,6 +298,12 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         std::env::var("KS").map(|v| v.split(',').map(|x| match x.strip_prefix('p') { Some(q) => { let q: usize = q.parse().unwrap(); if q >= kmin { (q, false) } else { (k, true) } } None => (k + x.parse::<usize>().unwrap(), true) }).collect()).unwrap_or(vec![(k, true), (k, true), (k + 2, true), (k, true)])
     } else { vec![(kmin, false), (kmin + 1, false)] };
     let arena = has("--race").then(|| block::Arena::new(inst, coarse, ks, seed, std::env::var("PROBE").ok().and_then(|v| v.parse().ok()).unwrap_or(if has("--fast") { 2.0 } else { 4.0 }), at(time * std::env::var("HOPAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3)), at(time), th));
+    if let (Some(a), Ok(f)) = (&arena, std::env::var("ONLYBLK")) { // dev: starts and hopping only, the blocks go to this file
+        a.advance(th, at(time));
+        let mut b = a.blocks(); b.sort_by(|x, y| y.density(inst).total_cmp(&x.density(inst)));
+        ends::save_blocks(&f, &b); note(a.stats());
+        return Ok((0, vec![]));
+    }
     let mut blocks: Vec<Block> = if let Some(a) = &arena {
         a.advance(th, at(t1));
         a.blocks()
@@ -291,7 +312,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         let k = if sym && !(has("--semi") && (i + r as usize) % 2 == 0) { 2 * ((k + 1) / 2).max(1) } else { k };
         with_cmp(at(t1 * (r + 1) as f32 / 2.0), &|dl| solve_block_sym(coarse.unwrap_or(inst), k, seed * 1000 + i as u64 * 10 + r, dl, 0.0, None, 0.85, sym)).ok()
     }).collect::<Vec<_>>()).into_iter().flatten().collect() };
-    let rank = |b: &mut Vec<Block>| { b.sort_by(|x, y| y.density(inst).total_cmp(&x.density(inst))); b.truncate(24); };
+    let rank = |b: &mut Vec<Block>| { b.sort_by_cached_key(|x| std::cmp::Reverse((x.worth(inst) * 1e9) as i64)); b.truncate(24); };
     let show = |b: &[Block]| b.iter().take(3).map(|b| format!("k{} {:.2}%", b.k, b.density(inst) * 100.0)).collect::<Vec<_>>().join(", ");
     rank(&mut blocks);
     if blocks.is_empty() { return Ok((0, vec![])); }
@@ -330,7 +351,11 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
     let pooled = sym && std::env::var("OLDENDS").is_err();
     // spare fabric (%) from which the end stage starts at once / in its last turn; the whole-sheet squeeze gives about 0.25 % back
     let (sp1, sp2) = if pooled { (envf("SP1", 0.2), envf("SP2", -0.15)) } else { (0.2, 0.03) };
+    let stall = envf("STALL", 1e9) as usize; // rounds without a better leading block after which the ends get a turn early
+    let stop = (envf("STOPAT", 9.0), envf("STOPGAP", 0.5));
+    let (mut lead, mut flat) = (0.0f64, 0usize);
     loop {
+        { let d = blocks[0].density(inst) * 100.0; if d > lead + 0.02 { lead = d; flat = 0; } else { flat += 1; } }
         if ends { // same order as below, but the N+1 search works on the two fabric ends only
             for b in blocks.iter().take(3) { let p = tile_exact(inst, b); let n = offer(inst, &p); if n > best.0 { best = (n, p); note(format!("n={n} (exact tiling)")); } }
             let mut miss = usize::MAX;
@@ -347,7 +372,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
             if best.0 >= n_max || left < 1.0 { break; }
             let n = best.0 + 1;
             let spare = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0; // % of the fabric the pattern does not need for n sets
-            if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { spare > sp1 || spare > sp2 && left < time * (tend + 0.01) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
+            if best.0 > 0 && n * per_set <= MAX_GLOBAL && (if arena.is_some() { spare > sp1 || spare > sp2 && (left < time * (tend + 0.01) || flat >= stall) } else { (spare > 0.3 || left < time * 0.3) && spare > -gap_try as f32 }) {
                 let dl = at((now() + if left < time * 0.35 { left } else { time * 0.2 }).min(time - 0.3));
                 note(format!("ends n={n} spare {spare:.2}%"));
                 // ends that stay far too long (n not a multiple of k, few large pieces): the whole-fabric search gets the next turn
@@ -378,7 +403,7 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         }
         let left = time - now();
         if best.0 >= n_max || left < 1.0 { break; }
-        let gap = (best.0 + 1) as f64 * inst.set_area / (inst.l * inst.w) * 100.0 - blocks[0].density(inst) * 100.0;
+        let gap = (best.0 + 1) as f64 * inst.set_area / (inst.l * inst.wr) * 100.0 - blocks[0].density(inst) * 100.0;
         // n+1 is within reach of the whole-fabric search, or this is the last chance for it
         if best.0 > 0 && std::env::var("NOGLOB").is_err() && (best.0 + 1) * per_set <= MAX_GLOBAL && gap < gap_try && (round >= 1 || gap < gap_try / 2.0) {
             let chunk = if left < time * 0.35 { left } else { time * 0.22 };
@@ -391,11 +416,13 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         round += 1;
         // the last round leaves time for the end stage when one more set is within reach
         let room = (l / ((best.0 + 1) as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
+        // STOPAT=.6 STOPGAP=.5: from this share of the time on, give up when the best block misses more than this (% of the fabric) for one more set
+        if arena.is_some() && best.0 > 0 && now() > time * stop.0 && room < -stop.1 { note(format!("stopped, room {room:.2}% for n={}", best.0 + 1)); break; }
         let keep = if room > sp2 { tend } else { 0.15 };
         let last = if best.0 < n_max && room > sp2 - 0.3 && now() < time * (0.95 - keep) { time * (1.0 - keep) } else { time * 0.97 };
         let t2 = at(if arena.is_none() { (now() + time * 0.16).min(time - 0.3) } else if last - now() > time * 0.12 { now() + time * 0.08 } else { last });
         if let (Some(_), true) = (&arena, now() > time * 0.96) { break; }
-        if let Some(a) = &arena { a.advance(th, t2); blocks = a.blocks(); if let Ok(f) = std::env::var("SAVEBLK") { ends::save_blocks(&f, &blocks); if has("--saveall") { ends::save_blocks(&format!("{f}.{round}"), &blocks); } } note(format!("round{round} {} ({})", show(&blocks), a.stats())); continue; }
+        if let Some(a) = &arena { a.advance(th, t2); blocks = a.blocks(); if let Ok(f) = std::env::var("SAVEBLK") { ends::save_blocks(&f, &blocks); if has("--saveall") { ends::save_blocks(&format!("{f}.{round}"), &blocks); } } note(format!("round{round} {} ({}{})", show(&blocks), a.stats(), if block::on("LEARN", false) { format!(" shares {}", block::shares()) } else { String::new() })); continue; }
         let top = blocks.len().min(std::env::var("TOP").ok().and_then(|v| v.parse().ok()).unwrap_or((th / 2).max(1))); // TOP=1: every refining thread works on the best block
         let fresh = std::env::var("FRESH").ok().and_then(|v| v.parse().ok()).unwrap_or(th / 4);
         // a failed or crashed refinement only loses its own result, never the run
@@ -409,6 +436,20 @@ fn periodic(inst: &Inst, coarse: Option<&Inst>, th: usize, seed: u64, t0: Instan
         blocks.extend(more.into_iter().flatten());
         rank(&mut blocks);
         note(format!("round{round} {}", show(&blocks)));
+    }
+    // EXT=60: the time is over but the best block has room for one more set: go on with the fabric ends of that block for so many seconds
+    let ext = envf("EXT", 0.0);
+    if ext > 0.0 && ends && pooled && best.0 > 0 && !blocks.is_empty() && compact::is_sym(inst, &blocks[0]) {
+        let dl = Instant::now() + Duration::from_secs_f32(ext);
+        while best.0 < n_max && (best.0 + 1) * per_set <= MAX_GLOBAL {
+            let n = best.0 + 1;
+            let spare = (l / (n as f32 * blocks[0].w / blocks[0].k as f32) - 1.0) * 100.0;
+            if spare < envf("EXTGAP", 0.0) || Instant::now() + Duration::from_secs(1) > dl { break; }
+            note(format!("longer ends n={n} spare {spare:.2}%"));
+            let r = ends::caps_pool(inst, &blocks, n, th, seed * 77 + 5000 + n as u64, dl, false, &mut pool)?;
+            if pool.sets() == n { note(format!("{:.0} mm too long", pool.length() - l)); }
+            match r { Some(p) => { offer(inst, &p); best = (n, p); note(format!("n={n} (longer ends)")); } None => break }
+        }
     }
     if best.0 == 0 { best = lbf_max(inst, seed)?; note("fallback".into()); }
     Ok(best)
