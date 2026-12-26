@@ -1,12 +1,22 @@
-//! Zero-dependency cross-platform (Linux + Windows) HTTP Worker Agent for SPaDe Cluster.
+//! Zero-dependency cross-platform (Linux + Windows) In-Process HTTP Worker Agent for SPaDe Cluster.
+//!
+//! Executes `finals_nest` directly in-process under a strict thread-budget semaphore, sharing:
+//!   - In-RAM `RawInput` cache keyed by `input_hash` (zero temp files, zero disk I/O!)
+//!   - Dataset-level `DatasetPrepared` cache holding pre-imported Jagua items + exact convex
+//!     decompositions + shared lock-free `Arc<nfp45::Tables>` across ALL ratios & worker threads!
 //!
 //! Endpoints:
 //!   GET  /health -> Live OS CPU%, free/total RAM, active_jobs, used_threads, max_threads
-//!   POST /solve  -> Executes local `finals-nest` under strict thread-budget semaphore
+//!   POST /solve  -> Executes in-process `finals_nest` with warm shared NFP180 tables
 //!
 //! Usage:
-//!   finals-worker --host 0.0.0.0 --port 8765 --max-threads 14 [--bin /path/to/finals-nest]
+//!   finals-worker --host 0.0.0.0 --port 8765 --max-threads 14 [--name worker-7]
 
+use finals_nest::model::{DatasetPrepared, LockedInput, MarkerTask, OrientMode, RawInput};
+use finals_nest::{
+    build_marker_nfp_if_worthwhile, effective_mode_for, init_solver_globals, solve_marker_task,
+    SolveConfig,
+};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -15,11 +25,10 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
 // Live OS CPU% & RAM Telemetry (Linux /proc + Windows kernel32, zero crates!)
@@ -108,7 +117,6 @@ mod win_sys {
     }
 
     pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
-    pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -293,12 +301,44 @@ impl Drop for BudgetGuard {
     }
 }
 
-struct TempDirGuard(PathBuf);
+// ---------------------------------------------------------------------------
+// Bounded In-RAM Dataset & NFP Cache (Zero Disk I/O, Thundering-Herd Safe!)
+// ---------------------------------------------------------------------------
 
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+const MAX_RAW_INPUT_CACHE: usize = 16;
+const MAX_PREPARED_CACHE: usize = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct PreparedKey {
+    input_hash: String,
+    mode: u8,
+    gap_ten_thous: u64,
+    angles_key: String,
+}
+
+struct PreparedSlot {
+    last_used: AtomicU64,
+    init: Mutex<Option<Arc<DatasetPrepared>>>,
+}
+
+fn mode_tag(mode: OrientMode) -> u8 {
+    match mode {
+        OrientMode::AllOneWay => 0,
+        OrientMode::SetOneWay => 1,
+        OrientMode::Free180 => 2,
     }
+}
+
+fn fnv1a_128_hex(bytes: &[u8]) -> String {
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u64 = 0xaf63dc4c8601ec8c;
+    for (i, &b) in bytes.iter().enumerate() {
+        h1 ^= b as u64;
+        h1 = h1.wrapping_mul(0x100000001b3);
+        h2 ^= (b as u64).wrapping_add((i as u64).wrapping_mul(31));
+        h2 = h2.wrapping_mul(0x100000001b3);
+    }
+    format!("auto_{h1:016x}{h2:016x}")
 }
 
 // ---------------------------------------------------------------------------
@@ -310,14 +350,13 @@ struct WorkerState {
     os: &'static str,
     cpus: usize,
     max_threads: usize,
-    bin_path: PathBuf,
     budget: Arc<ThreadBudget>,
     stats: Mutex<SysStats>,
-    input_cache: Mutex<HashMap<String, PathBuf>>,
-    input_cache_dir: PathBuf,
+    raw_inputs: Mutex<HashMap<String, (u64, Arc<RawInput>)>>,
+    prepared_cache: Mutex<HashMap<PreparedKey, Arc<PreparedSlot>>>,
     completed_jobs: AtomicU64,
     failed_jobs: AtomicU64,
-    req_seq: AtomicUsize,
+    req_seq: AtomicU64,
     started_at: Instant,
 }
 
@@ -388,7 +427,7 @@ fn default_seed() -> u64 {
 }
 
 // ---------------------------------------------------------------------------
-// Solve Execution via `finals-nest`
+// In-Process Solve Execution with Shared DatasetPrepared & NFP180 Cache
 // ---------------------------------------------------------------------------
 
 enum SolveError {
@@ -403,44 +442,37 @@ fn sanitize_hash(h: &str) -> String {
         .collect()
 }
 
-fn resolve_input_path(
+fn resolve_raw_input(
     state: &Arc<WorkerState>,
     req: &SolveRequest,
-    td: &Path,
-) -> Result<PathBuf, SolveError> {
+    seq: u64,
+) -> Result<(String, Arc<RawInput>), SolveError> {
     if let Some(raw_h) = &req.input_hash {
         let h = sanitize_hash(raw_h);
         if !h.is_empty() {
-            if let Ok(cache) = state.input_cache.lock() {
-                if let Some(p) = cache.get(&h) {
-                    if p.is_file() {
-                        return Ok(p.clone());
-                    }
+            if let Ok(mut cache) = state.raw_inputs.lock() {
+                if let Some((last_used, arc_raw)) = cache.get_mut(&h) {
+                    *last_used = seq;
+                    return Ok((h, Arc::clone(arc_raw)));
                 }
             }
             if let Some(inp) = &req.input {
-                let target = state.input_cache_dir.join(format!("inp_{h}.json"));
-                let tmp = state.input_cache_dir.join(format!(
-                    "inp_{h}_{}_{}.tmp",
-                    std::process::id(),
-                    state.req_seq.fetch_add(1, Ordering::Relaxed)
-                ));
-                let inp_str = serde_json::to_string(inp)
-                    .map_err(|e| SolveError::Failed(format!("serialize input: {e}")))?;
-                std::fs::write(&tmp, inp_str)
-                    .map_err(|e| SolveError::Failed(format!("write cached input: {e}")))?;
-                let _ = std::fs::rename(&tmp, &target).or_else(|_| {
-                    let r = std::fs::copy(&tmp, &target).map(|_| ());
-                    let _ = std::fs::remove_file(&tmp);
-                    r
-                });
-                if let Ok(mut cache) = state.input_cache.lock() {
-                    if cache.len() >= 64 {
-                        cache.clear();
+                let parsed: RawInput = serde_json::from_value(inp.clone())
+                    .map_err(|e| SolveError::Failed(format!("invalid input payload: {e}")))?;
+                let arc_raw = Arc::new(parsed);
+                if let Ok(mut cache) = state.raw_inputs.lock() {
+                    if cache.len() >= MAX_RAW_INPUT_CACHE && !cache.contains_key(&h) {
+                        if let Some(oldest_k) = cache
+                            .iter()
+                            .min_by_key(|(_, (ts, _))| *ts)
+                            .map(|(k, _)| k.clone())
+                        {
+                            cache.remove(&oldest_k);
+                        }
                     }
-                    cache.insert(h, target.clone());
+                    cache.insert(h.clone(), (seq, Arc::clone(&arc_raw)));
                 }
-                return Ok(target);
+                return Ok((h, arc_raw));
             }
             return Err(SolveError::CacheMiss(h));
         }
@@ -450,35 +482,164 @@ fn resolve_input_path(
         .input
         .as_ref()
         .ok_or_else(|| SolveError::Failed("missing 'input' and 'input_hash'".to_string()))?;
-    let inp_path = td.join("in.json");
-    let inp_str = serde_json::to_string(inp)
+    let bytes = serde_json::to_vec(inp)
         .map_err(|e| SolveError::Failed(format!("serialize input: {e}")))?;
-    std::fs::write(&inp_path, inp_str)
-        .map_err(|e| SolveError::Failed(format!("write input: {e}")))?;
-    Ok(inp_path)
+    let h = fnv1a_128_hex(&bytes);
+    if let Ok(mut cache) = state.raw_inputs.lock() {
+        if let Some((last_used, arc_raw)) = cache.get_mut(&h) {
+            *last_used = seq;
+            return Ok((h, Arc::clone(arc_raw)));
+        }
+    }
+    let parsed: RawInput = serde_json::from_slice(&bytes)
+        .map_err(|e| SolveError::Failed(format!("invalid input payload: {e}")))?;
+    let arc_raw = Arc::new(parsed);
+    if let Ok(mut cache) = state.raw_inputs.lock() {
+        if cache.len() >= MAX_RAW_INPUT_CACHE && !cache.contains_key(&h) {
+            if let Some(oldest_k) = cache
+                .iter()
+                .min_by_key(|(_, (ts, _))| *ts)
+                .map(|(k, _)| k.clone())
+            {
+                cache.remove(&oldest_k);
+            }
+        }
+        cache.insert(h.clone(), (seq, Arc::clone(&arc_raw)));
+    }
+    Ok((h, arc_raw))
+}
+
+fn get_or_build_prepared(
+    state: &Arc<WorkerState>,
+    key: &PreparedKey,
+    raw: &RawInput,
+    mode: OrientMode,
+    piece_angles: &HashMap<String, i32>,
+    min_gap_mm: f64,
+    seq: u64,
+) -> Result<Arc<DatasetPrepared>, String> {
+    let slot = {
+        let mut cache = state
+            .prepared_cache
+            .lock()
+            .map_err(|_| "prepared_cache lock poisoned".to_string())?;
+        if let Some(existing) = cache.get(key) {
+            existing.last_used.store(seq, Ordering::Relaxed);
+            Arc::clone(existing)
+        } else {
+            if cache.len() >= MAX_PREPARED_CACHE {
+                if let Some(oldest_k) = cache
+                    .iter()
+                    .min_by_key(|(_, s)| s.last_used.load(Ordering::Relaxed))
+                    .map(|(k, _)| k.clone())
+                {
+                    cache.remove(&oldest_k);
+                }
+            }
+            let s = Arc::new(PreparedSlot {
+                last_used: AtomicU64::new(seq),
+                init: Mutex::new(None),
+            });
+            cache.insert(key.clone(), Arc::clone(&s));
+            s
+        }
+    };
+
+    let mut init_guard = slot
+        .init
+        .lock()
+        .map_err(|_| "prepared slot lock poisoned".to_string())?;
+    if let Some(prep) = init_guard.as_ref() {
+        return Ok(Arc::clone(prep));
+    }
+
+    match DatasetPrepared::build(raw, mode, piece_angles, min_gap_mm) {
+        Ok(prep) => {
+            let arc = Arc::new(prep);
+            *init_guard = Some(Arc::clone(&arc));
+            Ok(arc)
+        }
+        Err(e) => {
+            drop(init_guard);
+            if let Ok(mut cache) = state.prepared_cache.lock() {
+                cache.remove(key);
+            }
+            Err(format!("DatasetPrepared::build failed: {e}"))
+        }
+    }
 }
 
 fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveError> {
     let req: SolveRequest = serde_json::from_slice(body)
         .map_err(|e| SolveError::Failed(format!("invalid JSON request: {e}")))?;
 
-    let seq = state.req_seq.fetch_add(1, Ordering::Relaxed);
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let td = std::env::temp_dir().join(format!(
-        "spade_w_{}_{}_{}",
-        std::process::id(),
-        seq,
-        ts
-    ));
-    std::fs::create_dir_all(&td)
-        .map_err(|e| SolveError::Failed(format!("create temp dir: {e}")))?;
-    let _td_guard = TempDirGuard(td.clone());
+    let seq = state.req_seq.fetch_add(1, Ordering::Relaxed) + 1;
 
-    // Check/populate input_hash cache BEFORE acquiring thread permit so a cache miss returns 409 immediately!
-    let inp_path = resolve_input_path(state, &req, &td)?;
+    // Check/populate in-RAM input_hash cache BEFORE acquiring thread permit so a cache miss returns 409 immediately!
+    let (inp_key, raw) = resolve_raw_input(state, &req, seq)?;
+
+    let requested_mode = OrientMode::parse(&req.mode)
+        .map_err(|e| SolveError::Failed(format!("invalid mode: {e}")))?;
+
+    let piece_angles: HashMap<String, i32> = match &req.piece_angles {
+        Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+            .map_err(|e| SolveError::Failed(format!("invalid piece_angles: {e}")))?,
+        _ => HashMap::new(),
+    };
+
+    let locked_in: Vec<LockedInput> = match &req.locked {
+        Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+            .map_err(|e| SolveError::Failed(format!("invalid locked: {e}")))?,
+        _ => vec![],
+    };
+
+    let mut stitch_in: Vec<Vec<LockedInput>> = vec![];
+    if let Some(sbs) = &req.stitch_blocks {
+        for (bi, pls) in sbs.iter().enumerate() {
+            let block: Vec<LockedInput> = if let Some(inner) = pls.get("placements") {
+                serde_json::from_value(inner.clone())
+            } else {
+                serde_json::from_value(pls.clone())
+            }
+            .map_err(|e| SolveError::Failed(format!("invalid stitch block {bi}: {e}")))?;
+            if !block.is_empty() {
+                stitch_in.push(block);
+            }
+        }
+    }
+
+    let profile = req
+        .profile
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("auto");
+    let symmetry = req
+        .symmetry
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("off");
+    let min_gap_mm = req
+        .min_gap_mm
+        .filter(|g| g.is_finite() && *g > 0.0)
+        .unwrap_or(0.0);
+    let warm_step = req
+        .warm_step
+        .filter(|w| w.is_finite() && *w > 0.0 && *w < 0.2)
+        .unwrap_or(0.008) as f32;
+    let time_sec = req.time_sec.max(0.1) as f32;
+    let stale_sec = req
+        .stale_sec
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .map(|s| s as f32);
+
+    let (effective_mode, use_coherent_set) = effective_mode_for(
+        requested_mode,
+        profile,
+        &req.ratio,
+        &piece_angles,
+        !locked_in.is_empty(),
+        !stitch_in.is_empty(),
+    );
 
     let req_threads = req.threads.clamp(1, state.max_threads);
     let _permit = state
@@ -486,127 +647,98 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
         .acquire(req_threads, Duration::from_secs(90))
         .map_err(SolveError::Failed)?;
 
-    let out_path = td.join("out.json");
-    let ratio_str = serde_json::to_string(&req.ratio)
-        .map_err(|e| SolveError::Failed(format!("serialize ratio: {e}")))?;
+    let t_exec = Instant::now();
+    let angles_key = if effective_mode == OrientMode::Free180 && !piece_angles.is_empty() {
+        let sorted: BTreeMap<&String, &i32> = piece_angles.iter().collect();
+        serde_json::to_string(&sorted).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let prep_key = PreparedKey {
+        input_hash: inp_key,
+        mode: mode_tag(effective_mode),
+        gap_ten_thous: (min_gap_mm * 10000.0).round() as u64,
+        angles_key,
+    };
 
-    let mut cmd = Command::new(&state.bin_path);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(win_sys::ABOVE_NORMAL_PRIORITY_CLASS | win_sys::CREATE_NO_WINDOW);
-    }
-    cmd.arg(&inp_path)
-        .arg("--ratio")
-        .arg(&ratio_str)
-        .arg("--mode")
-        .arg(&req.mode)
-        .arg("--time")
-        .arg(format!("{:.3}", req.time_sec.max(0.1)))
-        .arg("--threads")
-        .arg(req_threads.to_string())
-        .arg("--seed")
-        .arg(req.seed.to_string())
-        .arg("--out")
-        .arg(&out_path);
+    let solve_res = std::panic::catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
+        let prep = get_or_build_prepared(
+            state,
+            &prep_key,
+            &raw,
+            effective_mode,
+            &piece_angles,
+            min_gap_mm,
+            seq,
+        )?;
 
-    if let Some(pa) = &req.piece_angles {
-        if !pa.is_null() {
-            if let Ok(pa_s) = serde_json::to_string(pa) {
-                if pa_s != "{}" {
-                    cmd.arg("--piece-angles").arg(pa_s);
-                }
-            }
-        }
-    }
-    if let Some(lk) = &req.locked {
-        if lk.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-            let lp = td.join("locked.json");
-            let lk_s = serde_json::to_string(lk)
-                .map_err(|e| SolveError::Failed(format!("serialize locked: {e}")))?;
-            std::fs::write(&lp, lk_s)
-                .map_err(|e| SolveError::Failed(format!("write locked: {e}")))?;
-            cmd.arg("--locked").arg(&lp);
-        }
-    }
-    if let Some(sbs) = &req.stitch_blocks {
-        if !sbs.is_empty() {
-            let mut sb_args: Vec<String> = Vec::with_capacity(sbs.len());
-            for (bi, pls) in sbs.iter().enumerate() {
-                let bp = td.join(format!("blk_{bi}.json"));
-                let wrap = serde_json::json!({ "placements": pls });
-                let s = serde_json::to_string(&wrap)
-                    .map_err(|e| SolveError::Failed(format!("serialize stitch block: {e}")))?;
-                std::fs::write(&bp, s)
-                    .map_err(|e| SolveError::Failed(format!("write stitch block: {e}")))?;
-                sb_args.push(bp.to_string_lossy().into_owned());
-            }
-            cmd.arg("--stitch").arg(sb_args.join(","));
-        }
-    }
-    if let Some(st) = req.stale_sec {
-        cmd.arg("--stale-sec").arg(format!("{:.3}", st));
-    }
-    if let Some(prof) = &req.profile {
-        if !prof.is_empty() {
-            cmd.arg("--profile").arg(prof);
-        }
-    }
-    if let Some(sym) = &req.symmetry {
-        if !sym.is_empty() {
-            cmd.arg("--symmetry").arg(sym);
-        }
-    }
-    if let Some(gap) = req.min_gap_mm {
-        if gap.is_finite() && gap > 0.0 {
-            cmd.arg("--min-gap").arg(format!("{:.4}", gap));
-        }
-    }
-    if let Some(ws) = req.warm_step {
-        if ws.is_finite() && ws > 0.0 && ws < 0.2 {
-            cmd.arg("--warm-step").arg(format!("{:.5}", ws));
-        }
-    }
+        let (task, shared_tab) = if prep.nfp_tab.is_some() {
+            let t = MarkerTask::from_prepared(&prep, &req.ratio, &locked_in)
+                .map_err(|e| format!("from_prepared failed: {e}"))?;
+            (t, prep.nfp_tab.clone())
+        } else {
+            // Rare dataset with > 256 buckets: fall back to per-marker build so active-size subset gets NFP!
+            let t = MarkerTask::build(
+                &raw,
+                &req.ratio,
+                effective_mode,
+                &piece_angles,
+                &locked_in,
+                min_gap_mm,
+            )
+            .map_err(|e| format!("MarkerTask::build failed: {e}"))?;
+            let tab = build_marker_nfp_if_worthwhile(&t, time_sec, req_threads);
+            (t, tab)
+        };
 
-    let output = cmd
-        .output()
-        .map_err(|e| SolveError::Failed(format!("spawn {}: {e}", state.bin_path.display())))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        return Err(SolveError::Failed(format!(
-            "finals-nest exited {:?}: {} {}",
-            output.status.code(),
-            stderr.trim(),
-            stdout.trim()
-        )));
+        let stitch_blocks = if !stitch_in.is_empty() && locked_in.is_empty() {
+            Some(
+                task.parse_stitch_blocks_from_values(&stitch_in)
+                    .map_err(|e| format!("parse stitch blocks: {e}"))?,
+            )
+        } else {
+            None
+        };
+
+        let spreads = [1usize];
+        let cfg = SolveConfig {
+            requested_mode,
+            effective_mode,
+            use_coherent_set,
+            time_sec,
+            stale_sec,
+            threads: req_threads,
+            seed: req.seed,
+            profile,
+            symmetry,
+            warm_step,
+            allow_stitch_flip: piece_angles.is_empty(),
+            marker_id: 1,
+            spreads: &spreads,
+        };
+
+        let sol = solve_marker_task(&task, stitch_blocks.as_deref(), &cfg, shared_tab.as_ref())
+            .map_err(|e| format!("solve failed: {e}"))?;
+        let sec = (t_exec.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+
+        Ok(serde_json::json!({
+            "placements": sol.out_json.get("placements").cloned().unwrap_or(Value::Array(vec![])),
+            "length_mm": sol.telemetry.length_mm,
+            "util_pct": sol.telemetry.util_pct,
+            "piece_area_mm2": sol.telemetry.piece_area_mm2,
+            "sparrow_len_mm": sol.telemetry.sparrow_len_mm,
+            "squeezed_mm": sol.telemetry.squeezed_mm,
+            "max_viol_mm": sol.telemetry.max_viol_mm,
+            "sec": sec,
+            "host": state.host,
+        }))
+    }));
+
+    match solve_res {
+        Ok(Ok(val)) => Ok(val),
+        Ok(Err(msg)) => Err(SolveError::Failed(msg)),
+        Err(_) => Err(SolveError::Failed("in-process solver panicked".to_string())),
     }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let last_line = stdout
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .ok_or_else(|| SolveError::Failed("finals-nest returned empty stdout".to_string()))?;
-    let telem: Value = serde_json::from_str(last_line)
-        .map_err(|e| SolveError::Failed(format!("parse telemetry: {e}")))?;
-
-    let out_txt = std::fs::read_to_string(&out_path)
-        .map_err(|e| SolveError::Failed(format!("read out.json: {e}")))?;
-    let out_json: Value = serde_json::from_str(&out_txt)
-        .map_err(|e| SolveError::Failed(format!("parse out.json: {e}")))?;
-
-    Ok(serde_json::json!({
-        "placements": out_json.get("placements").cloned().unwrap_or(Value::Array(vec![])),
-        "length_mm": telem.get("length_mm").and_then(Value::as_f64).unwrap_or(0.0),
-        "util_pct": telem.get("util_pct").and_then(Value::as_f64).unwrap_or(0.0),
-        "piece_area_mm2": telem.get("piece_area_mm2").and_then(Value::as_f64).unwrap_or(0.0),
-        "sparrow_len_mm": telem.get("sparrow_len_mm").and_then(Value::as_f64).unwrap_or(0.0),
-        "squeezed_mm": telem.get("squeezed_mm").and_then(Value::as_f64).unwrap_or(0.0),
-        "max_viol_mm": telem.get("max_viol_mm").and_then(Value::as_f64).unwrap_or(0.0),
-        "sec": telem.get("sec").and_then(Value::as_f64).unwrap_or(0.0),
-        "host": state.host,
-    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -723,7 +855,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<WorkerState>) {
             let (used_threads, active_jobs) = state.budget.snapshot();
             let st = state.stats.lock().map(|g| *g).unwrap_or_default();
             let resp = HealthResponse {
-                ok: state.bin_path.is_file(),
+                ok: true,
                 host: state.host.clone(),
                 os: state.os,
                 cpus: state.cpus,
@@ -735,7 +867,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<WorkerState>) {
                 cpu_pct: (st.cpu_pct * 10.0).round() / 10.0,
                 ram_free_mb: st.ram_free_mb,
                 ram_total_mb: st.ram_total_mb,
-                bin: state.bin_path.is_file(),
+                bin: true,
                 completed_jobs: state.completed_jobs.load(Ordering::Relaxed),
                 failed_jobs: state.failed_jobs.load(Ordering::Relaxed),
                 uptime_sec: state.started_at.elapsed().as_secs(),
@@ -840,26 +972,11 @@ fn handle_client(mut stream: TcpStream, state: Arc<WorkerState>) {
     }
 }
 
-fn default_bin_path() -> PathBuf {
-    let name = if cfg!(windows) {
-        "finals-nest.exe"
-    } else {
-        "finals-nest"
-    };
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let sibling = dir.join(name);
-            if sibling.is_file() {
-                return sibling;
-            }
-        }
-    }
-    Path::new(name).to_path_buf()
-}
-
 fn main() {
     #[cfg(target_os = "windows")]
     win_sys::disable_eco_qos_and_boost();
+
+    init_solver_globals();
 
     let args: Vec<String> = std::env::args().collect();
     let get = |k: &str| -> Option<String> {
@@ -881,9 +998,7 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(default_max)
         .clamp(1, cpus.max(1));
-    let bin_path = get("--bin")
-        .map(PathBuf::from)
-        .unwrap_or_else(default_bin_path);
+    let _ignored_bin = get("--bin");
     let host_label = get("--name").unwrap_or_else(get_hostname);
 
     let os_name: &'static str = if cfg!(target_os = "windows") {
@@ -894,22 +1009,18 @@ fn main() {
         "other"
     };
 
-    let input_cache_dir = std::env::temp_dir().join("spade_inp_cache");
-    let _ = std::fs::create_dir_all(&input_cache_dir);
-
     let state = Arc::new(WorkerState {
         host: host_label,
         os: os_name,
         cpus,
         max_threads,
-        bin_path,
         budget: Arc::new(ThreadBudget::new(max_threads)),
         stats: Mutex::new(SysStats::default()),
-        input_cache: Mutex::new(HashMap::new()),
-        input_cache_dir,
+        raw_inputs: Mutex::new(HashMap::new()),
+        prepared_cache: Mutex::new(HashMap::new()),
         completed_jobs: AtomicU64::new(0),
         failed_jobs: AtomicU64::new(0),
-        req_seq: AtomicUsize::new(0),
+        req_seq: AtomicU64::new(0),
         started_at: Instant::now(),
     });
 
@@ -944,20 +1055,17 @@ fn main() {
     let listener = TcpListener::bind(&addr)
         .unwrap_or_else(|e| panic!("failed to bind {addr}: {e}"));
     println!(
-        "[finals-worker] listening on http://{addr} | host={} os={} cpus={} max_threads={} bin={} (exists={})",
-        state.host,
-        state.os,
-        state.cpus,
-        state.max_threads,
-        state.bin_path.display(),
-        state.bin_path.is_file()
+        "[finals-worker] listening on http://{addr} | host={} os={} cpus={} max_threads={} engine=in-process-shared-nfp",
+        state.host, state.os, state.cpus, state.max_threads
     );
 
     for stream in listener.incoming() {
         match stream {
             Ok(s) => {
                 let st = Arc::clone(&state);
-                std::thread::spawn(move || handle_client(s, st));
+                let _ = std::thread::Builder::new()
+                    .stack_size(8 * 1024 * 1024)
+                    .spawn(move || handle_client(s, st));
             }
             Err(e) => {
                 eprintln!("[finals-worker] accept error: {e}");

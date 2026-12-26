@@ -99,11 +99,9 @@ impl CollisionTracker {
         // Recompute the loss for all items
         #[cfg(feature = "simd")]
         if crate::sample::opt() && crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
-            if let Some(tab) = crate::eval::nfp45::TAB.get() {
-                if crate::eval::nfp45::losses_all(tab, l, period, &mut ot) {
-                    debug_assert!(tracker_matches_layout(&ot, l));
-                    return ot;
-                }
+            if crate::eval::nfp45::with_active_tab(|tab| crate::eval::nfp45::losses_all(tab, l, period, &mut ot)) == Some(true) {
+                debug_assert!(tracker_matches_layout(&ot, l));
+                return ot;
             }
             crate::eval::fast::losses_all(l, period, &mut ot);
             debug_assert!(tracker_matches_layout(&ot, l));
@@ -132,11 +130,11 @@ impl CollisionTracker {
         #[cfg(feature = "simd")]
         if crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
             if crate::sample::opt() {
-                if let Some(tab) = crate::eval::nfp45::TAB.get() {
-                    if let Some(c) = crate::eval::nfp45::losses(tab, l, pk, self.period, &mut |q, loss| { let j = self.pk_idx_map[q]; self.pair_collisions[(idx, j)].loss = loss; }) {
-                        self.container_collisions[idx].loss = c;
-                        return;
-                    }
+                if let Some(Some(c)) = crate::eval::nfp45::with_active_tab(|tab| {
+                    crate::eval::nfp45::losses(tab, l, pk, self.period, &mut |q, loss| { let j = self.pk_idx_map[q]; self.pair_collisions[(idx, j)].loss = loss; })
+                }) {
+                    self.container_collisions[idx].loss = c;
+                    return;
                 }
             }
             let c = crate::eval::fast::losses(l, pk, self.period, |q, loss| { let j = self.pk_idx_map[q]; self.pair_collisions[(idx, j)].loss = loss; });

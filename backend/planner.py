@@ -809,6 +809,33 @@ def run_cut_order_plan(
     else:
         init_queue_vecs = list(queue_vecs)
 
+    # Wave-1 full-cluster saturation (#2): when wide clusters (>= 16T, e.g. 68T) have spare
+    # idle slots right at t = 0s, fill them immediately with a 2nd independent seed for
+    # multi-set mixes (4-set even-sym first, then 2-set even-sym, then 3-set/2-set).
+    # Zero extra wall-clock time; cuts Phase-1 LP-pricing seed variance dramatically!
+    if not fast_test_mode and total_slots >= 16 and 0 < len(init_queue_vecs) < total_slots:
+        spare = total_slots - len(init_queue_vecs)
+        multi_cands = [v for v in init_queue_vecs if sum(v) >= 2]
+        if not multi_cands:
+            multi_cands = list(init_queue_vecs)
+        multi_cands.sort(
+            key=lambda v: (
+                0 if (_kind(v)[1] and sum(v) >= 4) else (1 if _kind(v)[1] else 2),
+                -sum(v),
+                v,
+            )
+        )
+        extra_wave1: list[tuple[int, ...]] = []
+        round_cap = 2 if D == 1 else 1
+        for _ in range(round_cap):
+            for v in multi_cands:
+                if len(extra_wave1) >= spare:
+                    break
+                extra_wave1.append(v)
+            if len(extra_wave1) >= spare:
+                break
+        init_queue_vecs.extend(extra_wave1)
+
     seed_eff = int(seed_base) if seed_base is not None else (int(time.time() * 1000) % 100000)
 
     # Cluster-aware `base_t` scaling:

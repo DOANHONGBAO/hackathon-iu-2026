@@ -23,10 +23,46 @@ use jagua_rs::geometry::DTransformation;
 use std::cell::RefCell;
 use std::f32::consts::{FRAC_1_SQRT_2 as S2_32, PI};
 use std::f64::consts::FRAC_1_SQRT_2 as S2_64;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-/// Active 8-angle NFP tables for the current `--opt` run (when all allowed angles lie on the 45° grid).
+/// Active 8-angle NFP tables for the current `--opt` CLI run (when all allowed angles lie on the 45° grid).
 pub static TAB: OnceLock<Tables> = OnceLock::new();
+
+thread_local! {
+    /// Optional per-thread shared NFP table (used by long-lived in-process workers to reuse
+    /// precomputed NFP tables across hundreds of jobs & threads for the same dataset!).
+    static ACTIVE_TAB: RefCell<Option<Arc<Tables>>> = const { RefCell::new(None) };
+}
+
+/// RAII guard restoring the previous thread-local NFP table on drop (panic-safe).
+pub struct TabGuard(Option<Arc<Tables>>);
+
+impl Drop for TabGuard {
+    fn drop(&mut self) {
+        ACTIVE_TAB.with(|c| {
+            *c.borrow_mut() = self.0.take();
+        });
+    }
+}
+
+/// Bind a shared `Arc<Tables>` to the current thread until the returned guard is dropped.
+pub fn set_thread_tab(tab: Option<Arc<Tables>>) -> TabGuard {
+    let prev = ACTIVE_TAB.with(|c| std::mem::replace(&mut *c.borrow_mut(), tab));
+    TabGuard(prev)
+}
+
+/// Access the active NFP tables for this thread (thread-local override first, else global `TAB`).
+#[inline(always)]
+pub fn with_active_tab<R>(f: impl FnOnce(&Tables) -> R) -> Option<R> {
+    ACTIVE_TAB.with(|c| {
+        let b = c.borrow();
+        if let Some(t) = b.as_ref() {
+            Some(f(t.as_ref()))
+        } else {
+            TAB.get().map(f)
+        }
+    })
+}
 
 type P2 = [f64; 2];
 

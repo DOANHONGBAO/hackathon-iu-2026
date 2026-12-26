@@ -18,6 +18,11 @@ use std::sync::Arc;
 pub const SEP_CD: f32 = 0.005;
 pub const PAD_CD: f64 = 0.005;
 
+#[cfg(feature = "simd")]
+pub type SharedNfpTab = Arc<sparrow::eval::nfp45::Tables>;
+#[cfg(not(feature = "simd"))]
+pub type SharedNfpTab = Arc<()>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrientMode {
     AllOneWay,
@@ -83,6 +88,7 @@ pub struct StitchBlock {
 }
 
 /// Unique `(size, piece_id)` template in the marker.
+#[derive(Clone)]
 pub struct PieceType {
     pub size: String,
     pub id: String,
@@ -92,6 +98,7 @@ pub struct PieceType {
 }
 
 /// One Jagua item bucket (immutable across parallel worker variants so NFP tables are shared!).
+#[derive(Clone)]
 pub struct MarkerItem {
     pub shape_id: usize,
     pub fixed_rot180: Option<bool>,
@@ -118,18 +125,36 @@ pub struct VariantPlan {
     pub demands: Vec<usize>,
 }
 
+/// Pre-imported dataset geometry + Jagua items + shared lazy NFP180 tables,
+/// reused across all ratios, seeds, and worker threads inside long-lived `finals-worker`!
+pub struct DatasetPrepared {
+    pub w_fabric: f64,
+    pub min_gap_mm: f64,
+    pub mode: OrientMode,
+    pub piece_angles: HashMap<String, i32>,
+    pub shapes: Arc<Vec<PieceType>>,
+    pub exact_shapes: Arc<Vec<ExactShape>>,
+    pub shape_lookup: Arc<HashMap<(String, String), usize>>,
+    pub area_by_size: Arc<HashMap<String, f64>>,
+    pub marker_items: Arc<Vec<MarkerItem>>,
+    pub bucket_lookup: Arc<HashMap<(usize, Option<bool>), usize>>,
+    pub base_strip: Strip,
+    pub nfp_tab: Option<SharedNfpTab>,
+}
+
 /// Complete marker nesting task shared (read-only) across all parallel worker threads.
 pub struct MarkerTask {
     pub w_fabric: f64,
     pub min_gap_mm: f64,
     pub mode: OrientMode,
     pub ratio: BTreeMap<String, usize>,
-    pub shapes: Vec<PieceType>,
-    pub exact_shapes: Vec<ExactShape>,
-    pub area_by_size: HashMap<String, f64>,
-    pub marker_items: Vec<MarkerItem>,
+    pub shapes: Arc<Vec<PieceType>>,
+    pub exact_shapes: Arc<Vec<ExactShape>>,
+    pub shape_lookup: Arc<HashMap<(String, String), usize>>,
+    pub area_by_size: Arc<HashMap<String, f64>>,
+    pub marker_items: Arc<Vec<MarkerItem>>,
     /// `(shape_id, fixed_rot180) -> marker_item_idx`
-    pub bucket_lookup: HashMap<(usize, Option<bool>), usize>,
+    pub bucket_lookup: Arc<HashMap<(usize, Option<bool>), usize>>,
     pub locked_sets: Vec<(usize, String, Option<bool>)>,
     pub locked: Vec<ResolvedLock>,
     pub base_strip: Strip,
@@ -167,6 +192,229 @@ fn resolve_piece_angle(piece_angles: &HashMap<String, i32>, size: &str, id: &str
     None
 }
 
+fn import_jagua_buckets(
+    w_fabric: f64,
+    pad_shift: f64,
+    sep_cd: f32,
+    shapes: &[PieceType],
+    bucket_defs: &[(usize, Option<bool>)],
+) -> Result<(Vec<MarkerItem>, Strip)> {
+    let ext_items: Vec<serde_json::Value> = bucket_defs.iter().enumerate().map(|(i, &(shape_id, fixed_rot))| {
+        let sh = &shapes[shape_id];
+        let angles: Vec<f64> = match fixed_rot {
+            Some(false) => vec![0.0],
+            Some(true) => vec![180.0],
+            None => vec![0.0, 180.0],
+        };
+        serde_json::json!({
+            "id": i,
+            "demand": 1,
+            "orientation": {"rotation": {"mode": "discrete", "angles": angles}},
+            "shape": {"type": "simple_polygon", "data": sh.orig_verts}
+        })
+    }).collect();
+
+    let ext_val = serde_json::json!({
+        "name": "finals_marker",
+        "min_item_separation": sep_cd,
+        "strip_height": w_fabric - 2.0 * pad_shift,
+        "items": ext_items
+    });
+    let ext: ExtSPInstance = serde_json::from_value(ext_val)?;
+    let mut cfg = DEFAULT_SPARROW_CONFIG;
+    cfg.cde_config.item_surrogate_config.n_pole_limits = [(20, 0.0), (10, 0.8), (8, 0.9)];
+    cfg.poly_simpl_tolerance = Some(0.0008);
+    let imp = Importer::new(cfg.cde_config, cfg.poly_simpl_tolerance, cfg.narrow_concavity_cutoff_ratio);
+    let sp = jagua_rs::probs::spp::io::import_instance(&imp, &ext)?;
+
+    let marker_items: Vec<MarkerItem> = bucket_defs.iter().zip(sp.items.iter()).map(|(&(shape_id, fixed_rot180), (item, _))| {
+        MarkerItem { shape_id, fixed_rot180, item: item.clone() }
+    }).collect();
+    Ok((marker_items, sp.base_strip))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_locked_placements(
+    raw_locked: &[LockedInput],
+    ratio: &BTreeMap<String, usize>,
+    mode: OrientMode,
+    piece_angles: &HashMap<String, i32>,
+    pad_shift: f64,
+    shapes: &[PieceType],
+    shape_lookup: &HashMap<(String, String), usize>,
+    marker_items: &[MarkerItem],
+    bucket_lookup: &HashMap<(usize, Option<bool>), usize>,
+) -> Result<(Vec<(usize, String, Option<bool>)>, Vec<ResolvedLock>)> {
+    if raw_locked.is_empty() {
+        return Ok((vec![], vec![]));
+    }
+    let mut locked_by_set: BTreeMap<usize, Vec<(usize, bool, P2)>> = BTreeMap::new();
+    for lk in raw_locked {
+        anyhow::ensure!(ratio.contains_key(&lk.size), "locked piece {}:{} not in marker", lk.size, lk.piece_id);
+        let &sid = shape_lookup.get(&(lk.size.clone(), lk.piece_id.clone()))
+            .with_context(|| format!("locked piece {}:{} not in marker", lk.size, lk.piece_id))?;
+        let (rot180, t) = fit_rigid_0_or_180(&shapes[sid].orig_verts, &lk.vertices, 0.02)
+            .with_context(|| format!("locked piece {}:{} invalid 0/180 transform", lk.size, lk.piece_id))?;
+        if mode == OrientMode::AllOneWay && rot180 {
+            bail!("locked piece {}:{} rotated 180° in all_one_way mode", lk.size, lk.piece_id);
+        }
+        if mode == OrientMode::Free180 {
+            if let Some(pa) = resolve_piece_angle(piece_angles, &lk.size, &lk.piece_id) {
+                anyhow::ensure!(pa == rot180, "locked piece {}:{} conflicts with piece_angles", lk.size, lk.piece_id);
+            }
+        }
+        locked_by_set.entry(lk.set_id).or_default().push((sid, rot180, t));
+    }
+
+    let mut locked_sets: Vec<(usize, String, Option<bool>)> = vec![];
+    let mut rem_check = ratio.clone();
+    for (&set_id, items) in &locked_by_set {
+        let sz = shapes[items[0].0].size.clone();
+        anyhow::ensure!(items.iter().all(|(sid, _, _)| shapes[*sid].size == sz), "locked set_id {set_id} mixes sizes");
+        let forced = match mode {
+            OrientMode::AllOneWay => Some(false),
+            OrientMode::SetOneWay => {
+                let r0 = items[0].1;
+                anyhow::ensure!(items.iter().all(|(_, r, _)| *r == r0), "locked set_id {set_id} mixes 0/180 in set_one_way");
+                Some(r0)
+            }
+            OrientMode::Free180 => None,
+        };
+        let rem = rem_check.get_mut(&sz).with_context(|| format!("locked set_id {set_id} size {sz} not in ratio"))?;
+        anyhow::ensure!(*rem > 0, "too many locked sets for size {sz}");
+        *rem -= 1;
+        locked_sets.push((set_id, sz, forced));
+    }
+
+    let set_ori_map: HashMap<usize, Option<bool>> = locked_sets.iter().map(|(id, _, o)| (*id, *o)).collect();
+    let mut locked: Vec<ResolvedLock> = vec![];
+    for (&set_id, items) in &locked_by_set {
+        let set_ori = set_ori_map[&set_id];
+        let mut per_shape_count: HashMap<usize, usize> = HashMap::new();
+        for &(shape_id, rot180, t) in items {
+            let c = per_shape_count.entry(shape_id).or_insert(0);
+            *c += 1;
+            anyhow::ensure!(*c <= shapes[shape_id].qty_per_set, "too many locked copies of {}:{} in set {set_id}", shapes[shape_id].size, shapes[shape_id].id);
+            let fixed_rot = match mode {
+                OrientMode::AllOneWay => Some(false),
+                OrientMode::SetOneWay => set_ori,
+                OrientMode::Free180 => resolve_piece_angle(piece_angles, &shapes[shape_id].size, &shapes[shape_id].id),
+            };
+            let b = bucket_lookup[&(shape_id, fixed_rot)];
+            let pre = marker_items[b].item.shape_orig().pre_transform.translation();
+            let (tx, ty) = if !rot180 {
+                (t[0] - pad_shift - pre.0 as f64, t[1] - pad_shift - pre.1 as f64)
+            } else {
+                (t[0] - pad_shift + pre.0 as f64, t[1] - pad_shift + pre.1 as f64)
+            };
+            let rot = if rot180 { std::f32::consts::PI } else { 0.0 };
+            locked.push(ResolvedLock {
+                set_id,
+                shape_id,
+                marker_item_idx: b,
+                rot180,
+                t,
+                d_transf: DTransformation::new(rot, (tx as f32, ty as f32)),
+            });
+        }
+    }
+    Ok((locked_sets, locked))
+}
+
+impl DatasetPrepared {
+    /// Pre-import ALL pieces across ALL sizes in `raw` ONCE and allocate shared lazy NFP180
+    /// tables (`<= 256` buckets) so every ratio & worker thread reuses the exact same Jagua
+    /// geometry and warm NFP grids with zero cold-start penalty!
+    pub fn build(
+        raw: &RawInput,
+        mode: OrientMode,
+        piece_angles: &HashMap<String, i32>,
+        min_gap_mm: f64,
+    ) -> Result<Self> {
+        let min_gap_mm = if min_gap_mm.is_finite() && min_gap_mm > 0.0 { min_gap_mm } else { 0.0 };
+        let pad_shift = PAD_CD - min_gap_mm;
+        let sep_cd = (min_gap_mm + SEP_CD as f64) as f32;
+
+        let mut shapes: Vec<PieceType> = vec![];
+        let mut exact_shapes: Vec<ExactShape> = vec![];
+        let mut shape_lookup: HashMap<(String, String), usize> = HashMap::new();
+        let mut area_by_size: HashMap<String, f64> = HashMap::new();
+
+        for p in &raw.pieces {
+            if p.quantity == 0 { continue; }
+            let a = poly_area_signed(&p.vertices).abs();
+            anyhow::ensure!(a > 0.0, "piece {}:{} has non-positive area", p.size, p.id);
+            let idx = shapes.len();
+            shape_lookup.insert((p.size.clone(), p.id.clone()), idx);
+            *area_by_size.entry(p.size.clone()).or_insert(0.0) += a * p.quantity as f64;
+            exact_shapes.push(ExactShape::new(&p.vertices));
+            shapes.push(PieceType {
+                size: p.size.clone(),
+                id: p.id.clone(),
+                qty_per_set: p.quantity,
+                orig_verts: p.vertices.clone(),
+                area: a,
+            });
+        }
+        anyhow::ensure!(!shapes.is_empty(), "dataset has no valid pieces");
+
+        let mut bucket_defs: Vec<(usize, Option<bool>)> = vec![];
+        let mut bucket_lookup: HashMap<(usize, Option<bool>), usize> = HashMap::new();
+        for (shape_id, sh) in shapes.iter().enumerate() {
+            match mode {
+                OrientMode::AllOneWay => {
+                    let i = bucket_defs.len();
+                    bucket_defs.push((shape_id, Some(false)));
+                    bucket_lookup.insert((shape_id, Some(false)), i);
+                }
+                OrientMode::SetOneWay => {
+                    // Always allocate both 0° and 180° buckets so 1-set, multi-set, and locked
+                    // markers share the exact same Jagua items and NFP180 tables!
+                    for rot in [Some(false), Some(true)] {
+                        let i = bucket_defs.len();
+                        bucket_defs.push((shape_id, rot));
+                        bucket_lookup.insert((shape_id, rot), i);
+                    }
+                }
+                OrientMode::Free180 => {
+                    let ang = resolve_piece_angle(piece_angles, &sh.size, &sh.id);
+                    let i = bucket_defs.len();
+                    bucket_defs.push((shape_id, ang));
+                    bucket_lookup.insert((shape_id, ang), i);
+                }
+            }
+        }
+
+        let (marker_items, base_strip) = import_jagua_buckets(raw.w, pad_shift, sep_cd, &shapes, &bucket_defs)?;
+
+        #[cfg(feature = "simd")]
+        let nfp_tab = if std::env::var("NFP").ok().as_deref() == Some("0") || marker_items.len() > 256 {
+            None
+        } else {
+            let cd_shapes: Vec<_> = marker_items.iter().map(|m| m.item.shape_cd().as_ref()).collect();
+            let cells: f64 = if cd_shapes.len() <= 32 { 2048.0 } else if cd_shapes.len() <= 96 { 1024.0 } else { 512.0 };
+            sparrow::eval::nfp45::Tables::new(&cd_shapes, cells).map(Arc::new)
+        };
+        #[cfg(not(feature = "simd"))]
+        let nfp_tab: Option<SharedNfpTab> = None;
+
+        Ok(Self {
+            w_fabric: raw.w,
+            min_gap_mm,
+            mode,
+            piece_angles: piece_angles.clone(),
+            shapes: Arc::new(shapes),
+            exact_shapes: Arc::new(exact_shapes),
+            shape_lookup: Arc::new(shape_lookup),
+            area_by_size: Arc::new(area_by_size),
+            marker_items: Arc::new(marker_items),
+            bucket_lookup: Arc::new(bucket_lookup),
+            base_strip,
+            nfp_tab,
+        })
+    }
+}
+
 impl MarkerTask {
     /// Coordinate offset from Jagua internal strip coordinates to world fabric coordinates.
     /// Jagua inflates items and deflates the strip by `sep_cd / 2 = (min_gap_mm + SEP_CD) / 2`,
@@ -175,6 +423,56 @@ impl MarkerTask {
     #[inline]
     pub fn pad_shift(&self) -> f64 {
         PAD_CD - self.min_gap_mm
+    }
+
+    /// Zero-copy task construction from a cached `DatasetPrepared` (reuses pre-imported
+    /// Jagua shapes, exact convex parts, and warm shared `nfp45::Tables` across all ratios!).
+    pub fn from_prepared(
+        prep: &DatasetPrepared,
+        ratio: &BTreeMap<String, usize>,
+        raw_locked: &[LockedInput],
+    ) -> Result<Self> {
+        let ratio: BTreeMap<String, usize> = ratio.iter().filter(|&(_, &c)| c > 0).map(|(k, &v)| (k.clone(), v)).collect();
+        anyhow::ensure!(!ratio.is_empty(), "marker ratio is empty");
+        for sz in ratio.keys() {
+            anyhow::ensure!(prep.area_by_size.contains_key(sz), "size {sz} has no pieces in input");
+        }
+        let pad_shift = PAD_CD - prep.min_gap_mm;
+        let (locked_sets, locked) = resolve_locked_placements(
+            raw_locked,
+            &ratio,
+            prep.mode,
+            &prep.piece_angles,
+            pad_shift,
+            &prep.shapes,
+            &prep.shape_lookup,
+            &prep.marker_items,
+            &prep.bucket_lookup,
+        )?;
+        let total_piece_area: f64 = prep.shapes.iter()
+            .map(|sh| sh.area * sh.qty_per_set as f64 * ratio.get(&sh.size).copied().unwrap_or(0) as f64)
+            .sum();
+        let total_pieces: usize = prep.shapes.iter()
+            .map(|sh| sh.qty_per_set * ratio.get(&sh.size).copied().unwrap_or(0))
+            .sum();
+
+        Ok(Self {
+            w_fabric: prep.w_fabric,
+            min_gap_mm: prep.min_gap_mm,
+            mode: prep.mode,
+            ratio,
+            shapes: Arc::clone(&prep.shapes),
+            exact_shapes: Arc::clone(&prep.exact_shapes),
+            shape_lookup: Arc::clone(&prep.shape_lookup),
+            area_by_size: Arc::clone(&prep.area_by_size),
+            marker_items: Arc::clone(&prep.marker_items),
+            bucket_lookup: Arc::clone(&prep.bucket_lookup),
+            locked_sets,
+            locked,
+            base_strip: prep.base_strip,
+            total_piece_area,
+            total_pieces,
+        })
     }
 
     pub fn build(
@@ -253,116 +551,24 @@ impl MarkerTask {
             }
         }
 
-        // Parse locked placements
-        let mut locked_by_set: BTreeMap<usize, Vec<(usize, bool, P2)>> = BTreeMap::new();
-        for lk in raw_locked {
-            let &sid = shape_lookup.get(&(lk.size.clone(), lk.piece_id.clone()))
-                .with_context(|| format!("locked piece {}:{} not in marker", lk.size, lk.piece_id))?;
-            let (rot180, t) = fit_rigid_0_or_180(&shapes[sid].orig_verts, &lk.vertices, 0.02)
-                .with_context(|| format!("locked piece {}:{} invalid 0/180 transform", lk.size, lk.piece_id))?;
-            if mode == OrientMode::AllOneWay && rot180 {
-                bail!("locked piece {}:{} rotated 180° in all_one_way mode", lk.size, lk.piece_id);
-            }
-            if mode == OrientMode::Free180 {
-                if let Some(pa) = resolve_piece_angle(piece_angles, &lk.size, &lk.piece_id) {
-                    anyhow::ensure!(pa == rot180, "locked piece {}:{} conflicts with piece_angles", lk.size, lk.piece_id);
-                }
-            }
-            locked_by_set.entry(lk.set_id).or_default().push((sid, rot180, t));
-        }
-
-        let mut locked_sets: Vec<(usize, String, Option<bool>)> = vec![];
-        let mut rem_check = ratio.clone();
-        for (&set_id, items) in &locked_by_set {
-            let sz = shapes[items[0].0].size.clone();
-            anyhow::ensure!(items.iter().all(|(sid, _, _)| shapes[*sid].size == sz), "locked set_id {set_id} mixes sizes");
-            let forced = match mode {
-                OrientMode::AllOneWay => Some(false),
-                OrientMode::SetOneWay => {
-                    let r0 = items[0].1;
-                    anyhow::ensure!(items.iter().all(|(_, r, _)| *r == r0), "locked set_id {set_id} mixes 0/180 in set_one_way");
-                    Some(r0)
-                }
-                OrientMode::Free180 => None,
-            };
-            let rem = rem_check.get_mut(&sz).with_context(|| format!("locked set_id {set_id} size {sz} not in ratio"))?;
-            anyhow::ensure!(*rem > 0, "too many locked sets for size {sz}");
-            *rem -= 1;
-            locked_sets.push((set_id, sz, forced));
-        }
-
-        // Import into Jagua ONCE with `sep_cd = min_gap_mm + SEP_CD` (0.005 mm when min_gap_mm == 0!)
-        let ext_items: Vec<serde_json::Value> = bucket_defs.iter().enumerate().map(|(i, &(shape_id, fixed_rot))| {
-            let sh = &shapes[shape_id];
-            let angles: Vec<f64> = match fixed_rot {
-                Some(false) => vec![0.0],
-                Some(true) => vec![180.0],
-                None => vec![0.0, 180.0],
-            };
-            serde_json::json!({
-                "id": i,
-                "demand": 1,
-                "orientation": {"rotation": {"mode": "discrete", "angles": angles}},
-                "shape": {"type": "simple_polygon", "data": sh.orig_verts}
-            })
-        }).collect();
-
-        let ext_val = serde_json::json!({
-            "name": "finals_marker",
-            "min_item_separation": sep_cd,
-            "strip_height": raw.w - 2.0 * pad_shift,
-            "items": ext_items
-        });
-        let ext: ExtSPInstance = serde_json::from_value(ext_val)?;
-        let mut cfg = DEFAULT_SPARROW_CONFIG;
-        cfg.cde_config.item_surrogate_config.n_pole_limits = [(20, 0.0), (10, 0.8), (8, 0.9)];
-        cfg.poly_simpl_tolerance = Some(0.0008);
-        let imp = Importer::new(cfg.cde_config, cfg.poly_simpl_tolerance, cfg.narrow_concavity_cutoff_ratio);
-        let sp = jagua_rs::probs::spp::io::import_instance(&imp, &ext)?;
-
-        let marker_items: Vec<MarkerItem> = bucket_defs.iter().zip(sp.items.iter()).map(|(&(shape_id, fixed_rot180), (item, _))| {
-            MarkerItem { shape_id, fixed_rot180, item: item.clone() }
-        }).collect();
-
-        // Resolve locked poses to Jagua `DTransformation`
-        let set_ori_map: HashMap<usize, Option<bool>> = locked_sets.iter().map(|(id, _, o)| (*id, *o)).collect();
-        let mut locked: Vec<ResolvedLock> = vec![];
-        for (&set_id, items) in &locked_by_set {
-            let set_ori = set_ori_map[&set_id];
-            let mut per_shape_count: HashMap<usize, usize> = HashMap::new();
-            for &(shape_id, rot180, t) in items {
-                let c = per_shape_count.entry(shape_id).or_insert(0);
-                *c += 1;
-                anyhow::ensure!(*c <= shapes[shape_id].qty_per_set, "too many locked copies of {}:{} in set {set_id}", shapes[shape_id].size, shapes[shape_id].id);
-                let fixed_rot = match mode {
-                    OrientMode::AllOneWay => Some(false),
-                    OrientMode::SetOneWay => set_ori,
-                    OrientMode::Free180 => resolve_piece_angle(piece_angles, &shapes[shape_id].size, &shapes[shape_id].id),
-                };
-                let b = bucket_lookup[&(shape_id, fixed_rot)];
-                let pre = marker_items[b].item.shape_orig().pre_transform.translation();
-                let (tx, ty) = if !rot180 {
-                    (t[0] - pad_shift - pre.0 as f64, t[1] - pad_shift - pre.1 as f64)
-                } else {
-                    (t[0] - pad_shift + pre.0 as f64, t[1] - pad_shift + pre.1 as f64)
-                };
-                let rot = if rot180 { std::f32::consts::PI } else { 0.0 };
-                locked.push(ResolvedLock {
-                    set_id,
-                    shape_id,
-                    marker_item_idx: b,
-                    rot180,
-                    t,
-                    d_transf: DTransformation::new(rot, (tx as f32, ty as f32)),
-                });
-            }
-        }
+        let (marker_items, base_strip) = import_jagua_buckets(raw.w, pad_shift, sep_cd, &shapes, &bucket_defs)?;
+        let (locked_sets, locked) = resolve_locked_placements(
+            raw_locked,
+            &ratio,
+            mode,
+            piece_angles,
+            pad_shift,
+            &shapes,
+            &shape_lookup,
+            &marker_items,
+            &bucket_lookup,
+        )?;
 
         let total_piece_area: f64 = shapes.iter()
-            .map(|sh| sh.area * sh.qty_per_set as f64 * ratio[&sh.size] as f64)
+            .map(|sh| sh.area * sh.qty_per_set as f64 * ratio.get(&sh.size).copied().unwrap_or(0) as f64)
             .sum();
         let total_pieces: usize = shapes.iter()
-            .map(|sh| sh.qty_per_set * ratio[&sh.size])
+            .map(|sh| sh.qty_per_set * ratio.get(&sh.size).copied().unwrap_or(0))
             .sum();
 
         Ok(Self {
@@ -370,36 +576,36 @@ impl MarkerTask {
             min_gap_mm,
             mode,
             ratio,
-            shapes,
-            exact_shapes,
-            area_by_size,
-            marker_items,
-            bucket_lookup,
+            shapes: Arc::new(shapes),
+            exact_shapes: Arc::new(exact_shapes),
+            shape_lookup: Arc::new(shape_lookup),
+            area_by_size: Arc::new(area_by_size),
+            marker_items: Arc::new(marker_items),
+            bucket_lookup: Arc::new(bucket_lookup),
             locked_sets,
             locked,
-            base_strip: sp.base_strip,
+            base_strip,
             total_piece_area,
             total_pieces,
         })
     }
 
-    /// Parse sub-block JSON files for `--stitch` seam-zipping warm-start.
-    pub fn parse_stitch_blocks(&self, paths: &[String]) -> Result<Vec<StitchBlock>> {
-        let mut shape_lookup: HashMap<(String, String), usize> = HashMap::new();
-        for (i, sh) in self.shapes.iter().enumerate() {
-            shape_lookup.insert((sh.size.clone(), sh.id.clone()), i);
-        }
-        let mut blocks: Vec<StitchBlock> = Vec::with_capacity(paths.len());
+    /// Parse in-memory sub-block placement slices for `--stitch` seam-zipping warm-start (zero disk I/O!).
+    pub fn parse_stitch_blocks_from_values(&self, blocks_in: &[Vec<LockedInput>]) -> Result<Vec<StitchBlock>> {
+        let mut blocks: Vec<StitchBlock> = Vec::with_capacity(blocks_in.len());
         let mut total_by_shape: Vec<usize> = vec![0; self.shapes.len()];
 
-        for path in paths {
-            let txt = std::fs::read_to_string(path).with_context(|| format!("reading stitch block {path}"))?;
-            let bf: BlockFile = serde_json::from_str(&txt).with_context(|| format!("parsing stitch block {path}"))?;
-            let mut raw_pcs: Vec<(usize, usize, bool, P2)> = Vec::with_capacity(bf.placements.len());
+        for (bi, pls) in blocks_in.iter().enumerate() {
+            let mut raw_pcs: Vec<(usize, usize, bool, P2)> = Vec::with_capacity(pls.len());
             let mut min_x = f64::MAX;
             let mut max_x = f64::MIN;
-            for pl in &bf.placements {
-                let &sid = shape_lookup.get(&(pl.size.clone(), pl.piece_id.clone()))
+            for pl in pls {
+                anyhow::ensure!(
+                    self.ratio.contains_key(&pl.size),
+                    "stitch piece {}:{} not in target ratio",
+                    pl.size, pl.piece_id
+                );
+                let &sid = self.shape_lookup.get(&(pl.size.clone(), pl.piece_id.clone()))
                     .with_context(|| format!("stitch piece {}:{} not in target ratio", pl.size, pl.piece_id))?;
                 let (rot180, t) = fit_rigid_0_or_180(&self.shapes[sid].orig_verts, &pl.vertices, 0.02)
                     .with_context(|| format!("stitch piece {}:{} invalid 0/180 transform", pl.size, pl.piece_id))?;
@@ -413,7 +619,7 @@ impl MarkerTask {
                 total_by_shape[sid] += 1;
                 raw_pcs.push((pl.set_id, sid, rot180, t));
             }
-            anyhow::ensure!(!raw_pcs.is_empty(), "empty stitch block {path}");
+            anyhow::ensure!(!raw_pcs.is_empty(), "empty stitch block #{bi}");
             let len_mm = (max_x - min_x).max(1.0);
             for p in &mut raw_pcs {
                 p.3[0] -= min_x;
@@ -422,7 +628,7 @@ impl MarkerTask {
         }
 
         for (sid, sh) in self.shapes.iter().enumerate() {
-            let want = sh.qty_per_set * self.ratio[&sh.size];
+            let want = sh.qty_per_set * self.ratio.get(&sh.size).copied().unwrap_or(0);
             anyhow::ensure!(
                 total_by_shape[sid] == want,
                 "stitch blocks count mismatch for {}:{}: got {}, want {}",
@@ -430,6 +636,17 @@ impl MarkerTask {
             );
         }
         Ok(blocks)
+    }
+
+    /// Parse sub-block JSON files for `--stitch` seam-zipping warm-start.
+    pub fn parse_stitch_blocks(&self, paths: &[String]) -> Result<Vec<StitchBlock>> {
+        let mut parsed: Vec<Vec<LockedInput>> = Vec::with_capacity(paths.len());
+        for path in paths {
+            let txt = std::fs::read_to_string(path).with_context(|| format!("reading stitch block {path}"))?;
+            let bf: BlockFile = serde_json::from_str(&txt).with_context(|| format!("parsing stitch block {path}"))?;
+            parsed.push(bf.placements);
+        }
+        self.parse_stitch_blocks_from_values(&parsed)
     }
 
     /// Combine stitched sub-blocks into a concrete `(VariantPlan, jagua_pls, exact_pcs, set_ids, init_w, seam_xs)`

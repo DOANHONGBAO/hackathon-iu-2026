@@ -27,10 +27,13 @@ pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::
     #[cfg(feature = "simd")]
     if crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed) {
         if super::opt() {
-            if let Some(tab) = crate::eval::nfp45::TAB.get() {
-                if let Some(ev) = crate::eval::nfp45::Nfp45Evaluator::new(tab, l, item, pk, ct) {
-                    return search_placement(l, item, Some(pk), ev, sc, rng);
-                }
+            if let Some(res) = crate::eval::nfp45::with_active_tab(|tab| {
+                crate::eval::nfp45::Nfp45Evaluator::new(tab, l, item, pk, ct)
+                    .map(|ev| search_placement(l, item, Some(pk), ev, sc, rng))
+            })
+            .flatten()
+            {
+                return res;
             }
         }
         return search_placement(l, item, Some(pk), crate::eval::fast::FastEvaluator::new(l, item, pk, ct), sc, rng);
