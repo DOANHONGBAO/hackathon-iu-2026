@@ -421,6 +421,7 @@ def nest_one_marker_direct(
     use_cache: bool = True,
     cluster_ex: HttpClusterExecutor | None = None,
     orch_client: OrchestratorClient | None = None,
+    profile: str | None = None,
 ) -> dict[str, Any]:
     """Thread-safe single-marker invocation for barrier-free async LP-pricing loops.
 
@@ -442,6 +443,7 @@ def nest_one_marker_direct(
         piece_angles=pa,
         stitch_blocks=stitch_blocks,
         stale_sec=max(4.0, float(time_sec) * 0.55) if float(time_sec) >= 15.0 else None,
+        profile=profile,
     )
 
     mres = None
@@ -517,6 +519,7 @@ def nest_markers_batch(
     stitch_map: dict[tuple[tuple[str, int], ...], list[list[dict[str, Any]]]] | None = None,
     time_limits_map: dict[tuple[tuple[str, int], ...], float] | None = None,
     seed_offset: int = 0,
+    profile: str | None = "auto",
 ) -> dict[tuple[tuple[str, int], ...], dict[str, Any]]:
     """Nest a batch of candidate ratios in parallel via `finals-nest` (NFP180 + Fast LBF + LP2)
     + optional Tailscale cluster workers + disk/memory cache."""
@@ -572,6 +575,7 @@ def nest_markers_batch(
                 piece_angles=pa,
                 stitch_blocks=stitch_map[rt] if has_stitch else None,
                 stale_sec=max(4.0, job_t * 0.55) if job_t >= 15.0 else None,
+                profile=profile,
             )
         )
 

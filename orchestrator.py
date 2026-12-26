@@ -67,6 +67,7 @@ class NodeState:
     inflight_jobs: int = 0
     completed_jobs: int = 0
     failed_jobs: int = 0
+    consecutive_failures: int = 0
     total_solve_sec: float = 0.0
     cooldown_until: float = 0.0
 
@@ -123,6 +124,7 @@ class ClusterOrchestrator:
         self._total_dispatched = 0
         self._total_retries = 0
         self._total_local_fallbacks = 0
+        self._recent_errors: list[str] = []
 
     # ------------------------------------------------------------------
     # Node Registry & Heartbeat Monitor
@@ -346,12 +348,20 @@ class ClusterOrchestrator:
                 n.inflight_jobs = max(0, n.inflight_jobs - 1)
                 if ok:
                     n.completed_jobs += 1
+                    n.consecutive_failures = 0
                     n.total_solve_sec += solve_sec
                 else:
                     n.failed_jobs += 1
+                    n.consecutive_failures += 1
                     n.last_error = err_msg[:180]
-                    n.cooldown_until = time.time() + self.cooldown_sec
+                    # Brief 4s backoff on first transient network reset; full cooldown after >=2 consecutive failures
+                    cd = 4.0 if n.consecutive_failures == 1 else self.cooldown_sec
+                    n.cooldown_until = time.time() + cd
                     n.status = "degraded"
+                    ts_s = time.strftime("%H:%M:%S")
+                    self._recent_errors.append(f"[{ts_s}] {name}: {err_msg[:140]}")
+                    if len(self._recent_errors) > 15:
+                        self._recent_errors = self._recent_errors[-15:]
             self._cond.notify_all()
 
     def _post_solve(self, url: str, payload: dict[str, Any], eff_threads: int) -> dict[str, Any]:
@@ -414,6 +424,7 @@ class ClusterOrchestrator:
             locked=payload.get("locked"),
             stitch_blocks=payload.get("stitch_blocks"),
             stale_sec=payload.get("stale_sec"),
+            profile=payload.get("profile"),
         )
         res = run_finals_nest_local(
             json.dumps(payload["input"], separators=(",", ":")),
@@ -485,6 +496,7 @@ class ClusterOrchestrator:
                 "total_dispatched": self._total_dispatched,
                 "total_retries": self._total_retries,
                 "total_local_fallbacks": self._total_local_fallbacks,
+                "recent_errors": list(self._recent_errors),
                 "nodes": nodes_list,
             }
 

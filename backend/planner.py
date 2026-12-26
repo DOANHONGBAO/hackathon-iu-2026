@@ -448,7 +448,7 @@ def run_cut_order_plan(
     # (Short-Mix 1..3 Sets + Continuous Dual Shadow-Price Column Generation
     #  for 4..6 Set --stitch Discovery & Progressive Warm/Fresh Re-Runs)
     # ------------------------------------------------------------------
-    max_pieces_cap = 135
+    max_pieces_cap = 128
     D = len(sizes)
     area_vec = [size_areas[s] for s in sizes]
     pcs_vec = [pcs_per_size[s] for s in sizes]
@@ -604,16 +604,21 @@ def run_cut_order_plan(
             return explore_budget - (time.perf_counter() - t_stage1)
 
         busy_rts: set[tuple[tuple[str, int], ...]] = set()
+        deep_runs: dict[tuple[tuple[str, int], ...], int] = {}
         seed_seq = 0
+        # 83% fast_fail / 17% balanced portfolio (empirically dominates 1T runs while keeping diversity!)
+        portfolio = ("fast_fail", "fast_fail", "fast_fail", "fast_fail", "fast_fail", "balanced")
+
         # Pre-sort init_queue shortest-sets first (1-set mixes guarantee immediate LP feasibility!)
         init_queue.sort(key=lambda rt: (sum(c for _, c in rt), rt))
+        init_tasks: list[tuple[tuple[tuple[str, int], ...], str]] = [(rt, "fast_fail") for rt in init_queue]
 
-        def _pick_next_async_job() -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None] | None:
-            if init_queue:
-                rt = init_queue.pop(0)
+        def _pick_next_async_job() -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None, str] | None:
+            if init_tasks:
+                rt, prof = init_tasks.pop(0)
                 n_pcs = _ratio_pieces(rt)
                 t_job = max(0.35, base_t * min(1.55, max(0.55, n_pcs / 45.0)))
-                return rt, t_job, None
+                return rt, t_job, None, prof
 
             if not enable_lp_loop or _stage1_left() < 1.35:
                 return None
@@ -637,8 +642,48 @@ def run_cut_order_plan(
             if float(np.sum(prices)) < 0.0:
                 prices = -prices
 
+            # Late-Stage Basis Focus ("dồn giờ cuối"): from 52% of Stage 1 budget onward,
+            # dedicate remaining compute exclusively to the mixes the LP plan rests on,
+            # with Primitive-Shadow Propagation (so a doubled composite k*u never starves u!)
+            # and longer mostly-fresh starts to escape early local optima!
+            if (time.perf_counter() - t_stage1) > 0.52 * explore_budget:
+                rest = [rt for rt in done_rts if rt not in busy_rts]
+                if rest:
+                    lp_basis_prims: set[tuple[tuple[str, int], ...]] = set()
+                    if D > 1 and lp_res.x is not None:
+                        for idx_b, x_val in enumerate(lp_res.x):
+                            if float(x_val) > 1e-3:
+                                b_rt = done_rts[idx_b]
+                                lp_basis_prims.add(b_rt)
+                                g_b = _gcd_list([c for _, c in b_rt])
+                                if g_b > 1:
+                                    lp_basis_prims.add(tuple((s, c // g_b) for s, c in b_rt))
+
+                    def _late_score(rt: tuple[tuple[str, int], ...]) -> tuple[float, tuple[tuple[str, int], ...]]:
+                        v = tuple(dict(rt).get(s, 0) for s in sizes)
+                        w = max(1.0, float(sum(prices[i] * v[i] for i in range(D))))
+                        rc = (float(pool_best[rt]["length_mm"]) - w) / w
+                        basis_bonus = -0.0035 if rt in lp_basis_prims else 0.0
+                        agility = -0.0018 if _ratio_pieces(rt) <= 85 else 0.0
+                        return (rc + basis_bonus + agility + 0.0022 * deep_runs.get(rt, 0), rt)
+
+                    chosen_rt = min(rest, key=_late_score)
+                    d_cnt = deep_runs.get(chosen_rt, 0) + 1
+                    deep_runs[chosen_rt] = d_cnt
+                    n_pcs = _ratio_pieces(chosen_rt)
+                    t_raw = max(3.5, 0.16 * explore_budget) * max(0.6, min(1.5, n_pcs / 60.0))
+                    t_job = min(_stage1_left() - 0.25, t_raw)
+                    if t_job >= 1.1:
+                        st_src = [pool_best[chosen_rt]["placements"]] if (d_cnt % 3 == 0) else None
+                        prof = portfolio[(d_cnt - 1) % len(portfolio)]
+                        return chosen_rt, t_job, st_src, prof
+
+            el_s1 = time.perf_counter() - t_stage1
+            in_stage1a = (D > 1) and (el_s1 < 0.16 * explore_budget)
             best_choice: tuple[float, tuple[tuple[str, int], ...], list[list[dict[str, Any]]] | None] | None = None
             for v in universe_vecs:
+                if in_stage1a and sum(v) > 3 and v != (1,) * D:
+                    continue
                 rt = vec_to_rt_all[v]
                 if rt in busy_rts:
                     continue
@@ -650,8 +695,9 @@ def run_cut_order_plan(
                     cur_L = float(pool_best[rt]["length_mm"])
                     hope = 0.020 / ((1 + n_r) ** 0.6)
                     score = (cur_L - worth) / worth - hope
-                    # Continue from best layout; every 3rd run starts fresh to escape local minima!
-                    stitch_src = [pool_best[rt]["placements"]] if (n_r % 3 != 0) else None
+                    # Continue from best layout; fresh start periodically to escape local minima!
+                    use_warm = (n_r % 2 == 1) if in_stage1a else (n_r % 3 != 0)
+                    stitch_src = [pool_best[rt]["placements"]] if use_warm else None
                 else:
                     best_ab: tuple[float, tuple[tuple[str, int], ...], tuple[tuple[str, int], ...]] | None = None
                     for a_v in done_vecs:
@@ -666,7 +712,8 @@ def run_cut_order_plan(
                     est_L, a_rt, b_rt = best_ab
                     if max_table_length is not None and est_L > max_table_length * 1.06:
                         continue
-                    hope = 0.022 / ((1 + n_r) ** 0.6)
+                    # Goldilocks hope=0.014 balances 4..6-set discovery with 1..3-set maturation!
+                    hope = 0.014
                     score = (est_L - worth) / worth - hope
                     stitch_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
 
@@ -683,18 +730,19 @@ def run_cut_order_plan(
             t_job = min(_stage1_left() - 0.25, t_raw)
             if t_job < 1.1:
                 return None
-            return chosen_rt, t_job, stitch_src
+            prof = portfolio[n_r % len(portfolio)]
+            return chosen_rt, t_job, stitch_src, prof
 
         active_futs: dict[Any, tuple[tuple[str, int], ...]] = {}
         with ThreadPoolExecutor(max_workers=max(1, total_slots)) as pool:
             while True:
                 while len(active_futs) < total_slots:
-                    if not init_queue and (not enable_lp_loop or _stage1_left() <= 1.35):
+                    if not init_tasks and (not enable_lp_loop or _stage1_left() <= 1.35):
                         break
                     nxt = _pick_next_async_job()
                     if nxt is None:
                         break
-                    rt, t_job, st_blocks = nxt
+                    rt, t_job, st_blocks, prof = nxt
                     seed_seq += 1
                     busy_rts.add(rt)
                     fut = pool.submit(
@@ -713,6 +761,7 @@ def run_cut_order_plan(
                         True,
                         cluster_ex,
                         orch_client,
+                        prof,
                     )
                     active_futs[fut] = rt
 

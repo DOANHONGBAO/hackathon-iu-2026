@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -316,6 +316,8 @@ struct SolveRequest {
     stitch_blocks: Option<Vec<Value>>,
     #[serde(default)]
     stale_sec: Option<f64>,
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 fn default_mode() -> String {
@@ -417,6 +419,11 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, String>
     if let Some(st) = req.stale_sec {
         cmd.arg("--stale-sec").arg(format!("{:.3}", st));
     }
+    if let Some(prof) = &req.profile {
+        if !prof.is_empty() {
+            cmd.arg("--profile").arg(prof);
+        }
+    }
 
     let output = cmd
         .output()
@@ -472,17 +479,19 @@ fn write_http_json(stream: &mut TcpStream, code: u16, reason: &str, payload: &Va
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(&body);
     let _ = stream.flush();
+    // Graceful TCP FIN on Windows Winsock2 (prevents RST / Errno 104 over high-RTT relays!)
+    let _ = stream.shutdown(Shutdown::Write);
 }
 
-fn handle_client(stream: TcpStream, state: Arc<WorkerState>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+fn handle_client(mut stream: TcpStream, state: Arc<WorkerState>) {
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(90)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(120)));
 
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
         Err(_) => return,
     });
-    let mut stream = stream;
 
     let mut req_line = String::new();
     if reader.read_line(&mut req_line).unwrap_or(0) == 0 {

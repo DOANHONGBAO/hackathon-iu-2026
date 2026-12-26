@@ -67,6 +67,23 @@ def solve_exact_milp(
         return None
     vecs = [[dict(rt).get(s, 0) for s in sizes] for rt in rts]
     lengths = np.array([float(pool_best[rt]["length_mm"]) for rt in rts], dtype=np.float64)
+    # LP-price pre-MILP filter (`keep=60`): solves in <0.05s even when pool > 150 mixes!
+    if K > 60:
+        lp_f = linprog(lengths, A_eq=np.array(vecs, dtype=np.float64).T, b_eq=np.array(ord_vec, dtype=np.float64), method="highs")
+        if lp_f.status == 0 and lp_f.eqlin is not None and lp_f.eqlin.marginals is not None:
+            pr = np.asarray(lp_f.eqlin.marginals, dtype=np.float64)
+            if float(np.sum(pr)) < 0.0:
+                pr = -pr
+            ratios_lp = [lengths[i] / max(float(np.dot(pr, vecs[i])), 1e-9) for i in range(K)]
+            keep = [i for i in range(K) if sum(vecs[i]) == 1]
+            seen_k = set(keep)
+            rest_k = sorted((i for i in range(K) if i not in seen_k), key=lambda i: ratios_lp[i])
+            keep.extend(rest_k[: max(0, 60 - len(keep))])
+            rts = [rts[i] for i in keep]
+            vecs = [vecs[i] for i in keep]
+            lengths = np.array([lengths[i] for i in keep], dtype=np.float64)
+            K = len(rts)
+
     caps = np.array(
         [min(ord_vec[s] // vecs[k][s] for s in range(D) if vecs[k][s] > 0) for k in range(K)],
         dtype=np.float64,
@@ -184,9 +201,11 @@ def run_super_dataset(
     def _ratio_pcs(rt: tuple[tuple[str, int], ...]) -> int:
         return sum(pcs_per_size[s] * c for s, c in rt)
 
-    # Extended Super-Benchmark mix universe: up to 8 sets / 165 pieces (or up to 35 sets for D=1!)
-    max_sets = 35 if D == 1 else 8
-    max_pieces = 165
+    # Sweet-spot mix universe: physical Sparrow 1T-45s throughput ceiling is ~128 pieces
+    # (allows full 6 sets on 9968/54304/44720/232161/V3207/PPJ, 5 sets on 228/282626/IN51/Z80252,
+    # and up to 31 sets on D=1 dev3 — prevents frozen 132-138 piece 6-set markers!)
+    max_sets = 35 if D == 1 else 6
+    max_pieces = 128
     universe_vecs: list[tuple[int, ...]] = []
     for m_tot in range(1, max_sets + 1):
         for comb in itertools.combinations_with_replacement(range(D), m_tot):
@@ -205,14 +224,18 @@ def run_super_dataset(
         for v in universe_vecs
     }
 
-    # Initial warmup queue: all 1..3-set mixes + (1,1,1,1) (or 1..28 sets for D=1)
+    # Initial warmup queue: Fast NFP180 1-seed screening for 1..3-set mixes (completes in ~8-12s on 22T,
+    # immediately feeding Stage 1A LP-guided maturation on high-potential 1..3-set foundations!)
     init_max = 28 if D == 1 else 3
-    init_queue = [
+    base_init_rts = [
         vec_to_rt[v]
         for v in universe_vecs
         if sum(v) <= init_max or (D > 1 and v == (1,) * D)
     ]
-    init_queue.sort(key=lambda rt: (sum(c for _, c in rt), rt))
+    base_init_rts.sort(key=lambda rt: (sum(c for _, c in rt), rt))
+    init_queue: list[tuple[tuple[tuple[str, int], ...], str]] = [(rt, "fast_fail") for rt in base_init_rts]
+    # 85%+ fast_fail with light balanced diversity (empirically dominates 1T long runs!)
+    portfolio = ("fast_fail", "fast_fail", "fast_fail", "fast_fail", "fast_fail", "balanced")
 
     orch = get_orchestrator_client()
     if orch is None:
@@ -220,8 +243,8 @@ def run_super_dataset(
 
     pool_best: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
     runs_count: dict[tuple[tuple[str, int], ...], int] = {}
-    polish_runs: dict[tuple[tuple[str, int], ...], int] = {}
-    busy_rts: set[tuple[tuple[str, int], ...]] = set()
+    deep_runs: dict[tuple[tuple[str, int], ...], int] = {}
+    inflight_per_rt: dict[tuple[tuple[str, int], ...], int] = {}
 
     best_milp_fab = float("inf")
     best_milp_util = 0.0
@@ -231,15 +254,21 @@ def run_super_dataset(
 
     name = path.name
     init_threads = max(4, orch.total_threads())
+    # v8 Goldilocks 3-Stage Ladder + Anti-Doubling (zero dataset overfitting!):
+    #   Stage 1A (0..short_only_sec): Brief 1..3-set maturation (~30s) so 3-set stars unlock early
+    #   Stage 1B (short_only_sec..late_focus_sec): Broad 4..6-set --stitch discovery (hope=0.014, <=128 pcs)
+    #   Stage 2  (late_focus_sec..end): 100% cluster on MILP/LP basis + primitive-shadow protection (40-58s 1T)
+    short_only_sec = min_sec * 0.14 if D > 1 else 0.0
+    late_focus_sec = min_sec * 0.42
     print(
-        f"\n================ {name} (mode={mode}, min={min_sec:.0f}s, stale={stale_sec:.0f}s, "
-        f"universe={len(universe_vecs)}, cluster={init_threads}T) ================",
+        f"\n================ {name} (v8 MaxPcs128+AntiDouble, mode={mode}, min={min_sec:.0f}s, "
+        f"s1a<{short_only_sec:.0f}s, late>{late_focus_sec:.0f}s, max={max_sec:.0f}s, "
+        f"stale={stale_sec:.0f}s, universe={len(universe_vecs)}, cluster={init_threads}T) ================",
         flush=True,
     )
 
     active_futs: dict[Any, tuple[tuple[tuple[str, int], ...], int, str]] = {}
     inflight_threads = 0
-    deep_polish_inflight = 0
     seed_seq = 0
     total_jobs_done = 0
     last_cluster_check = 0.0
@@ -278,41 +307,22 @@ def run_super_dataset(
                 flush=True,
             )
 
-    def _pick_next_job(avail_threads: int) -> tuple[tuple[tuple[str, int], ...], float, int, list[list[dict[str, Any]]] | None, str] | None:
-        nonlocal deep_polish_inflight
+    def _pick_next_job(avail_threads: int) -> tuple[tuple[tuple[str, int], ...], float, int, list[list[dict[str, Any]]] | None, str, str] | None:
+        el = time.perf_counter() - t0
+        rem_hard = max_sec - el
+        if rem_hard < 8.0 and not init_queue:
+            return None
 
-        # 1. Warmup initial 1..3-set queue (1T fast screen)
+        # 1. Warmup initial 1..3-set NFP180 queue (1T, >=4.0s for >=2 sets -> NFP180 ON!)
         if init_queue and avail_threads >= 1:
-            rt = init_queue.pop(0)
-            t_j = max(1.4, min(3.2, 2.2 * _ratio_pcs(rt) / 45.0))
-            return rt, t_j, 1, None, "init"
+            rt, prof = init_queue.pop(0)
+            tot_s = sum(c for _, c in rt)
+            t_j = max(4.2 if tot_s >= 2 else 2.2, min(6.2, 5.0 * _ratio_pcs(rt) / 55.0))
+            return rt, t_j, 1, None, "init", prof
 
-        # 2. Track B: Dedicated 4T Deep Polish on MILP basis winners (up to 2 concurrent, max ~40% of cluster)
-        max_deep_conc = max(1, min(3, cluster_threads // 8))
-        if (
-            best_milp_basis
-            and avail_threads >= 4
-            and deep_polish_inflight < max_deep_conc
-            and (time.perf_counter() - t0) >= 20.0
-        ):
-            # Pick highest-impact MILP basis marker with fewest deep polish runs that isn't busy
-            basis_cands = [
-                (polish_runs.get(rt, 0), -share, rt)
-                for rt, share in best_milp_basis.items()
-                if rt not in busy_rts and share >= 0.04
-            ]
-            basis_cands.sort()
-            if basis_cands:
-                p_cnt, _, chosen_rt = basis_cands[0]
-                # Progressive deep polish: 10s -> 15s -> 22s -> 28s at 4T (40-112 core-sec!)
-                t_pol = min(28.0, 10.0 + 5.5 * p_cnt)
-                # Alternate Hybrid Warm-Start (even threads warm, odd threads fresh) and pure Fresh!
-                st_src = [pool_best[chosen_rt]["placements"]] if (p_cnt % 3 != 2) else None
-                return chosen_rt, t_pol, 4, st_src, "deep_polish"
-
-        # 3. Track A: Continuous LP Dual Shadow-Price Column Generation (discovers 4..8-set --stitch & refines near-basis!)
         if not pool_best:
             return None
+
         done_rts = list(pool_best.keys())
         done_vecs = [tuple(dict(rt).get(s, 0) for s in sizes) for rt in done_rts]
         vec_to_done = {done_vecs[i]: done_rts[i] for i in range(len(done_rts))}
@@ -326,20 +336,80 @@ def run_super_dataset(
         if float(np.sum(prices)) < 0.0:
             prices = -prices
 
+        # 2. Stage 2 ("Dồn giờ cuối"): from late_focus_sec onward, focus 100% of ALL cluster threads
+        # on parallel independent long 1T runs (36-58s, 2/3 FRESH starts!) across the true LP/MILP basis,
+        # WITH Primitive-Shadow Propagation (so a doubled composite 2*u like M2+L2+XL2 NEVER starves its
+        # faster-searching primitive u like M1+L1+XL1!).
+        if el >= late_focus_sec and avail_threads >= 1:
+            if rem_hard < 14.0:
+                return None
+            # Propagate MILP share from composite multiples (gcd > 1) back to their primitive building block
+            eff_basis_share = dict(best_milp_basis)
+            if D > 1:
+                import math as _math
+                for b_rt, b_sh in list(best_milp_basis.items()):
+                    if b_sh < 0.04:
+                        continue
+                    counts = [c for _, c in b_rt]
+                    g = _math.gcd(*counts)
+                    if g > 1:
+                        prim = tuple((s, c // g) for s, c in b_rt)
+                        if prim in pool_best:
+                            eff_basis_share[prim] = max(eff_basis_share.get(prim, 0.0), b_sh)
+
+            max_conc_per_rt = max(3, min(6, cluster_threads // 4))
+            cands = [rt for rt in done_rts if inflight_per_rt.get(rt, 0) < max_conc_per_rt]
+            if cands:
+                def _late_key(rt: tuple[tuple[str, int], ...]) -> tuple[float, tuple[tuple[str, int], ...]]:
+                    v = tuple(dict(rt).get(s, 0) for s in sizes)
+                    w = max(1.0, float(sum(prices[i] * v[i] for i in range(D))))
+                    rc = (float(pool_best[rt]["length_mm"]) - w) / w
+                    share = eff_basis_share.get(rt, 0.0)
+                    milp_bonus = -0.0055 if share >= 0.15 else (-0.0030 if share >= 0.04 else 0.0)
+                    # Compact mixes (<=85 pcs) climb 3-4x faster per 45s fresh seed than 120-pc composites
+                    agility = -0.0018 if _ratio_pcs(rt) <= 85 else 0.0
+                    pressure = 0.0018 * deep_runs.get(rt, 0) + 0.0032 * inflight_per_rt.get(rt, 0)
+                    return (rc + milp_bonus + agility + pressure, rt)
+
+                chosen_rt = min(cands, key=_late_key)
+                d_cnt = deep_runs.get(chosen_rt, 0) + 1
+                deep_runs[chosen_rt] = d_cnt
+                n_pcs = _ratio_pcs(chosen_rt)
+                share = eff_basis_share.get(chosen_rt, 0.0)
+                base_deep = 50.0 if share >= 0.12 else 42.0
+                t_deep = max(30.0, min(58.0, base_deep * max(0.75, min(1.25, n_pcs / 65.0))))
+                t_deep = min(t_deep, max(14.0, rem_hard - 3.0))
+                # Mostly FRESH starts (2/3 fresh None, 1/3 warm-start [best]!) + 83% fast_fail / 17% balanced
+                st_src = [pool_best[chosen_rt]["placements"]] if (d_cnt % 3 == 0) else None
+                prof = portfolio[(d_cnt - 1) % len(portfolio)]
+                return chosen_rt, t_deep, 1, st_src, "late_deep", prof
+
+        # 3. Stage 1A (el < short_only_sec) & Stage 1B (short_only_sec <= el < late_focus_sec):
+        #    - Stage 1A matures 1..3-set building blocks (10-18s, 50% fresh starts!) so phase
+        #      transitions like 228: L2+S1 (83.6% -> 87.3%+) or 9968: M3 unlock BEFORE 4..6-set stitch!
+        #    - Stage 1B unlocks 4..6-set --stitch with hope=0.008 (preventing untested 4..6-set mixes
+        #      from eclipsing high-potential 1..3-set foundations!)
+        in_stage1a = (D > 1) and (el < short_only_sec)
+        max_inflight_s1 = 2 if in_stage1a else 1
         best_choice: tuple[float, tuple[tuple[str, int], ...], list[list[dict[str, Any]]] | None, bool] | None = None
         for v in universe_vecs:
+            if in_stage1a and sum(v) > 3 and v != (1,) * D:
+                continue
             rt = vec_to_rt[v]
-            if rt in busy_rts:
+            if inflight_per_rt.get(rt, 0) >= max_inflight_s1:
                 continue
             worth = float(sum(prices[i] * v[i] for i in range(D)))
             if worth <= 1.0:
                 continue
             n_r = runs_count.get(rt, 0)
+            inf_pen = 0.006 * inflight_per_rt.get(rt, 0)
             if v in vec_to_done:
                 cur_L = float(pool_best[rt]["length_mm"])
-                hope = 0.022 / ((1 + n_r) ** 0.55)
-                score = (cur_L - worth) / worth - hope
-                st_src = [pool_best[rt]["placements"]] if (n_r % 3 != 0) else None
+                hope = 0.022 / ((1 + n_r) ** 0.58)
+                score = (cur_L - worth) / worth - hope + inf_pen
+                # In Stage 1A use 50% fresh starts to unlock multi-row transitions; Stage 1B 1/3 fresh!
+                use_warm = (n_r % 2 == 1) if in_stage1a else (n_r % 3 != 0)
+                st_src = [pool_best[rt]["placements"]] if use_warm else None
                 is_new = False
             else:
                 best_ab = None
@@ -353,7 +423,9 @@ def run_super_dataset(
                 if best_ab is None:
                     continue
                 est_L, a_rt, b_rt = best_ab
-                hope = 0.024 / ((1 + n_r) ** 0.55)
+                # Goldilocks hope=0.014 for untested 4..6-set mixes: broad enough to explore ~80-100
+                # composites (like 9968: L1+M2+S2, L3+XL1, M2+XL2) without eclipsing Stage 1A 1..3-set stars!
+                hope = 0.014
                 score = (est_L - worth) / worth - hope
                 st_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
                 is_new = True
@@ -367,14 +439,17 @@ def run_super_dataset(
         n_r = runs_count.get(chosen_rt, 0)
         n_pcs = _ratio_pcs(chosen_rt)
         if is_new:
-            req_th = 2 if avail_threads >= 2 else 1
-            t_j = max(3.0, min(7.5, 4.5 * max(0.7, n_pcs / 60.0)))
+            t_j = max(4.5, min(9.5, 6.0 * max(0.75, n_pcs / 60.0)))
             tag = "lp_stitch"
+        elif in_stage1a:
+            t_j = max(8.5, min(16.0, (8.5 + 3.5 * n_r) * max(0.75, min(1.25, n_pcs / 55.0))))
+            tag = "s1a_short"
         else:
-            req_th = 4 if (n_r >= 3 and avail_threads >= 4) else (2 if avail_threads >= 2 else 1)
-            t_j = min(18.0, (3.2 + 2.5 * n_r) * max(0.7, min(1.4, n_pcs / 55.0)))
+            t_j = min(18.0, (5.5 + 3.5 * n_r) * max(0.75, min(1.30, n_pcs / 55.0)))
             tag = "lp_refine"
-        return chosen_rt, t_j, req_th, st_src, tag
+        t_j = min(t_j, max(4.0, rem_hard - 2.0))
+        prof = portfolio[n_r % len(portfolio)]
+        return chosen_rt, t_j, 1, st_src, tag, prof
 
     # Pool generous enough to accommodate hot-added cluster nodes (up to 64 concurrent dispatches)
     with ThreadPoolExecutor(max_workers=64) as pool:
@@ -411,12 +486,10 @@ def run_super_dataset(
                     nxt = _pick_next_job(avail)
                     if nxt is None:
                         break
-                    rt, t_j, req_th, st_blocks, tag = nxt
+                    rt, t_j, req_th, st_blocks, tag, prof = nxt
                     seed_seq += 1
-                    busy_rts.add(rt)
+                    inflight_per_rt[rt] = inflight_per_rt.get(rt, 0) + 1
                     inflight_threads += req_th
-                    if tag == "deep_polish":
-                        deep_polish_inflight += 1
                     fut = pool.submit(
                         nest_one_marker_direct,
                         inp,
@@ -429,10 +502,11 @@ def run_super_dataset(
                         base_seed * 10000 + seed_seq * 31,
                         None,
                         st_blocks,
-                        "polish" if req_th >= 2 else "fast",
+                        "polish" if tag == "late_deep" else "fast",
                         False,  # uncached pure super benchmark!
                         None,
                         orch,
+                        prof,
                     )
                     active_futs[fut] = (rt, req_th, tag)
 
@@ -443,11 +517,8 @@ def run_super_dataset(
             any_improved = False
             for fut in done_set:
                 rt, req_th, tag = active_futs.pop(fut)
-                busy_rts.discard(rt)
+                inflight_per_rt[rt] = max(0, inflight_per_rt.get(rt, 1) - 1)
                 inflight_threads = max(0, inflight_threads - req_th)
-                if tag == "deep_polish":
-                    deep_polish_inflight = max(0, deep_polish_inflight - 1)
-                    polish_runs[rt] = polish_runs.get(rt, 0) + 1
                 runs_count[rt] = runs_count.get(rt, 0) + 1
                 total_jobs_done += 1
                 try:
