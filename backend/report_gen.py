@@ -12,17 +12,45 @@ from typing import Any
 from backend.validator import DIRECTION_LABELS_VI, sort_sizes
 
 SIZE_COLORS = {
+    "XXS": ("#F3E8FF", "#7E22CE"),
     "XS": ("#E0F2FE", "#0369A1"),
     "S": ("#DBEAFE", "#1D4ED8"),
     "M": ("#CCFBF1", "#0F766E"),
     "L": ("#FEF3C7", "#B45309"),
     "XL": ("#FFE4E6", "#BE123C"),
     "XXL": ("#E2E8F0", "#334155"),
+    "2XL": ("#E2E8F0", "#334155"),
+    "3XL": ("#FCE7F3", "#9D174D"),
 }
 
+FALLBACK_PALETTE = [
+    ("#DBEAFE", "#1D4ED8"),
+    ("#CCFBF1", "#0F766E"),
+    ("#FEF3C7", "#B45309"),
+    ("#FFE4E6", "#BE123C"),
+    ("#EDE9FE", "#6D28D9"),
+    ("#DCFCE7", "#15803D"),
+    ("#FFEDD5", "#C2410C"),
+    ("#E0F2FE", "#0369A1"),
+    ("#FCE7F3", "#9D174D"),
+    ("#ECFCCB", "#4D7C0F"),
+    ("#E0E7FF", "#4338CA"),
+    ("#FEF9C3", "#A16207"),
+    ("#CFFAFE", "#0E7490"),
+    ("#FAE8FF", "#A21CAF"),
+    ("#FEE2E2", "#B91C1C"),
+    ("#F1F5F9", "#334155"),
+]
 
-def _color_for_size(sz: str) -> tuple[str, str]:
-    return SIZE_COLORS.get(sz, ("#E4E4E7", "#27272A"))
+
+def _color_for_size(sz: str, size_index: dict[str, int] | None = None) -> tuple[str, str]:
+    up = str(sz).strip().upper()
+    if up in SIZE_COLORS:
+        return SIZE_COLORS[up]
+    if size_index is not None and sz in size_index:
+        return FALLBACK_PALETTE[size_index[sz] % len(FALLBACK_PALETTE)]
+    h = sum((i + 1) * ord(ch) for i, ch in enumerate(str(sz)))
+    return FALLBACK_PALETTE[h % len(FALLBACK_PALETTE)]
 
 
 def render_marker_svg_html(
@@ -71,6 +99,8 @@ def render_marker_svg_html(
         y_tick += step_y
 
     # Pieces
+    ordered_sz = sort_sizes(list({str(pl.get("size", "")) for pl in placements}))
+    sz_idx = {s: i for i, s in enumerate(ordered_sz)}
     for pl in placements:
         verts = pl.get("vertices") or []
         if len(verts) < 3:
@@ -79,7 +109,7 @@ def render_marker_svg_html(
         sid = pl.get("set_id", 1)
         pid = str(pl.get("piece_id", ""))
         ang = int(pl.get("angle_deg", 0))
-        fill, stroke = _color_for_size(sz)
+        fill, stroke = _color_for_size(sz, sz_idx)
         pts = " ".join(f"{fx(v[0])},{fy(v[1])}" for v in verts)
         parts.append(
             f'<polygon points="{pts}" fill="{fill}" stroke="{stroke}" stroke-width="3" stroke-linejoin="round"/>'
@@ -90,13 +120,20 @@ def render_marker_svg_html(
         cy = sum(ys) / len(ys)
         bw = max(xs) - min(xs)
         bh = max(ys) - min(ys)
+        arrow = "←" if ang == 180 else "→"
         if min(bw, bh) >= 75:
-            arrow = "←" if ang == 180 else "→"
             fs = max(18, min(32, min(bw, bh) * 0.22))
             parts.append(
                 f'<text x="{fx(cx)}" y="{fy(cy)}" text-anchor="middle" dominant-baseline="middle" '
                 f'font-family="monospace" font-size="{fs:.1f}" font-weight="600" fill="#09090B">'
                 f'{html.escape(f"{sz}-{sid}-{pid} {arrow}")}</text>'
+            )
+        elif min(bw, bh) >= 22:
+            fs = max(14, min(26, min(bw, bh) * 0.55))
+            parts.append(
+                f'<text x="{fx(cx)}" y="{fy(cy)}" text-anchor="middle" dominant-baseline="middle" '
+                f'font-family="monospace" font-size="{fs:.1f}" font-weight="700" fill="{stroke}">'
+                f'{arrow}</text>'
             )
 
     parts.append(
@@ -122,6 +159,10 @@ def generate_report_html(
     dm = plan_result.get("direction_mode", "free_180")
     dm_vi = DIRECTION_LABELS_VI.get(dm, dm)
     proposed = plan_result.get("proposed_limits", {})
+    applied = plan_result.get("applied_constraints", {})
+    min_gap_mm = float(applied.get("min_gap_mm") or metrics.get("min_gap_mm") or 0.0)
+    min_actual_gap = metrics.get("min_actual_gap_mm")
+    piece_angles = applied.get("piece_angles") or {}
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     # Group UI placements by marker_id
@@ -146,15 +187,40 @@ def generate_report_html(
             f"</tr>"
         )
 
-    # Per-size fabric norm rows
+    # Per-size fabric norm & exact order verification rows
+    order_check = selected_plan.get("order_check") or {}
     norm_rows = []
     for sz in active_sizes:
         norm_val = metrics["per_size_norm_m_per_unit"].get(sz, 0.0)
+        oc = order_check.get(sz) or {"required": order[sz], "cut": order[sz], "diff": 0}
+        diff_val = int(oc.get("diff", 0))
+        diff_badge = (
+            '<span style="color:#059669;font-weight:600;">Khớp 0</span>'
+            if diff_val == 0
+            else f'<span style="color:#DC2626;font-weight:600;">{diff_val:+d}</span>'
+        )
         norm_rows.append(
             f"<tr><td><strong>{html.escape(sz)}</strong></td>"
-            f'<td class="num">{order[sz]}</td>'
+            f'<td class="num">{oc.get("required", order[sz])}</td>'
+            f'<td class="num">{oc.get("cut", order[sz])}</td>'
+            f'<td class="num">{diff_badge}</td>'
             f'<td class="num">{norm_val:.4f} m/SP</td></tr>'
         )
+
+    marker_lengths_str = " · ".join(
+        f"SĐ#{md['marker_id']}: {md['length_m']:.3f} m" for md in selected_plan["marker_details"]
+    )
+    gap_summary = (
+        f"<strong>≥ {min_gap_mm:g} mm</strong>"
+        + (f" <span class='tag'>Thực tế: {min_actual_gap:.3f} mm</span>" if min_actual_gap is not None else "")
+        if min_gap_mm > 0
+        else "<strong>0 mm</strong> <span class='tag'>Chạm biên (mặc định)</span>"
+    )
+    pa_summary = (
+        ", ".join(f"{html.escape(str(k))}={int(v)}°" for k, v in sorted(piece_angles.items()))
+        if piece_angles
+        else "Tự do toàn bộ chi tiết"
+    )
 
     # Marker SVGs
     svg_blocks = []
@@ -239,19 +305,22 @@ def generate_report_html(
       <th>Số lớp tối đa / bàn trải</th>
       <th>Số bộ tối đa / sơ đồ</th>
       <th>Chiều dài bàn cắt (mm)</th>
+      <th>Khoảng cách giữa các giác</th>
     </tr>
     <tr>
       <td>{_lim_label("max_plies_per_spread", "lớp")}</td>
       <td>{_lim_label("max_sets_per_marker", "bộ")}</td>
       <td>{_lim_label("max_table_length", "mm")}</td>
+      <td>{gap_summary}</td>
     </tr>
   </table>
+  {f'<p style="font-size:12px;color:#52525B;margin:-6px 0 12px 0;">Góc xoay chi tiết khóa (chế độ Tự do): <span class="mono">{pa_summary}</span></p>' if dm == 'free_180' and piece_angles else ''}
 
   <h2>2. Bảng 8 Chỉ số Đánh giá Chính thức</h2>
   <div class="kpi-grid">
     <div class="kpi"><div class="kpi-label">1. Số lượng sơ đồ</div><div class="kpi-val">{metrics["num_markers"]} sơ đồ</div></div>
     <div class="kpi"><div class="kpi-label">2. Số bàn trải</div><div class="kpi-val">{metrics["num_spreads"]} bàn</div></div>
-    <div class="kpi"><div class="kpi-label">3. Dài sơ đồ lớn nhất</div><div class="kpi-val">{metrics["max_marker_length_m"]:.3f} m</div></div>
+    <div class="kpi"><div class="kpi-label">3. Dài từng sơ đồ (Max {metrics["max_marker_length_m"]:.3f} m)</div><div class="kpi-val" style="font-size:12px;line-height:1.35;">{marker_lengths_str}</div></div>
     <div class="kpi"><div class="kpi-label">4. Hiệu suất tổng đơn</div><div class="kpi-val">{metrics["overall_efficiency_pct"]:.2f}%</div></div>
     <div class="kpi"><div class="kpi-label">5. Tổng lượng vải</div><div class="kpi-val">{metrics["total_fabric_m"]:.2f} m</div></div>
     <div class="kpi"><div class="kpi-label">6. Định mức bình quân</div><div class="kpi-val">{metrics["avg_norm_m_per_unit"]:.4f} m/SP</div></div>
@@ -260,7 +329,7 @@ def generate_report_html(
   </div>
 
   <table>
-    <thead><tr><th>Cỡ (Size)</th><th class="num">Số lượng đơn hàng</th><th class="num">Định mức từng cỡ (phân bổ theo diện tích rập)</th></tr></thead>
+    <thead><tr><th>Cỡ (Size)</th><th class="num">Yêu cầu đơn hàng</th><th class="num">Số lượng cắt</th><th class="num">Chênh lệch</th><th class="num">Định mức từng cỡ (m/SP)</th></tr></thead>
     <tbody>{''.join(norm_rows)}</tbody>
   </table>
 
@@ -320,7 +389,11 @@ def generate_report_csv(
     writer.writerow(["8 CHỈ SỐ TỔNG HỢP", "GIÁ TRỊ", "ĐƠN VỊ"])
     writer.writerow(["1. Số lượng sơ đồ", metrics["num_markers"], "Sơ đồ"])
     writer.writerow(["2. Số bàn trải", metrics["num_spreads"], "Bàn"])
-    writer.writerow(["3. Chiều dài sơ đồ lớn nhất", f"{metrics['max_marker_length_m']:.4f}", "m"])
+    writer.writerow([
+        "3. Chiều dài từng sơ đồ",
+        " | ".join(f"SĐ#{md['marker_id']}: {md['length_m']:.4f}m" for md in selected_plan["marker_details"]),
+        "m",
+    ])
     writer.writerow(["4. Hiệu suất giác tổng đơn", f"{metrics['overall_efficiency_pct']:.2f}", "%"])
     writer.writerow(["5. Tổng lượng vải sử dụng", f"{metrics['total_fabric_m']:.4f}", "m"])
     writer.writerow(["6. Định mức bình quân", f"{metrics['avg_norm_m_per_unit']:.4f}", "m/sản phẩm"])
@@ -328,5 +401,17 @@ def generate_report_csv(
         writer.writerow([f"   - Định mức cỡ {sz}", f"{metrics['per_size_norm_m_per_unit'].get(sz, 0.0):.4f}", "m/sản phẩm"])
     writer.writerow(["7. Lượng vải thừa", f"{metrics['waste_fabric_m']:.4f}", "m"])
     writer.writerow(["8. Thời gian xử lý", f"{metrics['runtime_minutes']:.4f}", "Phút"])
+    if metrics.get("min_gap_mm", 0) > 0:
+        writer.writerow(["Khoảng cách tối thiểu giữa các chi tiết (ngưỡng)", f"{metrics['min_gap_mm']:.3f}", "mm"])
+        if metrics.get("min_actual_gap_mm") is not None:
+            writer.writerow(["Khoảng cách thực tế nhỏ nhất", f"{metrics['min_actual_gap_mm']:.4f}", "mm"])
+
+    order_check = selected_plan.get("order_check") or {}
+    if order_check:
+        writer.writerow([])
+        writer.writerow(["ĐỐI CHIẾU ĐƠN HÀNG", "YÊU CẦU", "ĐÃ CẮT", "CHÊNH LỆCH"])
+        for sz in active_sizes:
+            oc = order_check.get(sz, {"required": order[sz], "cut": order[sz], "diff": 0})
+            writer.writerow([sz, oc["required"], oc["cut"], oc["diff"]])
 
     return "\ufeff" + buf.getvalue()

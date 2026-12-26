@@ -8,6 +8,7 @@ optional user constraint enforcement, and all 8 official metrics.
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -22,12 +23,26 @@ DIRECTION_LABELS_VI = {
     "per_set_one_way": "Mỗi bộ 1 chiều",
     "free_180": "Tự do (xoay 180°)",
 }
-SIZE_ORDER = ("XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL")
+SIZE_ORDER = ("XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "4XL", "5XL")
+_SIZE_RANK = {s: i for i, s in enumerate(SIZE_ORDER)}
+
+
+def _natural_key(s: str) -> tuple[tuple[int, Any], ...]:
+    return tuple(
+        (0, int(p)) if p.isdigit() else (1, p.lower())
+        for p in re.split(r"(\d+)", str(s))
+        if p
+    )
 
 
 def sort_sizes(sizes: list[str] | set[str]) -> list[str]:
-    rank = {s: i for i, s in enumerate(SIZE_ORDER)}
-    return sorted(sizes, key=lambda s: (rank.get(s, 999), s))
+    def _key(s: str) -> tuple[int, int, tuple[tuple[int, Any], ...], str]:
+        up = str(s).strip().upper()
+        if up in _SIZE_RANK:
+            return (0, _SIZE_RANK[up], (), str(s))
+        return (1, 999, _natural_key(str(s)), str(s))
+
+    return sorted((str(x) for x in sizes), key=_key)
 
 
 def polygon_area_mm2(verts: list[list[float]] | np.ndarray) -> float:
@@ -144,8 +159,10 @@ def summarize_input(inp: dict[str, Any]) -> dict[str, Any]:
     active_sizes = sort_sizes([s for s, q in order.items() if q > 0])
 
     size_stats: dict[str, dict[str, Any]] = {}
+    piece_groups: dict[str, dict[str, Any]] = {}
     for p in inp.get("pieces", []):
         sz = str(p["size"])
+        pid = str(p["id"])
         qty = int(p["quantity"])
         area = polygon_area_mm2(p["vertices"])
         st = size_stats.setdefault(
@@ -156,9 +173,31 @@ def summarize_input(inp: dict[str, Any]) -> dict[str, Any]:
         st["total_pieces"] += qty
         st["area_mm2"] += area * qty
 
+        pg = piece_groups.setdefault(
+            pid,
+            {"id": pid, "sizes": [], "qty_by_size": {}, "max_qty": 0, "area_sum": 0.0, "area_cnt": 0},
+        )
+        if sz not in pg["sizes"]:
+            pg["sizes"].append(sz)
+        pg["qty_by_size"][sz] = qty
+        pg["max_qty"] = max(pg["max_qty"], qty)
+        pg["area_sum"] += area
+        pg["area_cnt"] += 1
+
     for sz in active_sizes:
         if sz in size_stats:
             size_stats[sz]["order_qty"] = order.get(sz, 0)
+
+    piece_catalog = [
+        {
+            "id": pg["id"],
+            "sizes": sort_sizes(pg["sizes"]),
+            "qty_by_size": pg["qty_by_size"],
+            "max_qty": pg["max_qty"],
+            "avg_area_mm2": round(pg["area_sum"] / max(1, pg["area_cnt"]), 1),
+        }
+        for pg in sorted(piece_groups.values(), key=lambda item: _natural_key(item["id"]))
+    ]
 
     total_order = sum(order.get(s, 0) for s in active_sizes)
     return {
@@ -168,6 +207,7 @@ def summarize_input(inp: dict[str, Any]) -> dict[str, Any]:
         "total_order": total_order,
         "total_piece_definitions": len(inp.get("pieces", [])),
         "sizes": {s: size_stats[s] for s in sort_sizes(list(size_stats.keys()))},
+        "piece_catalog": piece_catalog,
     }
 
 
@@ -229,13 +269,18 @@ def validate_marker_placements(
     max_sets_per_marker: int | None = None,
     expected_marker_id: int | None = None,
     piece_angles: dict[str, int] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Validate a single marker's placements (used by both full plan checker & manual editor)."""
     W = float(inp["W"])
+    min_gap_mm = max(0.0, float(min_gap_mm or 0.0))
     errors: list[str] = []
     warnings: list[str] = []
     overlaps: list[dict[str, Any]] = []
+    clearance_violations: list[dict[str, Any]] = []
     incomplete_sets: list[dict[str, Any]] = []
+    set_status: list[dict[str, Any]] = []
+    min_actual_gap_mm: float | None = None
 
     if direction_mode not in VALID_DIRECTION_MODES:
         errors.append(f"Chế độ chiều hướng không hợp lệ: '{direction_mode}'.")
@@ -265,10 +310,14 @@ def validate_marker_placements(
             "total_sets": 0,
             "ratio": {},
             "max_fit_error_mm": 0.0,
+            "min_gap_mm": min_gap_mm,
+            "min_actual_gap_mm": None,
             "errors": errors,
             "warnings": warnings,
             "overlaps": overlaps,
+            "clearance_violations": clearance_violations,
             "incomplete_sets": incomplete_sets,
+            "set_status": set_status,
             "placement_angles": [],
         }
 
@@ -386,9 +435,11 @@ def validate_marker_placements(
                 )
 
     # Overlap check (gap = 0 allowed; touching allowed; overlap depth > EPS = 0.01 mm forbidden)
+    # Plus optional min_gap_mm clearance threshold check & exact min inter-piece distance telemetry!
     if len(geoms) >= 2:
         tree = STRtree(geoms)
         checked: set[tuple[int, int]] = set()
+        overlap_pairs: set[tuple[int, int]] = set()
         shrink_d = EPS * 0.5  # 0.005 mm each side -> total 0.01 mm overlap tolerance
 
         def _get_shrunk(i: int):
@@ -420,6 +471,7 @@ def validate_marker_placements(
                     deep_inter = si.intersection(sj)
                     overlap_bad = (not deep_inter.is_empty) and (deep_inter.area > 1e-7)
                 if overlap_bad:
+                    overlap_pairs.add(pair)
                     mi, mj = meta[i], meta[j]
                     msg = (
                         f"Chồng lấn ({inter.area:.2f} mm²) giữa "
@@ -437,6 +489,49 @@ def validate_marker_placements(
                         }
                     )
 
+        if min_gap_mm > 0.0:
+            gap_checked: set[tuple[int, int]] = set()
+            for i, gi in enumerate(geoms):
+                for j_raw in tree.query(gi, predicate="dwithin", distance=min_gap_mm + EPS):
+                    j = int(j_raw)
+                    if j <= i:
+                        continue
+                    pair = (i, j)
+                    if pair in overlap_pairs or pair in gap_checked:
+                        continue
+                    gap_checked.add(pair)
+                    dist = float(gi.distance(geoms[j]))
+                    if dist < min_gap_mm - EPS:
+                        mi, mj = meta[i], meta[j]
+                        msg = (
+                            f"Vi phạm khoảng cách ({dist:.3f} mm < ngưỡng {min_gap_mm:g} mm) giữa "
+                            f"#{mi['idx']} ({mi['size']}-S{mi['set_id']}-{mi['piece_id']}) và "
+                            f"#{mj['idx']} ({mj['size']}-S{mj['set_id']}-{mj['piece_id']})."
+                        )
+                        errors.append(msg)
+                        clearance_violations.append(
+                            {
+                                "idx_1": mi["idx"],
+                                "idx_2": mj["idx"],
+                                "piece_1": f"{mi['size']}-S{mi['set_id']}-{mi['piece_id']}",
+                                "piece_2": f"{mj['size']}-S{mj['set_id']}-{mj['piece_id']}",
+                                "distance_mm": round(dist, 4),
+                                "required_mm": round(min_gap_mm, 4),
+                            }
+                        )
+
+        if overlap_pairs:
+            min_actual_gap_mm = 0.0
+        else:
+            try:
+                _, dists = tree.query_nearest(
+                    geoms, exclusive=True, return_distance=True, all_matches=False
+                )
+                if len(dists) > 0:
+                    min_actual_gap_mm = round(float(np.min(dists)), 4)
+            except Exception:
+                min_actual_gap_mm = None
+
     # Set completeness check
     ratio: dict[str, int] = defaultdict(int)
     for sid in sorted(set_sizes.keys()):
@@ -445,6 +540,17 @@ def validate_marker_placements(
             msg = f"Bộ set_id={sid} chứa nhiều hơn 1 cỡ ({sorted(sz_set)})."
             errors.append(msg)
             incomplete_sets.append({"set_id": sid, "sizes": sorted(sz_set), "reason": msg})
+            set_status.append(
+                {
+                    "set_id": sid,
+                    "size": "/".join(sorted(sz_set)),
+                    "complete": False,
+                    "placed_pieces": sum(set_counts[sid].values()),
+                    "required_pieces": 0,
+                    "missing": [],
+                    "extra": [],
+                }
+            )
             continue
         sz = next(iter(sz_set))
         req_map = size_templates.get(sz, {})
@@ -457,7 +563,19 @@ def validate_marker_placements(
                 missing.append(f"{pid} ({got_q}/{req_q})")
             elif got_q > req_q:
                 extra.append(f"{pid} ({got_q}/{req_q})")
-        if missing or extra:
+        is_complete = not (missing or extra)
+        set_status.append(
+            {
+                "set_id": sid,
+                "size": sz,
+                "complete": is_complete,
+                "placed_pieces": sum(got_map.values()),
+                "required_pieces": sum(req_map.values()),
+                "missing": missing,
+                "extra": extra,
+            }
+        )
+        if not is_complete:
             parts = []
             if missing:
                 parts.append("thiếu " + ", ".join(missing))
@@ -494,10 +612,14 @@ def validate_marker_placements(
         "total_sets": total_sets,
         "ratio": sorted_ratio,
         "max_fit_error_mm": max_fit_err,
+        "min_gap_mm": min_gap_mm,
+        "min_actual_gap_mm": min_actual_gap_mm,
         "errors": errors,
         "warnings": warnings,
         "overlaps": overlaps,
+        "clearance_violations": clearance_violations,
         "incomplete_sets": incomplete_sets,
+        "set_status": set_status,
         "placement_angles": placement_angles,
     }
 
@@ -511,6 +633,7 @@ def validate_cutting_plan(
     max_table_length: float | None = None,
     runtime_seconds: float = 0.0,
     piece_angles: dict[str, int] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Validate an entire Final Round Cutting Plan output and compute all 8 official metrics."""
     input_errs = validate_input_schema(inp)
@@ -618,6 +741,7 @@ def validate_cutting_plan(
             max_sets_per_marker=max_sets_per_marker,
             expected_marker_id=mid,
             piece_angles=piece_angles,
+            min_gap_mm=min_gap_mm,
         )
         for e in m_res["errors"]:
             errors.append(f"[Sơ đồ {mid}] {e}")
@@ -653,7 +777,9 @@ def validate_cutting_plan(
                 "efficiency_pct": round(m_res["efficiency_pct"], 2),
                 "pieces_area_mm2": round(area_m, 2),
                 "valid": m_res["valid"],
+                "min_actual_gap_mm": m_res["min_actual_gap_mm"],
                 "overlaps": m_res["overlaps"],
+                "clearance_violations": m_res["clearance_violations"],
                 "incomplete_sets": m_res["incomplete_sets"],
             }
         )
@@ -684,6 +810,9 @@ def validate_cutting_plan(
     used_piece_linear_m = sum_area_x_plies / (W * 1000.0) if W > 0 else 0.0
     waste_fabric_m = max(0.0, total_fabric_m - used_piece_linear_m)
 
+    marker_gaps = [m["min_actual_gap_mm"] for m in marker_details if m.get("min_actual_gap_mm") is not None]
+    min_plan_gap = round(min(marker_gaps), 4) if marker_gaps else None
+
     metrics = {
         # 1. Số lượng sơ đồ
         "num_markers": len(marker_details),
@@ -706,6 +835,9 @@ def validate_cutting_plan(
         # 8. Thời gian xử lý (Phút)
         "runtime_seconds": round(float(runtime_seconds), 3),
         "runtime_minutes": round(float(runtime_seconds) / 60.0, 4),
+        # Clearance telemetry
+        "min_gap_mm": round(max(0.0, float(min_gap_mm or 0.0)), 4),
+        "min_actual_gap_mm": min_plan_gap,
     }
 
     return {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
+  ClipboardCheck,
+  Download,
   Loader2,
   Lock,
   Maximize2,
@@ -10,24 +11,66 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Ruler,
   Tag,
   Trash2,
   Unlock,
   X,
 } from 'lucide-react';
+import { triggerFileDownload } from '../api';
 import type { DirectionMode, MarkerDetail, MarkerValidationResult, UIPlacement } from '../types';
 
 export const SIZE_COLORS: Record<string, { fill: string; stroke: string }> = {
+  XXS: { fill: '#F3E8FF', stroke: '#7E22CE' },
   XS: { fill: '#E0F2FE', stroke: '#0284C7' },
   S: { fill: '#DBEAFE', stroke: '#2563EB' },
   M: { fill: '#CCFBF1', stroke: '#0D9488' },
   L: { fill: '#FEF3C7', stroke: '#D97706' },
   XL: { fill: '#FFE4E6', stroke: '#E11D48' },
   XXL: { fill: '#E2E8F0', stroke: '#475569' },
+  '2XL': { fill: '#E2E8F0', stroke: '#475569' },
+  '3XL': { fill: '#FCE7F3', stroke: '#9D174D' },
 };
 
-function getSizeColor(sz: string) {
-  return SIZE_COLORS[sz] ?? { fill: '#E2E8F0', stroke: '#334155' };
+const DYNAMIC_SIZE_PALETTE: { fill: string; stroke: string }[] = [
+  { fill: '#DBEAFE', stroke: '#1D4ED8' },
+  { fill: '#CCFBF1', stroke: '#0F766E' },
+  { fill: '#FEF3C7', stroke: '#B45309' },
+  { fill: '#FFE4E6', stroke: '#BE123C' },
+  { fill: '#EDE9FE', stroke: '#6D28D9' },
+  { fill: '#DCFCE7', stroke: '#15803D' },
+  { fill: '#FFEDD5', stroke: '#C2410C' },
+  { fill: '#E0F2FE', stroke: '#0369A1' },
+  { fill: '#FCE7F3', stroke: '#9D174D' },
+  { fill: '#ECFCCB', stroke: '#4D7C0F' },
+  { fill: '#E0E7FF', stroke: '#4338CA' },
+  { fill: '#FEF9C3', stroke: '#A16207' },
+  { fill: '#CFFAFE', stroke: '#0E7490' },
+  { fill: '#FAE8FF', stroke: '#A21CAF' },
+  { fill: '#FEE2E2', stroke: '#B91C1C' },
+  { fill: '#F1F5F9', stroke: '#334155' },
+];
+
+function getSizeColor(sz: string, sizeIndexMap?: Map<string, number>) {
+  const up = sz.trim().toUpperCase();
+  if (SIZE_COLORS[up]) return SIZE_COLORS[up];
+  if (sizeIndexMap && sizeIndexMap.has(sz)) {
+    return DYNAMIC_SIZE_PALETTE[sizeIndexMap.get(sz)! % DYNAMIC_SIZE_PALETTE.length];
+  }
+  let h = 0;
+  for (let i = 0; i < sz.length; i++) {
+    h = (h * 31 + sz.charCodeAt(i)) >>> 0;
+  }
+  return DYNAMIC_SIZE_PALETTE[h % DYNAMIC_SIZE_PALETTE.length];
+}
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 function round6(v: number): number {
@@ -56,7 +99,6 @@ function polygonStats(verts: [number, number][]) {
     cy += (y1 + y2) * cross;
   }
   const area = Math.abs(area2) * 0.5;
-  // Use signed polygon centroid (stays inside concave bodies better than vertex avg); fallback to bbox center
   let centerX = (minX + maxX) * 0.5;
   let centerY = (minY + maxY) * 0.5;
   if (Math.abs(area2) > 1e-3) {
@@ -89,19 +131,35 @@ function chooseRulerStep(spanMm: number, pxPerMm: number): number {
   return 1000;
 }
 
+function resolveLockedPieceAngle(
+  pieceAngles: Record<string, number> | undefined,
+  size: string,
+  pieceId: string
+): number | null {
+  if (!pieceAngles) return null;
+  for (const key of [`${size}:${pieceId}`, `${pieceId}:${size}`, pieceId]) {
+    const val = pieceAngles[key];
+    if (val === 0 || val === 180) return val;
+  }
+  return null;
+}
+
 type LabelMode = 'auto' | 'on' | 'off';
 
 interface MarkerSvgViewportProps {
   W: number;
   maxTableLength: number | null;
   directionMode: DirectionMode;
+  minGapMm?: number;
+  pieceAngles?: Record<string, number>;
+  allSizes?: string[];
   placements: UIPlacement[];
   deletedPieces: UIPlacement[];
   validation: MarkerValidationResult | null;
   validating: boolean;
   renesting: boolean;
-  // Optional active marker summary label (read-only indicator; switching happens in the Cutting Plan table below)
   activeMarker?: MarkerDetail;
+  exportLabel?: string;
   onChangePlacements: (next: UIPlacement[], runValidateNow?: boolean) => void;
   onDeletePiece: (idx: number) => void;
   onRestoreDeleted: () => void;
@@ -113,18 +171,24 @@ interface HoverTip {
   screenY: number;
   piece: UIPlacement;
   areaMm2: number;
+  minX: number;
+  minY: number;
 }
 
 export function MarkerSvgViewport({
   W,
   maxTableLength,
   directionMode,
+  minGapMm = 0,
+  pieceAngles,
+  allSizes,
   placements,
   deletedPieces,
   validation,
   validating,
   renesting,
   activeMarker,
+  exportLabel,
   onChangePlacements,
   onDeletePiece,
   onRestoreDeleted,
@@ -134,17 +198,17 @@ export function MarkerSvgViewport({
   const svgRef = useRef<SVGSVGElement>(null);
 
   const [vp, setVp] = useState({ width: 980, height: 460 });
-  const [zoom, setZoom] = useState(1.0); // 1.0 = exact Fit-to-View (0..L_max fits 100% cleanly)
-  const [pan, setPan] = useState({ x: 0, y: 0 }); // world-mm offset of viewBox center from fit center
+  const [zoom, setZoom] = useState(1.0);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [labelMode, setLabelMode] = useState<LabelMode>('auto');
   const [hoverTip, setHoverTip] = useState<HoverTip | null>(null);
   const [cursorMm, setCursorMm] = useState<{ x: number; y: number } | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const placementsRef = useRef(placements);
   placementsRef.current = placements;
 
-  // Measure container size via ResizeObserver
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -159,7 +223,6 @@ export function MarkerSvgViewport({
     return () => ro.disconnect();
   }, []);
 
-  // Compute exact marker length L_max
   const markerLengthMm = useMemo(() => {
     let mx = 0;
     for (const pl of placements) {
@@ -170,19 +233,21 @@ export function MarkerSvgViewport({
     return Math.max(mx, 800);
   }, [placements]);
 
-  // Display sheet extent (fits 0..L_max and optional maxTableLength cleanly with ~5% margins + ruler space)
+  // Only expand the sheet and show the red table-length guide when the limit is close to
+  // or tighter than the marker length (so an 8 m default table does not shrink a 1.7 m marker).
+  const showTableLimitLine =
+    maxTableLength !== null && maxTableLength > 0 && maxTableLength <= markerLengthMm * 1.35;
+
   const sheetL = useMemo(
-    () => Math.max(markerLengthMm, maxTableLength ?? 0),
-    [markerLengthMm, maxTableLength]
+    () => (showTableLimitLine && maxTableLength ? Math.max(markerLengthMm, maxTableLength) : markerLengthMm),
+    [markerLengthMm, maxTableLength, showTableLimitLine]
   );
 
-  // Exact base fit viewBox in SVG world coordinates (Y-up mapped to sy = W - y)
-  // Guarantees 0m..L_max fits 100% cleanly inside vp.width x vp.height with zero right clipping!
   const fitBox = useMemo(() => {
     const padL = Math.max(240, sheetL * 0.048);
     const padR = Math.max(150, sheetL * 0.036);
-    const padT = Math.max(165, W * 0.12); // clear breathing room for L = ...m callout at all heights
-    const padB = Math.max(210, W * 0.145); // room for X ruler + floating toolbar
+    const padT = Math.max(165, W * 0.12);
+    const padB = Math.max(265, W * 0.185);
 
     const contentW = sheetL + padL + padR;
     const contentH = W + padT + padB;
@@ -203,7 +268,6 @@ export function MarkerSvgViewport({
     return { baseW, baseH, cx: contentCx, cy: contentCy };
   }, [sheetL, W, vp.width, vp.height]);
 
-  // Current zoomed + panned SVG viewBox
   const vb = useMemo(() => {
     const w = fitBox.baseW / zoom;
     const h = fitBox.baseH / zoom;
@@ -219,7 +283,6 @@ export function MarkerSvgViewport({
     setPan({ x: 0, y: 0 });
   }, []);
 
-  // Reset view smoothly when switching to a different marker or dataset
   const markerKeyRef = useRef('');
   useEffect(() => {
     const mid = placements[0]?.marker_id ?? 0;
@@ -233,7 +296,6 @@ export function MarkerSvgViewport({
     }
   }, [placements, W, sheetL]);
 
-  // Wheel zoom anchored at mouse cursor (attached to always-mounted container)
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -261,7 +323,6 @@ export function MarkerSvgViewport({
     return () => el.removeEventListener('wheel', onWheel);
   }, [fitBox.baseW, fitBox.baseH]);
 
-  // Precompute piece geometry stats & SVG point strings
   const pieceGeom = useMemo(
     () =>
       placements.map((pl) => {
@@ -281,12 +342,45 @@ export function MarkerSvgViewport({
     return s;
   }, [validation]);
 
-  const sizesPresent = useMemo(
-    () => Array.from(new Set(placements.map((p) => p.size))),
-    [placements]
-  );
+  const clearanceIndices = useMemo(() => {
+    const s = new Set<number>();
+    for (const cv of validation?.clearance_violations ?? []) {
+      if (!overlapIndices.has(cv.idx_1)) s.add(cv.idx_1);
+      if (!overlapIndices.has(cv.idx_2)) s.add(cv.idx_2);
+    }
+    return s;
+  }, [validation, overlapIndices]);
 
-  // Convert client pointer position to exact world (mm, Y-up)
+  const incompleteSetIds = useMemo(() => {
+    const s = new Set<number>();
+    for (const inc of validation?.incomplete_sets ?? []) {
+      s.add(inc.set_id);
+    }
+    return s;
+  }, [validation]);
+
+  const sizesPresent = useMemo(() => {
+    const present = new Set(placements.map((p) => p.size));
+    if (allSizes && allSizes.length > 0) {
+      const ordered = allSizes.filter((s) => present.has(s));
+      for (const s of present) {
+        if (!ordered.includes(s)) ordered.push(s);
+      }
+      return ordered;
+    }
+    return Array.from(present);
+  }, [placements, allSizes]);
+
+  const sizeIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    const list = allSizes && allSizes.length > 0 ? allSizes : sizesPresent;
+    list.forEach((s, i) => map.set(s, i));
+    sizesPresent.forEach((s) => {
+      if (!map.has(s)) map.set(s, map.size);
+    });
+    return map;
+  }, [allSizes, sizesPresent]);
+
   const clientToWorld = (clientX: number, clientY: number) => {
     const el = wrapRef.current;
     if (!el) return { wx: 0, wy: 0, sx: 0, sy: 0 };
@@ -298,7 +392,6 @@ export function MarkerSvgViewport({
     return { wx: svgX, wy: W - svgY, sx, sy };
   };
 
-  // Pointer drag state (synchronous ref read — zero React batching crash!)
   const dragRef = useRef<
     | null
     | { kind: 'pan'; startClientX: number; startClientY: number; origPanX: number; origPanY: number; scaleMmPerPx: number }
@@ -384,20 +477,37 @@ export function MarkerSvgViewport({
     }
   };
 
-  // Manual edit actions on selected piece
   const selectedPiece = selectedIdx !== null ? placements[selectedIdx] ?? null : null;
+  const selectedStats = selectedIdx !== null ? pieceGeom[selectedIdx]?.st ?? null : null;
   const lockedCount = placements.filter((p) => p.locked).length;
 
-  const toggleLockSelected = () => {
-    if (selectedIdx === null) return;
-    const next = placements.map((p, i) => (i === selectedIdx ? { ...p, locked: !p.locked } : p));
-    onChangePlacements(next, false);
-  };
+  const selectedPieceAngleLock = useMemo(() => {
+    if (!selectedPiece || directionMode !== 'free_180') return null;
+    return resolveLockedPieceAngle(pieceAngles, selectedPiece.size, selectedPiece.piece_id);
+  }, [selectedPiece, directionMode, pieceAngles]);
 
-  const rotateSelected180 = () => {
+  const toggleLockSelected = useCallback(() => {
+    if (selectedIdx === null) return;
+    const next = placementsRef.current.map((p, i) =>
+      i === selectedIdx ? { ...p, locked: !p.locked } : p
+    );
+    onChangePlacements(next, false);
+  }, [selectedIdx, onChangePlacements]);
+
+  const unlockAllPieces = useCallback(() => {
+    const next = placementsRef.current.map((p) => (p.locked ? { ...p, locked: false } : p));
+    onChangePlacements(next, false);
+  }, [onChangePlacements]);
+
+  const rotateSelected180 = useCallback(() => {
     if (selectedIdx === null || directionMode === 'all_one_way') return;
-    const target = placements[selectedIdx];
+    const cur = placementsRef.current;
+    const target = cur[selectedIdx];
     if (!target) return;
+    if (directionMode === 'free_180') {
+      const fixed = resolveLockedPieceAngle(pieceAngles, target.size, target.piece_id);
+      if (fixed !== null) return;
+    }
 
     const flipPiece = (pl: UIPlacement): UIPlacement => {
       const st = polygonStats(pl.vertices);
@@ -412,9 +522,117 @@ export function MarkerSvgViewport({
 
     const next =
       directionMode === 'per_set_one_way'
-        ? placements.map((p) => (p.set_id === target.set_id ? flipPiece(p) : p))
-        : placements.map((p, i) => (i === selectedIdx ? flipPiece(p) : p));
+        ? cur.map((p) => (p.set_id === target.set_id ? flipPiece(p) : p))
+        : cur.map((p, i) => (i === selectedIdx ? flipPiece(p) : p));
     onChangePlacements(next, true);
+  }, [selectedIdx, directionMode, pieceAngles, onChangePlacements]);
+
+  // Keyboard precision editing: Arrow keys nudge 1mm (Shift = 10mm), R = rotate 180°, L = lock, Esc = clear
+  const nudgeTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (selectedIdx === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const target = placementsRef.current[selectedIdx];
+      if (!target) return;
+
+      if (e.key === 'Escape') {
+        setSelectedIdx(null);
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        toggleLockSelected();
+        return;
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        rotateSelected180();
+        return;
+      }
+      if (target.locked) return;
+
+      const step = e.shiftKey ? 10 : 1;
+      let dx = 0;
+      let dy = 0;
+      if (e.key === 'ArrowLeft') dx = -step;
+      else if (e.key === 'ArrowRight') dx = step;
+      else if (e.key === 'ArrowUp') dy = step;
+      else if (e.key === 'ArrowDown') dy = -step;
+      else return;
+
+      e.preventDefault();
+      const moved: [number, number][] = target.vertices.map(([x, y]) => [
+        round6(x + dx),
+        round6(y + dy),
+      ]);
+      const next = placementsRef.current.map((p, i) =>
+        i === selectedIdx ? { ...p, vertices: moved } : p
+      );
+      onChangePlacements(next, false);
+      if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
+      nudgeTimerRef.current = window.setTimeout(() => {
+        onChangePlacements(placementsRef.current, true);
+      }, 220);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
+    };
+  }, [selectedIdx, toggleLockSelected, rotateSelected180, onChangePlacements]);
+
+  const handleDownloadSvg = () => {
+    const padL = 160;
+    const padR = 90;
+    const padT = 95;
+    const padB = 120;
+    const L = Math.max(markerLengthMm, 100);
+    const totalW = L + padL + padR;
+    const totalH = W + padT + padB;
+    const fx = (x: number) => (padL + x).toFixed(2);
+    const fy = (y: number) => (padT + (W - y)).toFixed(2);
+
+    const polys = placements
+      .map((pl, idx) => {
+        const col = getSizeColor(pl.size, sizeIndexMap);
+        const st = pieceGeom[idx].st;
+        const pts = pl.vertices.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ');
+        const arrow = pl.angle_deg === 180 ? '←' : '→';
+        let labelEl = '';
+        if (Math.min(st.bw, st.bh) >= 65) {
+          const fs = Math.max(16, Math.min(30, Math.min(st.bw, st.bh) * 0.22)).toFixed(1);
+          const safeLbl = escapeXml(`${pl.size}-${pl.set_id}-${pl.piece_id} ${arrow}`);
+          labelEl = `<text x="${fx(st.cx)}" y="${fy(st.cy)}" text-anchor="middle" dominant-baseline="central" font-family="monospace" font-size="${fs}" font-weight="600" fill="#0F172A">${safeLbl}</text>`;
+        } else if (Math.min(st.bw, st.bh) >= 22) {
+          const fs = Math.max(12, Math.min(24, Math.min(st.bw, st.bh) * 0.5)).toFixed(1);
+          labelEl = `<text x="${fx(st.cx)}" y="${fy(st.cy)}" text-anchor="middle" dominant-baseline="central" font-family="monospace" font-size="${fs}" font-weight="700" fill="${col.stroke}">${arrow}</text>`;
+        }
+        return `<polygon points="${pts}" fill="${col.fill}" stroke="${col.stroke}" stroke-width="2.5" stroke-linejoin="round"/>${labelEl}`;
+      })
+      .join('\n  ');
+
+    const title = escapeXml(
+      activeMarker
+        ? `Sơ đồ #${activeMarker.marker_id} · Dài ${(markerLengthMm / 1000).toFixed(3)} m · Hiệu suất ${activeMarker.efficiency_pct.toFixed(2)}%${minGapMm > 0 ? ` · KC ≥ ${minGapMm}mm` : ''}`
+        : `Sơ đồ giác · Dài ${(markerLengthMm / 1000).toFixed(3)} m${minGapMm > 0 ? ` · KC ≥ ${minGapMm}mm` : ''}`
+    );
+
+    const svgStr = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW.toFixed(1)} ${totalH.toFixed(1)}">
+  <rect x="0" y="0" width="${totalW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#FAFAFA"/>
+  <rect x="${padL}" y="${padT}" width="${L.toFixed(2)}" height="${W.toFixed(2)}" fill="#FFFFFF" stroke="#0F172A" stroke-width="3.5"/>
+  <text x="${padL}" y="${padT - 26}" font-family="sans-serif" font-size="36" font-weight="700" fill="#0F172A">${title}</text>
+  <text x="${padL - 16}" y="${padT + W + 4}" text-anchor="end" font-family="monospace" font-size="30" fill="#64748B">0</text>
+  <text x="${padL - 16}" y="${padT + 10}" text-anchor="end" font-family="monospace" font-size="30" fill="#64748B">${W}</text>
+  <text x="${padL + L}" y="${padT + W + 48}" text-anchor="end" font-family="monospace" font-size="30" fill="#059669">L = ${(markerLengthMm / 1000).toFixed(3)} m</text>
+  ${polys}
+</svg>`;
+    const fname = exportLabel
+      ? `${exportLabel}_marker_${activeMarker?.marker_id ?? 1}.svg`
+      : `marker_${activeMarker?.marker_id ?? 1}.svg`;
+    triggerFileDownload(svgStr, fname, 'image/svg+xml;charset=utf-8');
   };
 
   // Grid & Ruler ticks
@@ -428,7 +646,6 @@ export function MarkerSvgViewport({
   const yTicks: number[] = [];
   for (let y = 0; y <= W + 0.1; y += majorStepY) yTicks.push(y);
 
-  // Screen-constant SVG stroke helper
   const stroke1 = 1 / Math.max(pxPerMm, 0.01);
   const rulerFontMm = 10.5 / Math.max(pxPerMm, 0.01);
 
@@ -436,71 +653,134 @@ export function MarkerSvgViewport({
     setLabelMode((m) => (m === 'auto' ? 'on' : m === 'on' ? 'off' : 'auto'));
   };
 
+  const setStatusList = validation?.set_status ?? [];
+  const completeSetsCount = setStatusList.filter((s) => s.complete).length;
+  const incompleteSetsCount = validation?.incomplete_sets?.length ?? 0;
+  const clearanceViolCount = validation?.clearance_violations?.length ?? 0;
+  const effectiveMinGap = validation?.min_gap_mm ?? minGapMm;
+  const actualMinGap = validation?.min_actual_gap_mm ?? activeMarker?.min_actual_gap_mm ?? null;
+
   return (
     <div className="flex flex-1 min-h-0 flex-col bg-[#F4F5F7]">
-      {/* Compact Integrated Canvas Header Bar (36px) */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[#E4E4E7] bg-white px-3">
-        {/* Left: Active Marker Indicator + Size Legend */}
-        <div className="flex min-w-0 items-center gap-2.5">
+      {/* Compact Integrated Canvas Header Bar (40px) — left area scrolls safely if 10+ sizes */}
+      <div className="relative flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[#E4E4E7] bg-white px-3.5">
+        {/* Left: Active Marker Indicator + Adaptive Size Color Legend */}
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto">
           {activeMarker && (
             <>
-              <div className="flex shrink-0 items-center gap-1.5 text-xs">
-                <span className="font-semibold text-[#0F172A]">
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[13px] font-bold text-[#1D4ED8] whitespace-nowrap">
                   Sơ đồ #{activeMarker.marker_id}
                 </span>
-                <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                <span
+                  title={Object.entries(activeMarker.ratio)
+                    .filter(([, v]) => v > 0)
+                    .map(([k, v]) => `${k}:${v}`)
+                    .join(' · ')}
+                  className="max-w-[240px] truncate font-mono text-xs font-semibold text-[#334155] tabular-nums"
+                >
                   {Object.entries(activeMarker.ratio)
                     .filter(([, v]) => v > 0)
                     .map(([k, v]) => `${k}:${v}`)
-                    .join(' ')}{' '}
-                  · {activeMarker.length_m.toFixed(3)}m
+                    .join(' ')}
                 </span>
               </div>
               <div className="h-4 w-px shrink-0 bg-[#E4E4E7]" />
             </>
           )}
 
-          {/* Compact Size Color Legend */}
+          {/* Adaptive Size Color Legend */}
           <div className="flex shrink-0 items-center gap-2 text-[11px]">
             {sizesPresent.map((sz) => {
-              const c = getSizeColor(sz);
+              const c = getSizeColor(sz, sizeIndexMap);
               return (
-                <span key={sz} className="inline-flex items-center gap-1 font-mono font-semibold text-[#334155]">
+                <span
+                  key={sz}
+                  className="inline-flex shrink-0 items-center gap-1 font-mono font-semibold text-[#334155] whitespace-nowrap"
+                >
                   <span
-                    className="h-2.5 w-2.5 rounded-[2px] border"
+                    className="h-2.5 w-2.5 shrink-0 rounded-[2px] border"
                     style={{ backgroundColor: c.fill, borderColor: c.stroke }}
                   />
                   {sz}
                 </span>
               );
             })}
-            <span className="hidden lg:inline font-mono text-[10px] text-[#94A3B8]">
+            <span className="hidden xl:inline shrink-0 font-mono text-[10px] text-[#94A3B8] whitespace-nowrap">
               → 0° · ← 180°
             </span>
           </div>
         </div>
 
-        {/* Right: Unobtrusive Valid Pill + Locked Count + Restore + Re-nest */}
+        {/* Right: Set-Completeness Pill + Clearance Pill + Valid Pill + Locks + Restore + Re-nest */}
         <div className="flex shrink-0 items-center gap-1.5">
-          {validation?.valid && (
-            <span className="hidden md:inline-flex items-center gap-1 rounded border border-[#059669]/25 bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-medium text-[#059669] whitespace-nowrap">
-              {validating ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-3 w-3" />
-              )}
+          {/* Live Set Completeness Check Pill (Yêu cầu 1.2: Kiểm tra đủ bộ) */}
+          {validation && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              title="Kiểm tra đủ bộ & chi tiết kiểm định sơ đồ"
+              className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                incompleteSetsCount > 0
+                  ? 'border-[#DC2626]/40 bg-[#FEF2F2] text-[#DC2626] hover:bg-[#FEE2E2]'
+                  : 'border-[#E4E4E7] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              <ClipboardCheck className="h-3 w-3 shrink-0" />
               <span>
-                Hợp lệ 100%
-                <span className="hidden min-[1400px]:inline"> · 0 va chạm</span>
+                {incompleteSetsCount > 0
+                  ? `Thiếu bộ (${incompleteSetsCount})`
+                  : setStatusList.length > 0
+                  ? `Đủ bộ (${completeSetsCount}/${setStatusList.length})`
+                  : `Đủ bộ (${validation.total_sets})`}
               </span>
-            </span>
+            </button>
+          )}
+
+          {/* Live Clearance / Gap Pill when min_gap_mm > 0 */}
+          {effectiveMinGap > 0 && validation && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              title={`Ngưỡng khoảng cách tối thiểu >= ${effectiveMinGap} mm${
+                actualMinGap !== null ? ` · Thực tế nhỏ nhất: ${actualMinGap.toFixed(3)} mm` : ''
+              }`}
+              className={`hidden sm:inline-flex h-6 items-center gap-1 rounded border px-2 font-mono text-[10px] font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                clearanceViolCount > 0 || (validation.overlaps?.length ?? 0) > 0
+                  ? 'border-[#EA580C]/40 bg-[#FFF7ED] text-[#C2410C]'
+                  : 'border-[#059669]/25 bg-[#ECFDF5] text-[#059669]'
+              }`}
+            >
+              <Ruler className="h-3 w-3 shrink-0" />
+              <span>
+                {clearanceViolCount > 0
+                  ? `KC < ${effectiveMinGap}mm (${clearanceViolCount})`
+                  : actualMinGap !== null
+                  ? `KC ${actualMinGap.toFixed(2)}≥${effectiveMinGap}mm`
+                  : `KC ≥ ${effectiveMinGap}mm`}
+              </span>
+            </button>
+          )}
+
+          {validating && (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#64748B]" />
           )}
 
           {lockedCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0F172A]">
-              <Lock className="h-2.5 w-2.5" />
-              {lockedCount}
-            </span>
+            <div className="inline-flex h-6 items-center overflow-hidden rounded border border-[#CBD5E1] bg-[#F8FAFC] text-[10px] font-semibold text-[#0F172A]">
+              <span className="inline-flex items-center gap-1 px-1.5 font-mono">
+                <Lock className="h-2.5 w-2.5" />
+                {lockedCount}
+              </span>
+              <button
+                type="button"
+                onClick={unlockAllPieces}
+                title="Mở khóa tất cả chi tiết"
+                className="border-l border-[#CBD5E1] px-1.5 py-0.5 text-[10px] font-medium text-[#475569] hover:bg-[#E2E8F0] hover:text-[#0F172A] cursor-pointer"
+              >
+                Mở hết
+              </button>
+            </div>
           )}
 
           {deletedPieces.length > 0 && (
@@ -528,6 +808,104 @@ export function MarkerSvgViewport({
             <span>Tự động giác lại phần còn lại</span>
           </button>
         </div>
+
+        {/* Structured Set Completeness & Validation Inspector Popover */}
+        {inspectorOpen && validation && (
+          <div className="absolute right-3 top-10 z-40 w-[390px] max-w-[calc(100vw-24px)] rounded-lg border border-[#CBD5E1] bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#E4E4E7] bg-[#FAFAFA] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+                <ClipboardCheck className="h-3.5 w-3.5 text-[#0F172A]" />
+                <span>Kiểm tra đủ bộ &amp; Kiểm định sơ đồ</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectorOpen(false)}
+                className="rounded p-0.5 text-[#64748B] hover:bg-[#E2E8F0] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto p-3 space-y-3 text-xs">
+              {/* Clearance Summary */}
+              <div className="flex items-center justify-between rounded border border-[#E4E4E7] bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-[11px]">
+                <span className="font-sans text-[#475569]">Khoảng cách giữa các chi tiết:</span>
+                <span
+                  className={`font-semibold ${
+                    clearanceViolCount > 0 ? 'text-[#DC2626]' : 'text-[#059669]'
+                  }`}
+                >
+                  {actualMinGap !== null ? `${actualMinGap.toFixed(3)} mm` : '—'}
+                  {effectiveMinGap > 0 ? ` (ngưỡng ≥ ${effectiveMinGap} mm)` : ' (chạm biên OK)'}
+                </span>
+              </div>
+
+              {/* Per-Set Completeness Table */}
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  <span>Trạng thái đủ bộ ({setStatusList.length} bộ)</span>
+                  {incompleteSetsCount > 0 ? (
+                    <span className="text-[#DC2626]">Thiếu {incompleteSetsCount} bộ!</span>
+                  ) : (
+                    <span className="text-[#059669]">Đủ 100%</span>
+                  )}
+                </div>
+                {setStatusList.length > 0 ? (
+                  <div className="divide-y divide-[#F1F5F9] rounded border border-[#E4E4E7]">
+                    {setStatusList.map((st) => (
+                      <div
+                        key={st.set_id}
+                        className={`flex items-start justify-between gap-2 px-2.5 py-1.5 text-[11px] ${
+                          st.complete ? 'bg-white' : 'bg-[#FEF2F2]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono font-semibold text-[#0F172A]">
+                            Bộ #{st.set_id} · Cỡ {st.size}
+                          </div>
+                          {!st.complete && (
+                            <div className="mt-0.5 text-[10px] text-[#DC2626]">
+                              {st.missing.length > 0 && `Thiếu: ${st.missing.join(', ')}`}
+                              {st.missing.length > 0 && st.extra.length > 0 && ' · '}
+                              {st.extra.length > 0 && `Thừa: ${st.extra.join(', ')}`}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            st.complete
+                              ? 'bg-[#ECFDF5] text-[#059669]'
+                              : 'bg-[#FEE2E2] text-[#DC2626]'
+                          }`}
+                        >
+                          {st.placed_pieces}/{st.required_pieces} {st.complete ? '✓' : '✗'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[#64748B]">Chưa có dữ liệu bộ trên sơ đồ.</div>
+                )}
+              </div>
+
+              {/* All Validation Errors */}
+              {validation.errors.length > 0 && (
+                <div>
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#DC2626]">
+                    Chi tiết lỗi ({validation.errors.length})
+                  </div>
+                  <ul className="space-y-1 rounded border border-[#FECACA] bg-[#FEF2F2] p-2 text-[11px] text-[#991B1B]">
+                    {validation.errors.map((err, idx) => (
+                      <li key={idx} className="leading-snug">
+                        • {err}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Prominent Red Alert Bar ONLY when an actual validation violation occurs! */}
@@ -536,18 +914,28 @@ export function MarkerSvgViewport({
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span className="font-medium truncate">
+              {incompleteSetsCount > 0 ? 'Báo thiếu bộ — ' : ''}
               Cảnh báo ({validation.errors.length} lỗi): {validation.errors.slice(0, 2).join(' · ')}
             </span>
           </div>
-          {deletedPieces.length > 0 && (
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={onRestoreDeleted}
-              className="shrink-0 rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#B91C1C] cursor-pointer"
+              onClick={() => setInspectorOpen(true)}
+              className="rounded border border-[#DC2626]/40 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2] cursor-pointer"
             >
-              Khôi phục chi tiết
+              Xem chi tiết ({validation.errors.length})
             </button>
-          )}
+            {deletedPieces.length > 0 && (
+              <button
+                type="button"
+                onClick={onRestoreDeleted}
+                className="rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#B91C1C] cursor-pointer"
+              >
+                Khôi phục chi tiết
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -560,6 +948,7 @@ export function MarkerSvgViewport({
           className="block h-full w-full cursor-grab active:cursor-grabbing"
           onPointerDown={(e) => {
             setSelectedIdx(null);
+            setInspectorOpen(false);
             startPan(e);
           }}
           onPointerMove={handleSvgPointerMove}
@@ -572,7 +961,6 @@ export function MarkerSvgViewport({
           onDoubleClick={fitToView}
         >
           <defs>
-            {/* Subtle diagonal hatch pattern for locked pieces */}
             <pattern
               id="lockedHatch"
               width={18 * stroke1}
@@ -662,8 +1050,8 @@ export function MarkerSvgViewport({
             </text>
           </g>
 
-          {/* Optional Table Length Limit Line */}
-          {maxTableLength !== null && maxTableLength > 0 && (
+          {/* Optional Table Length Limit Line (shown when close to or exceeded by marker) */}
+          {showTableLimitLine && maxTableLength !== null && maxTableLength > 0 && (
             <g pointerEvents="none">
               <line
                 x1={maxTableLength}
@@ -674,6 +1062,17 @@ export function MarkerSvgViewport({
                 strokeWidth={1.5 * stroke1}
                 strokeDasharray={`${6 * stroke1} ${4 * stroke1}`}
               />
+              <text
+                x={maxTableLength + 4 * stroke1}
+                y={-18 * stroke1}
+                textAnchor="start"
+                fontFamily="JetBrains Mono, ui-monospace, monospace"
+                fontSize={rulerFontMm}
+                fontWeight="600"
+                fill="#DC2626"
+              >
+                Max {Number((maxTableLength / 1000).toFixed(2))}m
+              </text>
             </g>
           )}
 
@@ -735,14 +1134,15 @@ export function MarkerSvgViewport({
           {/* Placed Polygons + Smart Non-Overlapping Labels */}
           {placements.map((pl, idx) => {
             const { st, pts } = pieceGeom[idx];
-            const col = getSizeColor(pl.size);
+            const col = getSizeColor(pl.size, sizeIndexMap);
             const isSelected = selectedIdx === idx;
             const isOverlap = overlapIndices.has(idx);
+            const isClearance = clearanceIndices.has(idx);
+            const isIncompleteSet = incompleteSetIds.has(pl.set_id);
 
             const screenW = st.bw * pxPerMm;
             const screenH = st.bh * pxPerMm;
 
-            // Smart labeling: strictly hide inline text on small polygons in 'auto' mode so labels NEVER collide!
             const showText =
               labelMode === 'on'
                 ? screenW > 24 && screenH > 11
@@ -763,6 +1163,23 @@ export function MarkerSvgViewport({
             const cxSvg = st.cx;
             const cySvg = W - st.cy;
 
+            const fillColor = isOverlap ? '#FEE2E2' : isClearance ? '#FFEDD5' : col.fill;
+            const strokeColor = isOverlap
+              ? '#DC2626'
+              : isClearance
+              ? '#EA580C'
+              : isSelected
+              ? '#0F172A'
+              : isIncompleteSet
+              ? '#DC2626'
+              : col.stroke;
+            const strokeDash =
+              isClearance || (isIncompleteSet && !isSelected)
+                ? `${5 * stroke1} ${2.5 * stroke1}`
+                : pl.locked && !isSelected
+                ? `${4 * stroke1} ${2 * stroke1}`
+                : undefined;
+
             return (
               <g
                 key={`${pl.marker_id}-${pl.set_id}-${pl.size}-${pl.piece_id}-${idx}`}
@@ -776,6 +1193,8 @@ export function MarkerSvgViewport({
                     screenY: e.clientY - rect.top,
                     piece: pl,
                     areaMm2: st.area,
+                    minX: st.minX,
+                    minY: st.minY,
                   });
                 }}
                 onPointerMove={(e) => {
@@ -787,6 +1206,8 @@ export function MarkerSvgViewport({
                     screenY: e.clientY - rect.top,
                     piece: pl,
                     areaMm2: st.area,
+                    minX: st.minX,
+                    minY: st.minY,
                   });
                 }}
                 onPointerLeave={() => setHoverTip(null)}
@@ -794,11 +1215,14 @@ export function MarkerSvgViewport({
               >
                 <polygon
                   points={pts}
-                  fill={isOverlap ? '#FEE2E2' : col.fill}
-                  stroke={isOverlap ? '#DC2626' : isSelected ? '#0F172A' : col.stroke}
-                  strokeWidth={(isSelected || isOverlap ? 2.2 : pl.locked ? 1.8 : 1.2) * stroke1}
+                  fill={fillColor}
+                  stroke={strokeColor}
+                  strokeWidth={
+                    (isSelected || isOverlap || isClearance ? 2.2 : pl.locked || isIncompleteSet ? 1.8 : 1.2) *
+                    stroke1
+                  }
                   strokeLinejoin="round"
-                  strokeDasharray={pl.locked && !isSelected ? `${4 * stroke1} ${2 * stroke1}` : undefined}
+                  strokeDasharray={strokeDash}
                 />
                 {pl.locked && (
                   <polygon points={pts} fill="url(#lockedHatch)" pointerEvents="none" />
@@ -813,7 +1237,7 @@ export function MarkerSvgViewport({
                     fontFamily="JetBrains Mono, ui-monospace, monospace"
                     fontSize={fontMm}
                     fontWeight="600"
-                    fill={isOverlap ? '#991B1B' : '#0F172A'}
+                    fill={isOverlap ? '#991B1B' : isClearance ? '#9A3412' : '#0F172A'}
                     pointerEvents="none"
                   >
                     {pl.locked ? '▪ ' : ''}
@@ -830,7 +1254,7 @@ export function MarkerSvgViewport({
                     fontFamily="JetBrains Mono, ui-monospace, monospace"
                     fontSize={9 / Math.max(pxPerMm, 0.01)}
                     fill={col.stroke}
-                    opacity={0.8}
+                    opacity={0.85}
                     pointerEvents="none"
                   >
                     {arrow}
@@ -844,23 +1268,30 @@ export function MarkerSvgViewport({
         {/* Contextual Floating Selection Action Pill (ONLY when a piece is selected) */}
         {selectedPiece && (
           <div className="absolute left-1/2 top-2.5 z-20 -translate-x-1/2 flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm">
-            <span className="px-1.5 font-mono text-[11px] font-semibold text-[#0F172A]">
+            <span className="px-1.5 font-mono text-[11px] font-semibold text-[#0F172A] whitespace-nowrap">
               {selectedPiece.size}-{selectedPiece.set_id}-{selectedPiece.piece_id} · {selectedPiece.angle_deg}°
+              {selectedStats && (
+                <span className="ml-1.5 font-normal text-[#64748B]">
+                  ({selectedStats.minX.toFixed(0)}, {selectedStats.minY.toFixed(0)})
+                </span>
+              )}
             </span>
             <div className="h-4 w-px bg-[#E4E4E7]" />
 
             <button
               type="button"
-              disabled={directionMode === 'all_one_way'}
+              disabled={directionMode === 'all_one_way' || selectedPieceAngleLock !== null}
               title={
                 directionMode === 'all_one_way'
                   ? 'Chế độ Tất cả 1 chiều chỉ cho phép góc 0°'
+                  : selectedPieceAngleLock !== null
+                  ? `Chi tiết đang bị khóa cố định góc ${selectedPieceAngleLock}° ở bảng Góc xoay chi tiết`
                   : directionMode === 'per_set_one_way'
-                  ? 'Xoay cả bộ 180°'
-                  : 'Xoay chi tiết 0° / 180°'
+                  ? 'Xoay cả bộ 180° (phím R)'
+                  : 'Xoay chi tiết 0° / 180° (phím R)'
               }
               onClick={rotateSelected180}
-              className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-[#0F172A] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-[#0F172A] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer whitespace-nowrap"
             >
               <RotateCw className="h-3 w-3" />
               <span>{directionMode === 'per_set_one_way' ? 'Xoay bộ 180°' : 'Xoay 180°'}</span>
@@ -869,7 +1300,8 @@ export function MarkerSvgViewport({
             <button
               type="button"
               onClick={toggleLockSelected}
-              className={`inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium cursor-pointer ${
+              title="Khóa / Mở khóa vị trí (phím L)"
+              className={`inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium cursor-pointer whitespace-nowrap ${
                 selectedPiece.locked
                   ? 'bg-[#0F172A] text-white'
                   : 'text-[#0F172A] hover:bg-[#F1F5F9]'
@@ -886,7 +1318,8 @@ export function MarkerSvgViewport({
                 setSelectedIdx(null);
                 onDeletePiece(idx);
               }}
-              className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer"
+              title="Xóa thử chi tiết để kiểm chứng cảnh báo thiếu bộ"
+              className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer whitespace-nowrap"
             >
               <Trash2 className="h-3 w-3" />
               <span>Xóa thử</span>
@@ -903,13 +1336,13 @@ export function MarkerSvgViewport({
           </div>
         )}
 
-        {/* Crisp Hover Tooltip (reveals full info for small pieces without inline clutter) */}
+        {/* Crisp Hover Tooltip */}
         {hoverTip && !dragRef.current && (
           <div
             className="pointer-events-none absolute z-30 rounded-md border border-[#CBD5E1] bg-white/96 px-2.5 py-1.5 text-[11px] shadow-md backdrop-blur-xs"
             style={{
-              left: Math.min(hoverTip.screenX + 14, vp.width - 210),
-              top: Math.max(8, hoverTip.screenY - 64),
+              left: Math.min(hoverTip.screenX + 14, vp.width - 220),
+              top: Math.max(8, hoverTip.screenY - 68),
             }}
           >
             <div className="flex items-center justify-between gap-3 font-mono font-semibold text-[#0F172A]">
@@ -923,18 +1356,21 @@ export function MarkerSvgViewport({
             <div className="mt-0.5 flex items-center gap-2.5 font-mono text-[10px] text-[#64748B] tabular-nums">
               <span>Góc: {hoverTip.piece.angle_deg}°</span>
               <span>DT: {(hoverTip.areaMm2 / 100).toFixed(1)} cm²</span>
+              <span>
+                ({hoverTip.minX.toFixed(0)}, {hoverTip.minY.toFixed(0)})
+              </span>
             </div>
           </div>
         )}
 
-        {/* Subtle Bottom-Left Status Footer (compact so it never touches centered floating toolbar) */}
+        {/* Subtle Bottom-Left Status Footer */}
         <div className="pointer-events-none absolute bottom-2.5 left-3 z-10 hidden sm:flex items-center gap-2 rounded border border-[#E4E4E7] bg-white/90 px-2 py-0.5 text-[10px] text-[#64748B] backdrop-blur-xs">
           {cursorMm ? (
             <span className="font-mono font-medium text-[#0F172A] tabular-nums">
               X {cursorMm.x.toFixed(0)} · Y {cursorMm.y.toFixed(0)} mm
             </span>
           ) : (
-            <span>Kéo di chuyển · Cuộn zoom · Click chọn</span>
+            <span>Kéo/Mũi tên di chuyển · Cuộn zoom · Click chọn (R xoay · L khóa)</span>
           )}
         </div>
 
@@ -991,6 +1427,19 @@ export function MarkerSvgViewport({
             <span>
               Nhãn: {labelMode === 'auto' ? 'Tự động' : labelMode === 'on' ? 'Bật' : 'Tắt'}
             </span>
+          </button>
+
+          <div className="mx-0.5 h-3.5 w-px bg-[#E4E4E7]" />
+
+          <button
+            type="button"
+            disabled={placements.length === 0}
+            onClick={handleDownloadSvg}
+            title="Tải hình vẽ vector SVG của sơ đồ đang xem"
+            className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-[#334155] hover:bg-[#F1F5F9] hover:text-[#0F172A] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+          >
+            <Download className="h-3 w-3" />
+            <span>SVG</span>
           </button>
         </div>
       </div>

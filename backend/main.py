@@ -266,6 +266,21 @@ def _parse_optional_float(v: Any, name: str) -> float | None:
         raise HTTPException(status_code=422, detail=f"'{name}' phải là số dương (> 0).")
 
 
+def _parse_nonneg_float(v: Any, name: str, max_val: float = 50.0) -> float:
+    if v is None or v == "":
+        return 0.0
+    try:
+        fv = float(v)
+        if not (0.0 <= fv <= max_val):
+            raise ValueError
+        return fv
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=422,
+            detail=f"'{name}' phải là số không âm trong khoảng [0, {max_val:g}] mm.",
+        )
+
+
 @app.post("/api/plan/run")
 async def api_plan_run(request: Request) -> JSONResponse:
     body = await request.json()
@@ -280,23 +295,33 @@ async def api_plan_run(request: Request) -> JSONResponse:
     max_plies = _parse_optional_int(body.get("max_plies_per_spread"), "max_plies_per_spread")
     max_sets = _parse_optional_int(body.get("max_sets_per_marker"), "max_sets_per_marker")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
+    min_gap_mm = _parse_nonneg_float(body.get("min_gap_mm"), "min_gap_mm")
+    raw_max_time = body.get("max_time_sec") if body.get("max_time_sec") is not None else body.get("time_budget_sec")
+    max_time_sec = _parse_optional_float(raw_max_time, "max_time_sec")
+    if max_time_sec is not None:
+        if not (10.0 <= max_time_sec <= 3600.0):
+            raise HTTPException(status_code=422, detail="'max_time_sec' phải nằm trong khoảng [10, 3600] giây.")
     piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
     fast_sec = float(body.get("fast_time_sec") or 0.85)
     polish_sec = float(body.get("polish_time_sec") or 3.0)
 
     job_id = f"plan_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+    stop_ev = threading.Event()
     job_rec: dict[str, Any] = {
         "job_id": job_id,
         "status": "running",
         "phase": "phase_a",
         "percent": 5,
-        "message": "Đang khởi tạo bộ lập kế hoạch cắt...",
+        "message": "Đang khởi tạo bộ lập kế hoạch cắt (manh_nhat)...",
         "dataset_name": dataset_name,
         "direction_mode": direction_mode,
         "started_at": time.time(),
         "finished_at": None,
         "input": inp,
         "result": None,
+        "live_best": None,
+        "stop_event": stop_ev,
+        "stopping": False,
         "error": None,
     }
     with _JOBS_LOCK:
@@ -311,6 +336,10 @@ async def api_plan_run(request: Request) -> JSONResponse:
                 job_rec["percent"] = pct
                 job_rec["message"] = msg
 
+        def _live(snap: dict[str, Any]) -> None:
+            with _JOBS_LOCK:
+                job_rec["live_best"] = snap
+
         try:
             res = run_cut_order_plan(
                 inp=inp,
@@ -321,7 +350,12 @@ async def api_plan_run(request: Request) -> JSONResponse:
                 fast_time_sec=fast_sec,
                 polish_time_sec=polish_sec,
                 piece_angles=piece_angles,
+                min_gap_mm=min_gap_mm,
                 progress_cb=_progress,
+                live_cb=_live,
+                stop_event=stop_ev,
+                time_budget_sec=max_time_sec,
+                use_cache=False,
             )
             with _JOBS_LOCK:
                 job_rec["status"] = "completed"
@@ -340,6 +374,20 @@ async def api_plan_run(request: Request) -> JSONResponse:
     return JSONResponse(status_code=202, content={"job_id": job_id, "status": "running"})
 
 
+@app.post("/api/plan/stop/{job_id}")
+def api_plan_stop(job_id: str) -> dict[str, Any]:
+    with _JOBS_LOCK:
+        rec = _JOBS.get(job_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ '{job_id}'.")
+        ev = rec.get("stop_event")
+        if ev is not None and rec["status"] == "running":
+            ev.set()
+            rec["stopping"] = True
+            rec["message"] = "Đang dừng sớm và chốt 3 phương án tốt nhất hiện có..."
+        return {"job_id": job_id, "stopping": True, "status": rec["status"]}
+
+
 @app.get("/api/plan/status/{job_id}")
 def api_plan_status(job_id: str) -> dict[str, Any]:
     with _JOBS_LOCK:
@@ -356,6 +404,8 @@ def api_plan_status(job_id: str) -> dict[str, Any]:
             "message": rec["message"],
             "dataset_name": rec["dataset_name"],
             "elapsed_sec": round(elapsed, 2),
+            "stopping": bool(rec.get("stopping", False)),
+            "live_best": rec.get("live_best"),
             "error": rec["error"],
             "result": rec["result"],
         }
@@ -382,6 +432,7 @@ async def api_marker_single(request: Request) -> dict[str, Any]:
     ratio = body.get("ratio")
     max_sets = _parse_optional_int(body.get("max_sets_per_marker"), "max_sets_per_marker")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
+    min_gap_mm = _parse_nonneg_float(body.get("min_gap_mm"), "min_gap_mm")
     piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
     time_limit = float(body.get("time_limit_sec") or 2.5)
 
@@ -395,6 +446,7 @@ async def api_marker_single(request: Request) -> dict[str, Any]:
             max_table_length=max_table_len,
             time_limit_sec=min(max(0.5, time_limit), 15.0),
             piece_angles=piece_angles,
+            min_gap_mm=min_gap_mm,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -424,19 +476,24 @@ async def api_marker_renest(request: Request) -> dict[str, Any]:
 
     direction_mode = str(body.get("direction_mode") or "free_180")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
+    min_gap_mm = _parse_nonneg_float(body.get("min_gap_mm"), "min_gap_mm")
     piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
     time_limit = float(body.get("time_limit_sec") or 2.5)
 
-    renest_res = renest_with_locked(
-        inp=inp,
-        placements=placements,
-        locked_flags=locked_flags,
-        direction_mode=direction_mode,
-        max_table_length=max_table_len,
-        time_limit_sec=min(max(0.5, time_limit), 10.0),
-        threads=min(4, get_cpu_count()),
-        piece_angles=piece_angles,
-    )
+    try:
+        renest_res = renest_with_locked(
+            inp=inp,
+            placements=placements,
+            locked_flags=locked_flags,
+            direction_mode=direction_mode,
+            max_table_length=max_table_len,
+            time_limit_sec=min(max(0.5, time_limit), 10.0),
+            threads=min(4, get_cpu_count()),
+            piece_angles=piece_angles,
+            min_gap_mm=min_gap_mm,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     # Optionally recalculate entire plan metrics if plan_context is provided
     plan_validation = None
@@ -472,6 +529,8 @@ async def api_marker_renest(request: Request) -> dict[str, Any]:
             max_sets_per_marker=ctx.get("max_sets_per_marker"),
             max_table_length=max_table_len,
             runtime_seconds=float(ctx.get("runtime_seconds") or 0.0),
+            piece_angles=piece_angles,
+            min_gap_mm=min_gap_mm,
         )
 
     return {
@@ -491,6 +550,7 @@ async def api_validate(request: Request) -> dict[str, Any]:
     max_plies = _parse_optional_int(body.get("max_plies_per_spread"), "max_plies_per_spread")
     max_sets = _parse_optional_int(body.get("max_sets_per_marker"), "max_sets_per_marker")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
+    min_gap_mm = _parse_nonneg_float(body.get("min_gap_mm"), "min_gap_mm")
     piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
 
     if body.get("mode") == "single_marker" or (body.get("placements") is not None and body.get("output") is None):
@@ -502,6 +562,7 @@ async def api_validate(request: Request) -> dict[str, Any]:
             max_table_length=max_table_len,
             max_sets_per_marker=max_sets,
             piece_angles=piece_angles,
+            min_gap_mm=min_gap_mm,
         )
         return res
 
@@ -517,6 +578,7 @@ async def api_validate(request: Request) -> dict[str, Any]:
         max_table_length=max_table_len,
         runtime_seconds=float(body.get("runtime_seconds") or 0.0),
         piece_angles=piece_angles,
+        min_gap_mm=min_gap_mm,
     )
 
 

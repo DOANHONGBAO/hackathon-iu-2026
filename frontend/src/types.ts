@@ -14,6 +14,14 @@ export interface FinalInput {
   pieces: PieceDef[];
 }
 
+export interface PieceCatalogItem {
+  id: string;
+  sizes: string[];
+  qty_by_size: Record<string, number>;
+  max_qty: number;
+  avg_area_mm2: number;
+}
+
 export interface InputSummary {
   W: number;
   order: Record<string, number>;
@@ -30,6 +38,7 @@ export interface InputSummary {
       order_qty: number;
     }
   >;
+  piece_catalog?: PieceCatalogItem[];
 }
 
 export interface DatasetMeta {
@@ -79,6 +88,42 @@ export interface OfficialOutput {
   }[];
 }
 
+export interface OverlapViolation {
+  idx_1: number;
+  idx_2: number;
+  piece_1: string;
+  piece_2: string;
+  overlap_area_mm2: number;
+}
+
+export interface ClearanceViolation {
+  idx_1: number;
+  idx_2: number;
+  piece_1: string;
+  piece_2: string;
+  distance_mm: number;
+  required_mm: number;
+}
+
+export interface IncompleteSetInfo {
+  set_id: number;
+  size?: string;
+  sizes?: string[];
+  missing?: string[];
+  extra?: string[];
+  reason: string;
+}
+
+export interface SetCompletenessStatus {
+  set_id: number;
+  size: string;
+  complete: boolean;
+  placed_pieces: number;
+  required_pieces: number;
+  missing: string[];
+  extra: string[];
+}
+
 export interface MarkerDetail {
   marker_id: number;
   ratio: Record<string, number>;
@@ -92,20 +137,10 @@ export interface MarkerDetail {
   efficiency_pct: number;
   pieces_area_mm2: number;
   valid: boolean;
-  overlaps: {
-    idx_1: number;
-    idx_2: number;
-    piece_1: string;
-    piece_2: string;
-    overlap_area_mm2: number;
-  }[];
-  incomplete_sets: {
-    set_id: number;
-    size?: string;
-    missing?: string[];
-    extra?: string[];
-    reason: string;
-  }[];
+  min_actual_gap_mm?: number | null;
+  overlaps: OverlapViolation[];
+  clearance_violations?: ClearanceViolation[];
+  incomplete_sets: IncompleteSetInfo[];
 }
 
 export interface PlanMetrics {
@@ -121,6 +156,8 @@ export interface PlanMetrics {
   waste_fabric_m: number;
   runtime_seconds: number;
   runtime_minutes: number;
+  min_gap_mm?: number;
+  min_actual_gap_mm?: number | null;
 }
 
 export interface CuttingPlanOption {
@@ -151,6 +188,8 @@ export interface PlanRunResult {
     max_plies_per_spread: number | null;
     max_sets_per_marker: number | null;
     max_table_length: number | null;
+    min_gap_mm?: number;
+    piece_angles?: Record<string, number>;
   };
   proposed_limits: {
     max_plies_per_spread: ProposedLimitItem;
@@ -165,6 +204,29 @@ export interface PlanRunResult {
   plans: CuttingPlanOption[];
 }
 
+export interface LiveBestPoint {
+  t: number;
+  eff: number;
+  fab: number;
+}
+
+export interface LiveBestSnapshot {
+  phase_code: string;
+  phase_label: string;
+  elapsed_sec: number;
+  budget_sec: number;
+  jobs_completed: number;
+  active_jobs: number;
+  mixes_tested: number;
+  valid_mixes: number;
+  best_efficiency_pct: number | null;
+  best_fabric_m: number | null;
+  best_waste_m: number | null;
+  best_num_markers: number | null;
+  best_markers_preview: string[];
+  history: LiveBestPoint[];
+}
+
 export interface PlanStatusResponse {
   job_id: string;
   status: 'running' | 'completed' | 'failed';
@@ -173,6 +235,8 @@ export interface PlanStatusResponse {
   message: string;
   dataset_name: string;
   elapsed_sec: number;
+  stopping?: boolean;
+  live_best?: LiveBestSnapshot | null;
   error: string | null;
   result: PlanRunResult | null;
 }
@@ -186,16 +250,31 @@ export interface MarkerValidationResult {
   total_sets: number;
   ratio: Record<string, number>;
   max_fit_error_mm: number;
+  min_gap_mm?: number;
+  min_actual_gap_mm?: number | null;
   errors: string[];
   warnings: string[];
-  overlaps: MarkerDetail['overlaps'];
-  incomplete_sets: MarkerDetail['incomplete_sets'];
+  overlaps: OverlapViolation[];
+  clearance_violations?: ClearanceViolation[];
+  incomplete_sets: IncompleteSetInfo[];
+  set_status?: SetCompletenessStatus[];
   placement_angles: (number | null)[];
+}
+
+export interface CuttingPlanValidationResult {
+  valid: boolean;
+  errors: string[];
+  error_count: number;
+  metrics: PlanMetrics | null;
+  marker_details: MarkerDetail[];
+  order_check: Record<string, { required: number; cut: number; diff: number }>;
 }
 
 export interface SingleMarkerResult {
   mode: 'user_input' | 'auto_suggest';
   direction_mode: DirectionMode;
+  min_gap_mm?: number;
+  piece_angles?: Record<string, number>;
   dataset_name: string;
   ratio: Record<string, number>;
   total_sets: number;

@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import tempfile
@@ -159,19 +160,33 @@ def _normalize_piece_angles(piece_angles: dict[str, int] | None) -> dict[str, in
     return out or None
 
 
+_PURE_ALPHA_RE = re.compile(r"^[A-Za-z]+$")
+
+
 def _cache_key(
     pattern_hash: str,
     ratio_tuple: tuple[tuple[str, int], ...],
     direction_mode: str,
     quality: str,
     piece_angles: dict[str, int] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> str:
-    rstr = "_".join(f"{s}{c}" for s, c in ratio_tuple)
+    # Keep readable cache key for classic alpha sizes (S/M/L/XL); hash safely for numeric,
+    # special-character (e.g. "S/M", "32/30", "3-4Y"), or many-size ratios to avoid OS path bugs or collisions!
+    if ratio_tuple and all(_PURE_ALPHA_RE.match(s) for s, _ in ratio_tuple):
+        cand_rstr = "_".join(f"{s}{c}" for s, c in ratio_tuple)
+        rstr = cand_rstr if len(cand_rstr) <= 64 else (
+            "rh_" + hashlib.sha256(json.dumps(ratio_tuple, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+        )
+    else:
+        rstr = "rh_" + hashlib.sha256(json.dumps(ratio_tuple, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
     pa_tag = "pa0"
     if direction_mode == "free_180" and piece_angles:
         pa_raw = json.dumps(piece_angles, sort_keys=True, separators=(",", ":")).encode("utf-8")
         pa_tag = "pa_" + hashlib.sha256(pa_raw).hexdigest()[:8]
-    return f"fn2__{pattern_hash}__{rstr}__{direction_mode}__{pa_tag}__{quality}"
+    gap_val = max(0.0, float(min_gap_mm or 0.0))
+    gap_suffix = f"__gap{gap_val:.3f}" if gap_val > 0.0 else ""
+    return f"fn2__{pattern_hash}__{rstr}__{direction_mode}__{pa_tag}__{quality}{gap_suffix}"
 
 
 def _cache_get(key: str) -> dict[str, Any] | None:
@@ -275,11 +290,12 @@ def _deterministic_shelf_fallback(
     inp: dict[str, Any],
     items: list[dict[str, Any]],
     locked_placements: list[dict[str, Any]] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Guaranteed-valid 0° shelf packer in pure Python as ultimate safety net."""
     W = float(inp["W"])
     pad = 0.02
-    gap = 0.05
+    gap = max(0.05, max(0.0, float(min_gap_mm or 0.0)) + 0.05)
     start_x = pad
     out_pls: list[dict[str, Any]] = []
 
@@ -350,6 +366,7 @@ def _validate_and_finalize(
     piece_angles: dict[str, int] | None = None,
     locked_signatures: set[tuple[int, str, str, int, int]] | None = None,
     locked_payload: list[dict[str, Any]] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Validate placements strictly through backend/validator.py (eps = 0.01 mm) and
     attach UI metadata; fall back to deterministic shelves only if invalid."""
@@ -369,6 +386,7 @@ def _validate_and_finalize(
         placements=pls_check,
         direction_mode=direction_mode,
         piece_angles=piece_angles,
+        min_gap_mm=min_gap_mm,
     )
     if chk["valid"]:
         return {
@@ -380,7 +398,7 @@ def _validate_and_finalize(
             "ratio": dict(ratio),
         }
     items = _build_items_for_ratio(inp, ratio)
-    fb = _deterministic_shelf_fallback(inp, items, locked_payload)
+    fb = _deterministic_shelf_fallback(inp, items, locked_payload, min_gap_mm=min_gap_mm)
     fb["ratio"] = dict(ratio)
     return fb
 
@@ -391,6 +409,7 @@ def get_cached_marker(
     ratio: dict[str, int],
     direction_mode: str = "free_180",
     piece_angles: dict[str, int] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any] | None:
     """Return the best cached layout (preferring polish over fast) for `ratio`, if present."""
     rt = ratio_to_tuple(ratio)
@@ -399,7 +418,7 @@ def get_cached_marker(
     pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
     best: dict[str, Any] | None = None
     for q in ("polish", "fast"):
-        ck = _cache_key(pattern_hash, rt, direction_mode, q, pa)
+        ck = _cache_key(pattern_hash, rt, direction_mode, q, pa, min_gap_mm=min_gap_mm)
         hit = _cache_get(ck)
         if hit is not None and (best is None or hit["length_mm"] < best["length_mm"]):
             best = hit
@@ -423,6 +442,8 @@ def nest_one_marker_direct(
     orch_client: OrchestratorClient | None = None,
     profile: str | None = None,
     symmetry: str | None = "mix",
+    min_gap_mm: float = 0.0,
+    warm_step: float | None = None,
 ) -> dict[str, Any]:
     """Thread-safe single-marker invocation for barrier-free async LP-pricing loops.
 
@@ -433,6 +454,7 @@ def nest_one_marker_direct(
     rd = {s: c for s, c in rt}
     pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
     fn_mode = _to_finals_mode(direction_mode)
+    gap_mm = max(0.0, float(min_gap_mm or 0.0))
 
     job = MarkerJob(
         job_key=f"async_{seed}",
@@ -446,6 +468,8 @@ def nest_one_marker_direct(
         stale_sec=max(4.0, float(time_sec) * 0.55) if float(time_sec) >= 15.0 else None,
         profile=profile,
         symmetry=symmetry,
+        min_gap_mm=gap_mm,
+        warm_step=warm_step,
     )
 
     mres = None
@@ -461,14 +485,16 @@ def nest_one_marker_direct(
         mres = None
 
     if mres is not None and mres.placements:
-        clean = _validate_and_finalize(inp, rd, mres.placements, direction_mode, piece_angles=pa)
+        clean = _validate_and_finalize(
+            inp, rd, mres.placements, direction_mode, piece_angles=pa, min_gap_mm=gap_mm
+        )
     else:
         items = _build_items_for_ratio(inp, rd)
-        clean = _deterministic_shelf_fallback(inp, items)
+        clean = _deterministic_shelf_fallback(inp, items, min_gap_mm=gap_mm)
         clean["ratio"] = rd
 
     if use_cache:
-        ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
+        ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa, min_gap_mm=gap_mm)
         prev = _cache_get(ck)
         if prev is None or clean["length_mm"] < prev.get("length_mm", float("inf")):
             _cache_set(ck, clean)
@@ -523,6 +549,8 @@ def nest_markers_batch(
     seed_offset: int = 0,
     profile: str | None = "auto",
     symmetry: str | None = "mix",
+    min_gap_mm: float = 0.0,
+    warm_step: float | None = None,
 ) -> dict[tuple[tuple[str, int], ...], dict[str, Any]]:
     """Nest a batch of candidate ratios in parallel via `finals-nest` (NFP180 + Fast LBF + LP2)
     + optional Tailscale cluster workers + disk/memory cache."""
@@ -535,6 +563,7 @@ def nest_markers_batch(
     cpu = get_cpu_count()
     pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
     fn_mode = _to_finals_mode(direction_mode)
+    gap_mm = max(0.0, float(min_gap_mm or 0.0))
 
     if time_limit_sec is None:
         time_limit_sec = 0.85 if quality == "fast" else 3.0
@@ -555,10 +584,12 @@ def nest_markers_batch(
         # Skip cache when explicit stitch_map override is provided (warm-start / seam-zipping!)
         has_stitch = bool(stitch_map and rt in stitch_map)
         if use_cache and not has_stitch:
-            ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
+            ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa, min_gap_mm=gap_mm)
             cached = _cache_get(ck)
             if cached is None and quality == "fast":
-                cached = _cache_get(_cache_key(pattern_hash, rt, direction_mode, "polish", pa))
+                cached = _cache_get(
+                    _cache_key(pattern_hash, rt, direction_mode, "polish", pa, min_gap_mm=gap_mm)
+                )
             if cached is not None:
                 results[rt] = cached
                 continue
@@ -580,6 +611,8 @@ def nest_markers_batch(
                 stale_sec=max(4.0, job_t * 0.55) if job_t >= 15.0 else None,
                 profile=profile,
                 symmetry=symmetry,
+                min_gap_mm=gap_mm,
+                warm_step=warm_step,
             )
         )
 
@@ -591,14 +624,16 @@ def nest_markers_batch(
             mres = raw_map.get(jkey)
             rd = {s: c for s, c in rt}
             if mres is not None and mres.placements:
-                clean = _validate_and_finalize(inp, rd, mres.placements, direction_mode, piece_angles=pa)
+                clean = _validate_and_finalize(
+                    inp, rd, mres.placements, direction_mode, piece_angles=pa, min_gap_mm=gap_mm
+                )
             else:
                 items = _build_items_for_ratio(inp, rd)
-                clean = _deterministic_shelf_fallback(inp, items)
+                clean = _deterministic_shelf_fallback(inp, items, min_gap_mm=gap_mm)
                 clean["ratio"] = rd
             results[rt] = clean
             if use_cache:
-                ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
+                ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa, min_gap_mm=gap_mm)
                 prev = _cache_get(ck)
                 if prev is None or clean["length_mm"] < prev.get("length_mm", float("inf")):
                     _cache_set(ck, clean)
@@ -617,6 +652,7 @@ def nest_single_marker(
     seed: int = 1,
     use_cache: bool = True,
     piece_angles: dict[str, int] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any]:
     rt = ratio_to_tuple(ratio)
     batch_res = nest_markers_batch(
@@ -631,6 +667,7 @@ def nest_single_marker(
         seed=seed,
         use_cache=use_cache,
         piece_angles=piece_angles,
+        min_gap_mm=min_gap_mm,
     )
     return batch_res[rt]
 
@@ -645,6 +682,7 @@ def renest_with_locked(
     threads: int = 4,
     seed: int = 1,
     piece_angles: dict[str, int] | None = None,
+    min_gap_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Keep user-locked pieces bit-for-bit fixed (Separator::freeze + LP2 frozen) and
     re-nest all unlocked pieces tightly around them using `finals-nest`."""
@@ -652,6 +690,7 @@ def renest_with_locked(
         (str(p["size"]), str(p["id"])): p["vertices"] for p in inp["pieces"]
     }
     pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
+    gap_mm = max(0.0, float(min_gap_mm or 0.0))
 
     # Compute ratio & locked payload
     sets_by_id: dict[int, str] = {}
@@ -689,6 +728,7 @@ def renest_with_locked(
             direction_mode=direction_mode,
             max_table_length=max_table_length,
             piece_angles=pa,
+            min_gap_mm=gap_mm,
         )
         return {
             "placements": placements,
@@ -713,6 +753,7 @@ def renest_with_locked(
         seed=int(seed),
         piece_angles=pa,
         locked=locked_payload,
+        min_gap_mm=gap_mm,
     )
     inp_str = json.dumps(inp, separators=(",", ":"))
     try:
@@ -722,10 +763,15 @@ def renest_with_locked(
         else:
             mres = run_finals_nest_local(inp_str, job, bin_path=str(FINALS_NEST_BIN))
         raw_pls = mres.placements
-    except Exception:
-        # Fallback: preserve locked pieces + deterministic shelf for unlocked
-        raw_pls = []
+    except Exception as exc:
+        raise ValueError(
+            "Không thể giác lại: các chi tiết đang khóa có thể bị vượt khổ vải, sai chế độ góc xoay "
+            f"hoặc xung đột ràng buộc ({exc})."
+        ) from exc
     elapsed = time.perf_counter() - t0
+
+    if not raw_pls:
+        raise ValueError("Bộ giác không trả về kết quả hợp lệ cho các chi tiết đang khóa.")
 
     marker_id = int(placements[0].get("marker_id", 1)) if placements else 1
     enriched = _enrich_placements_with_angles(inp, raw_pls, locked_signatures=locked_sigs)
@@ -742,6 +788,7 @@ def renest_with_locked(
         direction_mode=direction_mode,
         max_table_length=max_table_length,
         piece_angles=pa,
+        min_gap_mm=gap_mm,
     )
     return {
         "placements": out_pls,

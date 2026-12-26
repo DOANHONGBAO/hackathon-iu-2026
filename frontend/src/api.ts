@@ -1,10 +1,12 @@
 import type {
+  CuttingPlanValidationResult,
   DatasetMeta,
   DirectionMode,
   FinalInput,
   InputSummary,
   MarkerValidationResult,
   OfficialMarker,
+  OfficialOutput,
   PlanRunResult,
   PlanStatusResponse,
   SingleMarkerResult,
@@ -88,12 +90,23 @@ export async function startPlanRun(params: {
   max_plies_per_spread?: number | null;
   max_sets_per_marker?: number | null;
   max_table_length?: number | null;
+  min_gap_mm?: number;
+  max_time_sec?: number;
+  piece_angles?: Record<string, number> | null;
 }): Promise<{ job_id: string; status: string }> {
   return parseJson(
     await safeFetch('/api/plan/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
+    })
+  );
+}
+
+export async function stopPlanRun(jobId: string): Promise<{ job_id: string; stopping: boolean; status: string }> {
+  return parseJson(
+    await safeFetch(`/api/plan/stop/${encodeURIComponent(jobId)}`, {
+      method: 'POST',
     })
   );
 }
@@ -110,6 +123,8 @@ export async function runSingleMarkerApi(params: {
   direction_mode: DirectionMode;
   max_sets_per_marker?: number | null;
   max_table_length?: number | null;
+  min_gap_mm?: number;
+  piece_angles?: Record<string, number> | null;
   time_limit_sec?: number;
 }): Promise<SingleMarkerResult> {
   return parseJson(
@@ -127,6 +142,8 @@ export async function validateMarkerLive(params: {
   direction_mode: DirectionMode;
   max_table_length?: number | null;
   max_sets_per_marker?: number | null;
+  min_gap_mm?: number;
+  piece_angles?: Record<string, number> | null;
 }): Promise<MarkerValidationResult> {
   return parseJson(
     await safeFetch('/api/validate', {
@@ -140,12 +157,34 @@ export async function validateMarkerLive(params: {
   );
 }
 
+export async function validateCuttingPlanLive(params: {
+  input: FinalInput;
+  output: OfficialOutput;
+  direction_mode: DirectionMode;
+  max_plies_per_spread?: number | null;
+  max_sets_per_marker?: number | null;
+  max_table_length?: number | null;
+  runtime_seconds?: number;
+  min_gap_mm?: number;
+  piece_angles?: Record<string, number> | null;
+}): Promise<CuttingPlanValidationResult> {
+  return parseJson(
+    await safeFetch('/api/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  );
+}
+
 export async function renestMarkerApi(params: {
   input: FinalInput;
   placements: UIPlacement[];
   locked_flags: boolean[];
   direction_mode: DirectionMode;
   max_table_length?: number | null;
+  min_gap_mm?: number;
+  piece_angles?: Record<string, number> | null;
   time_limit_sec?: number;
   plan_context?: {
     marker_id: number;
@@ -162,13 +201,7 @@ export async function renestMarkerApi(params: {
   length_m: number;
   efficiency_pct: number;
   elapsed_sec: number;
-  plan_validation: {
-    valid: boolean;
-    errors: string[];
-    error_count: number;
-    metrics: PlanRunResult['plans'][0]['metrics'];
-    marker_details: PlanRunResult['plans'][0]['marker_details'];
-  } | null;
+  plan_validation: CuttingPlanValidationResult | null;
 }> {
   return parseJson(
     await safeFetch('/api/marker/renest', {

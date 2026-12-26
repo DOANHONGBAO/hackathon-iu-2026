@@ -13,7 +13,7 @@ use jagua_rs::geometry::DTransformation;
 use jagua_rs::probs::spp::entities::{SPPlacement, SPProblem, SPSolution};
 use jagua_rs::Instant;
 use lp2::{max_violation, squeeze_exact, ExactPiece};
-use model::{LockedInput, MarkerTask, OrientMode, RawInput, SolveTelemetry, StitchBlock, VariantPlan, PAD_CD};
+use model::{LockedInput, MarkerTask, OrientMode, RawInput, SolveTelemetry, StitchBlock, VariantPlan};
 use rand::rngs::Xoshiro256PlusPlus;
 use rand::{RngExt, SeedableRng};
 use rand_distr::{Distribution, Normal};
@@ -120,7 +120,7 @@ fn lns_disrupt(task: &MarkerTask, sep: &mut Separator) {
 
     let m = ((unlocked.len() as f32 * sep.rng.random_range(0.05..0.14)) as usize).clamp(2, 18.min(unlocked.len()));
     let strip_w = sep.prob.strip_width();
-    let strip_h = (task.w_fabric - 2.0 * PAD_CD) as f32;
+    let strip_h = (task.w_fabric - 2.0 * task.pad_shift()) as f32;
     let mut pks = Vec::with_capacity(m);
     for (_, k) in dists.into_iter().take(m) {
         let idx = sep.prob.layout().placed_items()[k].item().idx();
@@ -218,8 +218,12 @@ fn run_single_worker(
         })
         .fold(0.0f64, f64::max) as f32;
 
+    let req_gap = task.min_gap_mm;
+    let lp_gap = if req_gap > 0.0 { req_gap + 0.003 } else { 0.001 };
+    let gap_jagua_extra = (2.0 * req_gap) as f32;
     let area_lb = (task.total_piece_area / task.w_fabric) as f32;
-    let width_lb = area_lb.max(min_locked_x);
+    let min_locked_jagua_w = min_locked_x + gap_jagua_extra;
+    let width_lb = (area_lb + gap_jagua_extra).max(min_locked_jagua_w);
 
     // Build initial problem either via Seam-Zipping `--stitch` (0.0s LBF!) or Fast LBF!
     let plan: VariantPlan;
@@ -235,7 +239,7 @@ fn run_single_worker(
         let (vp, jagua_pls, ex_pcs, ex_sids, init_w, seams) =
             task.build_stitched_start(blks, worker_id, allow_stitch_flip);
         let floor_len = ex_pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[2]).fold(0.0f64, f64::max);
-        let floor_viol = max_violation(&task.exact_shapes, &ex_pcs, task.w_fabric, floor_len, 0.0);
+        let floor_viol = max_violation(&task.exact_shapes, &ex_pcs, task.w_fabric, floor_len, req_gap);
         if floor_viol < 5e-3 {
             stitch_floor = Some((ex_pcs, ex_sids, floor_len));
         }
@@ -259,7 +263,7 @@ fn run_single_worker(
         let pair = pair.unwrap_or_default();
         sparrow::optimizer::worker::FLAT_PAIR.with(|p| *p.borrow_mut() = if sym { pair.clone() } else { vec![] });
         sparrow::optimizer::worker::FLAT_SYM.set(sym);
-        let init_w = (area_lb * 1.55).max(min_locked_x + 50.0).max(500.0);
+        let init_w = (area_lb * 1.55 + gap_jagua_extra).max(min_locked_jagua_w + 50.0).max(500.0 + gap_jagua_extra);
         // Fast LBF: 10x faster startup on big markers (100 samples + 1 coord descent instead of 1000 + 3!)
         let lbf_cfg = if task.total_pieces <= 45 {
             SampleConfig { n_container_samples: 250, n_focussed_samples: 0, n_coord_descents: 2 }
@@ -275,7 +279,7 @@ fn run_single_worker(
             }
             let hp = VariantPlan { sets: plan.sets.clone(), demands: hd };
             let half = LBFBuilder::new(
-                task.sp_instance(&hp, (init_w * 0.55).max(300.0)),
+                task.sp_instance(&hp, (init_w * 0.55 + gap_jagua_extra * 0.5).max(300.0 + gap_jagua_extra)),
                 Xoshiro256PlusPlus::seed_from_u64(rng.random()),
                 lbf_cfg,
             )?.construct()?.prob;
@@ -303,8 +307,8 @@ fn run_single_worker(
             }
             prob = lbf.construct()?.prob;
         }
-        if has_locked && prob.strip_width() < min_locked_x {
-            let _ = prob.change_strip_width(min_locked_x + 1.0);
+        if has_locked && prob.strip_width() < min_locked_jagua_w {
+            let _ = prob.change_strip_width(min_locked_jagua_w + 1.0);
         }
     }
 
@@ -532,13 +536,13 @@ fn run_single_worker(
 
     let (raw_pcs, set_ids) = task.assign_exact_pieces(&plan, &unlocked_pls);
     let raw_len = raw_pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[2]).fold(0.0f64, f64::max);
-    let raw_viol = max_violation(&task.exact_shapes, &raw_pcs, task.w_fabric, raw_len, 0.0);
+    let raw_viol = max_violation(&task.exact_shapes, &raw_pcs, task.w_fabric, raw_len, req_gap);
 
-    // Stage 4: Exact-polygon 2-DOF banded Cholesky LP compaction (gap = 0.001 mm, pad = 0.001 mm)
+    // Stage 4: Exact-polygon 2-DOF banded Cholesky LP compaction (gap = req_gap + margin, pad = 0.001 mm)
     let lp_dl = total_end.max(Instant::now() + Duration::from_millis(250));
     let (mut best_pcs, mut best_sids, mut best_len, mut best_viol) = if best_feasible && raw_viol < 5e-2 {
-        let (sq_pcs, sq_len) = squeeze_exact(&task.exact_shapes, &raw_pcs, task.w_fabric, 0.001, 0.001, seed.wrapping_add(997), lp_dl);
-        let sq_viol = max_violation(&task.exact_shapes, &sq_pcs, task.w_fabric, sq_len, 0.0);
+        let (sq_pcs, sq_len) = squeeze_exact(&task.exact_shapes, &raw_pcs, task.w_fabric, lp_gap, 0.001, seed.wrapping_add(997), lp_dl);
+        let sq_viol = max_violation(&task.exact_shapes, &sq_pcs, task.w_fabric, sq_len, req_gap);
         if sq_viol < 2e-3 && (sq_len <= raw_len + 1e-3 || raw_viol >= 2e-3) {
             (sq_pcs, set_ids.clone(), sq_len, sq_viol)
         } else if raw_viol < 2e-3 {
@@ -561,15 +565,15 @@ fn run_single_worker(
     // Monotonicity guarantee for `--stitch`: also check LP2 directly on the stitched floor!
     if let Some((fl_pcs, fl_sids, fl_len)) = stitch_floor {
         let fl_dl = Instant::now() + Duration::from_millis(800);
-        let (sq_fl, sq_fl_len) = squeeze_exact(&task.exact_shapes, &fl_pcs, task.w_fabric, 0.001, 0.001, seed.wrapping_add(1337), fl_dl);
-        let sq_fl_viol = max_violation(&task.exact_shapes, &sq_fl, task.w_fabric, sq_fl_len, 0.0);
+        let (sq_fl, sq_fl_len) = squeeze_exact(&task.exact_shapes, &fl_pcs, task.w_fabric, lp_gap, 0.001, seed.wrapping_add(1337), fl_dl);
+        let sq_fl_viol = max_violation(&task.exact_shapes, &sq_fl, task.w_fabric, sq_fl_len, req_gap);
         if sq_fl_viol < 2e-3 && sq_fl_len < best_len {
             best_pcs = sq_fl;
             best_sids = fl_sids;
             best_len = sq_fl_len;
             best_viol = sq_fl_viol;
         } else if fl_len < best_len {
-            let fl_viol = max_violation(&task.exact_shapes, &fl_pcs, task.w_fabric, fl_len, 0.0);
+            let fl_viol = max_violation(&task.exact_shapes, &fl_pcs, task.w_fabric, fl_len, req_gap);
             if fl_viol < 2e-3 {
                 best_pcs = fl_pcs;
                 best_sids = fl_sids;
@@ -591,7 +595,7 @@ fn run_single_worker(
 
     // Ultra-safe fallback: exact f64 shelf packer
     let (sh_pcs, sh_sids, sh_len) = task.exact_shelves(&plan);
-    let sh_viol = max_violation(&task.exact_shapes, &sh_pcs, task.w_fabric, sh_len, 0.0);
+    let sh_viol = max_violation(&task.exact_shapes, &sh_pcs, task.w_fabric, sh_len, req_gap);
     Ok(WorkerResult {
         pcs: sh_pcs,
         set_ids: sh_sids,
@@ -646,6 +650,7 @@ fn main() -> Result<()> {
         None => vec![],
     };
     let profile_arg = get("--profile").unwrap_or_else(|| "auto".into());
+    let min_gap_mm: f64 = get("--min-gap").and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0).max(0.0);
     if let Some(w) = get("--warm-step") {
         let w: f32 = w.parse()?;
         anyhow::ensure!(w > 0.0 && w < 0.2, "--warm-step must be between 0 and 0.2");
@@ -669,7 +674,7 @@ fn main() -> Result<()> {
         && total_sets_req >= 2;
     let mode = if use_coherent_set { OrientMode::SetOneWay } else { requested_mode };
 
-    let task = MarkerTask::build(&raw, &ratio, mode, &piece_angles, &locked_in)?;
+    let task = MarkerTask::build(&raw, &ratio, mode, &piece_angles, &locked_in, min_gap_mm)?;
     let stitch_blocks: Option<Vec<StitchBlock>> = if !stitch_paths.is_empty() && locked_in.is_empty() {
         Some(task.parse_stitch_blocks(&stitch_paths)?)
     } else {
@@ -743,7 +748,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| {
             let plan = task.variant_plan(0);
             let (pcs, set_ids, len) = task.exact_shelves(&plan);
-            let viol = max_violation(&task.exact_shapes, &pcs, task.w_fabric, len, 0.0);
+            let viol = max_violation(&task.exact_shapes, &pcs, task.w_fabric, len, task.min_gap_mm);
             WorkerResult { pcs, set_ids, length_mm: len, sparrow_len_mm: len, max_viol_mm: viol }
         });
 

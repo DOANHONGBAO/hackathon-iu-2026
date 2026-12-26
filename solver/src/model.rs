@@ -121,6 +121,7 @@ pub struct VariantPlan {
 /// Complete marker nesting task shared (read-only) across all parallel worker threads.
 pub struct MarkerTask {
     pub w_fabric: f64,
+    pub min_gap_mm: f64,
     pub mode: OrientMode,
     pub ratio: BTreeMap<String, usize>,
     pub shapes: Vec<PieceType>,
@@ -167,13 +168,26 @@ fn resolve_piece_angle(piece_angles: &HashMap<String, i32>, size: &str, id: &str
 }
 
 impl MarkerTask {
+    /// Coordinate offset from Jagua internal strip coordinates to world fabric coordinates.
+    /// Jagua inflates items and deflates the strip by `sep_cd / 2 = (min_gap_mm + SEP_CD) / 2`,
+    /// so `pad_shift = PAD_CD - min_gap_mm` keeps pieces strictly `>= min_gap_mm` apart while
+    /// preserving `[0, W]` fabric edge clearance without wasting `2 * min_gap_mm` on top/bottom edges.
+    #[inline]
+    pub fn pad_shift(&self) -> f64 {
+        PAD_CD - self.min_gap_mm
+    }
+
     pub fn build(
         raw: &RawInput,
         ratio: &BTreeMap<String, usize>,
         mode: OrientMode,
         piece_angles: &HashMap<String, i32>,
         raw_locked: &[LockedInput],
+        min_gap_mm: f64,
     ) -> Result<Self> {
+        let min_gap_mm = if min_gap_mm.is_finite() && min_gap_mm > 0.0 { min_gap_mm } else { 0.0 };
+        let pad_shift = PAD_CD - min_gap_mm;
+        let sep_cd = (min_gap_mm + SEP_CD as f64) as f32;
         let ratio: BTreeMap<String, usize> = ratio.iter().filter(|&(_, &c)| c > 0).map(|(k, &v)| (k.clone(), v)).collect();
         anyhow::ensure!(!ratio.is_empty(), "marker ratio is empty");
 
@@ -277,7 +291,7 @@ impl MarkerTask {
             locked_sets.push((set_id, sz, forced));
         }
 
-        // Import into Jagua ONCE with SEP_CD = 0.005 mm (0 mm required knife gap!)
+        // Import into Jagua ONCE with `sep_cd = min_gap_mm + SEP_CD` (0.005 mm when min_gap_mm == 0!)
         let ext_items: Vec<serde_json::Value> = bucket_defs.iter().enumerate().map(|(i, &(shape_id, fixed_rot))| {
             let sh = &shapes[shape_id];
             let angles: Vec<f64> = match fixed_rot {
@@ -295,8 +309,8 @@ impl MarkerTask {
 
         let ext_val = serde_json::json!({
             "name": "finals_marker",
-            "min_item_separation": SEP_CD,
-            "strip_height": raw.w - 2.0 * PAD_CD,
+            "min_item_separation": sep_cd,
+            "strip_height": raw.w - 2.0 * pad_shift,
             "items": ext_items
         });
         let ext: ExtSPInstance = serde_json::from_value(ext_val)?;
@@ -328,9 +342,9 @@ impl MarkerTask {
                 let b = bucket_lookup[&(shape_id, fixed_rot)];
                 let pre = marker_items[b].item.shape_orig().pre_transform.translation();
                 let (tx, ty) = if !rot180 {
-                    (t[0] - PAD_CD - pre.0 as f64, t[1] - PAD_CD - pre.1 as f64)
+                    (t[0] - pad_shift - pre.0 as f64, t[1] - pad_shift - pre.1 as f64)
                 } else {
-                    (t[0] - PAD_CD + pre.0 as f64, t[1] - PAD_CD + pre.1 as f64)
+                    (t[0] - pad_shift + pre.0 as f64, t[1] - pad_shift + pre.1 as f64)
                 };
                 let rot = if rot180 { std::f32::consts::PI } else { 0.0 };
                 locked.push(ResolvedLock {
@@ -353,6 +367,7 @@ impl MarkerTask {
 
         Ok(Self {
             w_fabric: raw.w,
+            min_gap_mm,
             mode,
             ratio,
             shapes,
@@ -456,11 +471,12 @@ impl MarkerTask {
 
         let mut x_off = 0.0f64;
         let mut next_set_id = 1usize;
-        let seam_pad = 0.02f64;
+        let seam_pad = self.min_gap_mm + 0.02f64;
+        let pad_shift = self.pad_shift();
 
         for (pos, &b_idx) in order.iter().enumerate() {
             if pos > 0 {
-                seam_xs.push((x_off - PAD_CD) as f32);
+                seam_xs.push((x_off - pad_shift) as f32);
             }
             let blk = &blocks[b_idx];
             let flip = flips[pos];
@@ -506,9 +522,9 @@ impl MarkerTask {
                 // inflation grazing inside post-LP2 sub-blocks so Sparrow starts clean and zips seams fast!
                 let x_scale = 1.005f64;
                 let (dx, dy) = if !eff_rot {
-                    (eff_t[0] * x_scale - PAD_CD - pre.0 as f64, eff_t[1] - PAD_CD - pre.1 as f64)
+                    (eff_t[0] * x_scale - pad_shift - pre.0 as f64, eff_t[1] - pad_shift - pre.1 as f64)
                 } else {
-                    (eff_t[0] * x_scale - PAD_CD + pre.0 as f64, eff_t[1] - PAD_CD + pre.1 as f64)
+                    (eff_t[0] * x_scale - pad_shift + pre.0 as f64, eff_t[1] - pad_shift + pre.1 as f64)
                 };
                 let rot_rad = if eff_rot { std::f32::consts::PI } else { 0.0 };
                 jagua_pls.push((b, DTransformation::new(rot_rad, (dx as f32, dy as f32))));
@@ -518,7 +534,7 @@ impl MarkerTask {
             x_off += blk.len_mm + seam_pad;
         }
 
-        let init_w = ((x_off - seam_pad) * 1.005 - 2.0 * PAD_CD + 2.0).max(10.0) as f32;
+        let init_w = ((x_off - seam_pad) * 1.005 - 2.0 * pad_shift + 2.0).max(10.0) as f32;
         for sx in &mut seam_xs {
             *sx *= 1.005;
         }
@@ -607,10 +623,11 @@ impl MarkerTask {
         };
         let pre = mi.item.shape_orig().pre_transform.translation();
         let (dx, dy) = dt.translation();
+        let pad_shift = self.pad_shift();
         let t = if !rot180 {
-            [dx as f64 + pre.0 as f64 + PAD_CD, dy as f64 + pre.1 as f64 + PAD_CD]
+            [dx as f64 + pre.0 as f64 + pad_shift, dy as f64 + pre.1 as f64 + pad_shift]
         } else {
-            [dx as f64 - pre.0 as f64 + PAD_CD, dy as f64 - pre.1 as f64 + PAD_CD]
+            [dx as f64 - pre.0 as f64 + pad_shift, dy as f64 - pre.1 as f64 + pad_shift]
         };
         (rot180, t)
     }
@@ -669,13 +686,14 @@ impl MarkerTask {
     }
 
     pub fn exact_shelves(&self, plan: &VariantPlan) -> (Vec<ExactPiece>, Vec<usize>, f64) {
+        let sh_gap = self.min_gap_mm + 0.005;
         let mut pcs = Vec::with_capacity(self.total_pieces);
         let mut set_ids = Vec::with_capacity(self.total_pieces);
         let mut col_x = 0.0f64;
         for lk in &self.locked {
             pcs.push(ExactPiece { shape_id: lk.shape_id, rot180: lk.rot180, t: lk.t, locked: true });
             set_ids.push(lk.set_id);
-            col_x = col_x.max(pcs.last().unwrap().world_bb(&self.exact_shapes)[2] + 0.01);
+            col_x = col_x.max(pcs.last().unwrap().world_bb(&self.exact_shapes)[2] + sh_gap.max(0.01));
         }
         let mut need: HashMap<(usize, usize), usize> = HashMap::new();
         for &(set_id, ref sz, _) in &plan.sets {
@@ -698,13 +716,13 @@ impl MarkerTask {
                 let pw = bb[2] - bb[0];
                 let ph = bb[3] - bb[1];
                 for _ in 0..rem {
-                    if cur_y + ph > self.w_fabric - 1e-4 {
-                        col_x += col_w + 0.002;
+                    if cur_y + ph > self.w_fabric - 1e-4 && cur_y > 0.0 {
+                        col_x += col_w + sh_gap;
                         col_w = 0.0;
                         cur_y = 0.0;
                     }
                     let t = [col_x - bb[0] + 0.001, cur_y - bb[1] + 0.001];
-                    cur_y += ph + 0.002;
+                    cur_y += ph + sh_gap;
                     col_w = col_w.max(pw);
                     pcs.push(ExactPiece { shape_id, rot180, t, locked: false });
                     set_ids.push(set_id);

@@ -884,23 +884,25 @@ pub fn squeeze_exact(
     };
 
     let fix_state = |mut ps: Vec<ExactPiece>, mut wl: f64, dl: Instant| -> Option<(Vec<ExactPiece>, f64)> {
-        let mut v = max_violation(shapes, &ps, w_fabric, wl, 0.0);
+        let check_gap = (gap - 0.001).max(0.0);
+        let mut v = max_violation(shapes, &ps, w_fabric, wl, check_gap);
         for _ in 0..4 {
             if v < 1.5e-3 || Instant::now() >= dl { break; }
             let (nps, nwl) = step_lp(&ps, wl, (2.5 * v).max(0.05), false, None)?;
             ps = nps;
             wl = nwl;
-            v = max_violation(shapes, &ps, w_fabric, wl, 0.0);
+            v = max_violation(shapes, &ps, w_fabric, wl, check_gap);
         }
         (v < 1.5e-3).then_some((ps, wl))
     };
 
     let shrink_loop = |ps: &mut Vec<ExactPiece>, wl: &mut f64, tr0: f64, tr1: f64, dl: Instant| {
+        let check_gap = (gap - 0.001).max(0.0);
         let mut tr = tr0;
         while tr > tr1 && Instant::now() < dl {
             let cand = step_lp(ps, *wl, tr, true, None)
                 .and_then(|(c, cw)| {
-                    let v = max_violation(shapes, &c, w_fabric, cw, 0.0);
+                    let v = max_violation(shapes, &c, w_fabric, cw, check_gap);
                     if v < 1.5e-3 { Some((c, cw)) } else { fix_state(c, cw, dl) }
                 });
             match cand {

@@ -20,6 +20,8 @@ import argparse
 import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,6 +33,8 @@ import urllib.request
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+import httpx
 import uvicorn
 
 from executor import DEFAULT_BIN, MarkerJob, run_finals_nest_local
@@ -70,6 +74,8 @@ class NodeState:
     consecutive_failures: int = 0
     total_solve_sec: float = 0.0
     cooldown_until: float = 0.0
+    last_uptime_sec: int = 0
+    cached_input_hashes: set[str] = field(default_factory=set)
 
     def to_public_dict(self) -> dict[str, Any]:
         now = time.time()
@@ -125,6 +131,12 @@ class ClusterOrchestrator:
         self._total_retries = 0
         self._total_local_fallbacks = 0
         self._recent_errors: list[str] = []
+        # Persistent HTTP/1.1 Keep-Alive connection pool + automatic gzip response decoding
+        # (eliminates repeated TCP handshakes & slow-start over high-RTT Tailscale DERP relays!)
+        self._http = httpx.Client(
+            limits=httpx.Limits(max_connections=160, max_keepalive_connections=80, keepalive_expiry=55.0),
+            headers={"Accept-Encoding": "gzip"},
+        )
 
     # ------------------------------------------------------------------
     # Node Registry & Heartbeat Monitor
@@ -223,15 +235,19 @@ class ClusterOrchestrator:
             url = node.url
         t0 = time.perf_counter()
         try:
-            req = urllib.request.Request(f"{url}/health", method="GET")
-            with urllib.request.urlopen(req, timeout=2.5) as resp:
-                info = json.loads(resp.read().decode("utf-8"))
+            resp = self._http.get(f"{url}/health", timeout=4.5)
+            resp.raise_for_status()
+            info = resp.json()
             lat_ms = (time.perf_counter() - t0) * 1000.0
             now = time.time()
             with self._lock:
                 n = self._nodes.get(name)
                 if n is None:
                     return
+                up_s = int(info.get("uptime_sec") or 0)
+                if up_s < n.last_uptime_sec:
+                    n.cached_input_hashes.clear()
+                n.last_uptime_sec = up_s
                 n.host = str(info.get("host") or name)
                 n.os_name = str(info.get("os") or "unknown")
                 n.cpus = int(info.get("cpus") or 1)
@@ -274,16 +290,16 @@ class ClusterOrchestrator:
     # ------------------------------------------------------------------
 
     def _score_node(self, n: NodeState, eff_threads: int) -> float:
-        """Lower score = better candidate. Balances thread headroom, real OS CPU%,
-        external non-SPaDe CPU load, node priority (remote before local), and RTT latency."""
+        """Lower score = better candidate. Prioritizes balanced thread saturation across all
+        full-throttle nodes while guarding against heavily overloaded external workloads."""
         thread_util = (n.inflight_threads + eff_threads) / max(1, n.max_threads)
-        # Estimate external CPU load caused by owner's non-SPaDe applications
+        # Estimate external CPU load caused by non-SPaDe applications
         own_est_pct = 100.0 * (n.inflight_threads / max(1, n.cpus))
         ext_cpu_pct = max(0.0, n.cpu_pct - own_est_pct)
-        ext_penalty = 3.0 if ext_cpu_pct > 65.0 else (ext_cpu_pct / 100.0) * 0.45
-        cpu_term = (n.cpu_pct / 100.0) * 0.30
-        lat_term = min(1.0, n.latency_ms / 200.0) * 0.05
-        return (n.priority * 10.0) + (0.60 * thread_util) + cpu_term + ext_penalty + lat_term
+        ext_penalty = 2.5 if ext_cpu_pct > 75.0 else (ext_cpu_pct / 100.0) * 0.12
+        cpu_term = (n.cpu_pct / 100.0) * 0.10
+        lat_term = min(1.0, n.latency_ms / 400.0) * 0.02
+        return (n.priority * 10.0) + (1.20 * thread_util) + cpu_term + ext_penalty + lat_term
 
     def _acquire_best_node(
         self,
@@ -364,24 +380,74 @@ class ClusterOrchestrator:
                         self._recent_errors = self._recent_errors[-15:]
             self._cond.notify_all()
 
-    def _post_solve(self, url: str, payload: dict[str, Any], eff_threads: int) -> dict[str, Any]:
-        req_body = dict(payload)
-        req_body["threads"] = eff_threads
-        raw = json.dumps(req_body, separators=(",", ":")).encode("utf-8")
-        req = urllib.request.Request(
-            f"{url}/solve",
-            data=raw,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+    def _post_solve(
+        self,
+        node_name: str,
+        url: str,
+        payload: dict[str, Any],
+        eff_threads: int,
+        input_hash: str,
+    ) -> dict[str, Any]:
+        with self._lock:
+            n = self._nodes.get(node_name)
+            has_cached_inp = bool(n is not None and input_hash and input_hash in n.cached_input_hashes)
+
         time_sec = float(payload.get("time_sec", 5.0))
         timeout = max(35.0, time_sec * 3.0 + 25.0)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+
+        for send_full_input in ((False, True) if has_cached_inp else (True,)):
+            req_body = dict(payload)
+            req_body["threads"] = eff_threads
+            if input_hash:
+                req_body["input_hash"] = input_hash
+                if not send_full_input:
+                    req_body.pop("input", None)
+            raw = json.dumps(req_body, separators=(",", ":")).encode("utf-8")
+            if len(raw) > 512:
+                body_bytes = gzip.compress(raw, compresslevel=1)
+                headers = {
+                    "Content-Type": "application/json",
+                    "Content-Encoding": "gzip",
+                    "Accept-Encoding": "gzip",
+                }
+            else:
+                body_bytes = raw
+                headers = {
+                    "Content-Type": "application/json",
+                    "Accept-Encoding": "gzip",
+                }
+            resp = self._http.post(
+                f"{url}/solve",
+                content=body_bytes,
+                headers=headers,
+                timeout=timeout,
+            )
+            if resp.status_code == 409 and not send_full_input:
+                # Worker restarted or cache evicted -> resend immediately with full input attached
+                with self._lock:
+                    n = self._nodes.get(node_name)
+                    if n is not None:
+                        n.cached_input_hashes.discard(input_hash)
+                continue
+            resp.raise_for_status()
+            if input_hash and send_full_input:
+                with self._lock:
+                    n = self._nodes.get(node_name)
+                    if n is not None:
+                        if len(n.cached_input_hashes) >= 64:
+                            n.cached_input_hashes.clear()
+                        n.cached_input_hashes.add(input_hash)
+            return resp.json()
+        raise RuntimeError("input cache retry exhausted")
 
     def dispatch_one(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             self._total_dispatched += 1
+
+        input_hash = ""
+        if "input" in payload and payload["input"] is not None:
+            inp_raw = json.dumps(payload["input"], separators=(",", ":"), sort_keys=False).encode("utf-8")
+            input_hash = hashlib.sha256(inp_raw).hexdigest()[:24]
 
         want_threads = max(1, int(payload.get("threads", 1)))
         exclude: set[str] = set()
@@ -396,7 +462,7 @@ class ClusterOrchestrator:
             name, url, eff_th = picked
             t0 = time.perf_counter()
             try:
-                data = self._post_solve(url, payload, eff_th)
+                data = self._post_solve(name, url, payload, eff_th, input_hash)
                 elapsed = time.perf_counter() - t0
                 self._release_node(name, eff_th, ok=True, solve_sec=elapsed)
                 data["worker"] = name
@@ -426,6 +492,8 @@ class ClusterOrchestrator:
             stale_sec=payload.get("stale_sec"),
             profile=payload.get("profile"),
             symmetry=payload.get("symmetry"),
+            min_gap_mm=float(payload.get("min_gap_mm") or 0.0),
+            warm_step=payload.get("warm_step"),
         )
         res = run_finals_nest_local(
             json.dumps(payload["input"], separators=(",", ":")),
@@ -550,6 +618,100 @@ def api_health() -> dict[str, Any]:
 @app.get("/status")
 def api_status() -> dict[str, Any]:
     return orchestrator.status_snapshot()
+
+
+_MONITOR_HTML = """<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPaDe Cluster Monitor (Port 8700)</title>
+<style>
+  :root{--bg:#0b1020;--card:#121931;--bd:#233056;--txt:#e6ecff;--mut:#8fa0c9;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--acc:#38bdf8;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;padding:18px}
+  .top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+  h1{margin:0;font-size:16px;letter-spacing:.3px}
+  .btn{background:#1b264a;border:1px solid var(--bd);color:var(--txt);padding:5px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--acc)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px}
+  .k{color:var(--mut);font-size:11px;text-transform:uppercase}.v{font-size:20px;font-weight:700;margin-top:2px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--bd);border-radius:8px;overflow:hidden}
+  th,td{padding:8px 10px;border-bottom:1px solid #1b2546;text-align:left;white-space:nowrap}
+  th{color:var(--mut);font-size:11px;text-transform:uppercase;background:#0f162c}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+  .online{background:var(--ok)}.degraded{background:var(--warn)}.offline,.unknown{background:var(--err)}
+  .bar{width:110px;height:8px;background:#1e2948;border-radius:4px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}
+  .fill{height:100%;background:linear-gradient(90deg,#38bdf8,#22c55e)}
+  .fill.hot{background:linear-gradient(90deg,#f59e0b,#ef4444)}
+  .mut{color:var(--mut)} .errbox{margin-top:12px;background:#1f1220;border:1px solid #5c2436;border-radius:8px;padding:10px;font-size:12px;color:#fda4af}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>SPaDe Worker Observer · Orchestrator :8700 <span id="stamp" class="mut" style="font-weight:400;font-size:12px"></span></h1>
+  <div>
+    <button class="btn" id="pauseBtn" onclick="togglePause()">Tạm dừng</button>
+    <button class="btn" onclick="tick()">Làm mới</button>
+  </div>
+</div>
+<div class="grid">
+  <div class="card"><div class="k">Nodes Online</div><div class="v" id="gNodes">-</div></div>
+  <div class="card"><div class="k">Luồng đang chạy</div><div class="v" id="gTh">-</div></div>
+  <div class="card"><div class="k">CPU Trung bình</div><div class="v" id="gCpu">-</div></div>
+  <div class="card"><div class="k">Đã phân phối</div><div class="v" id="gDisp">-</div></div>
+  <div class="card"><div class="k">Retry / Fallback</div><div class="v" id="gErr">-</div></div>
+</div>
+<table>
+  <thead><tr><th>Node</th><th>Trạng thái</th><th>OS</th><th>Prio</th><th>Luồng (Active/Max)</th><th>CPU%</th><th>RAM trống</th><th>RTT</th><th>Done / Fail</th><th>TB/job</th><th>URL</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div id="errBox" class="errbox" style="display:none"></div>
+<script>
+let paused=false;
+function togglePause(){paused=!paused;document.getElementById('pauseBtn').textContent=paused?'Tiếp tục':'Tạm dừng';}
+function pct(a,b){return b>0?Math.min(100,Math.round(a*100/b)):0;}
+async function tick(){
+  try{
+    const r=await fetch('/status',{cache:'no-store'}); const d=await r.json();
+    document.getElementById('stamp').textContent='· '+new Date().toLocaleTimeString()+' (uptime '+Math.round(d.uptime_sec)+'s)';
+    document.getElementById('gNodes').textContent=d.online_nodes+' / '+d.total_nodes;
+    document.getElementById('gTh').textContent=d.total_inflight_threads+' / '+d.total_max_threads+' T';
+    document.getElementById('gCpu').textContent=d.avg_cpu_pct.toFixed(1)+'%';
+    document.getElementById('gDisp').textContent=d.total_dispatched;
+    document.getElementById('gErr').textContent=d.total_retries+' / '+d.total_local_fallbacks;
+    const tb=document.getElementById('rows');
+    tb.innerHTML=d.nodes.map(n=>{
+      const tp=pct(n.inflight_threads,n.max_threads), cp=Math.min(100,Math.round(n.cpu_pct));
+      const ram=n.ram_total_mb?Math.round(n.ram_free_mb/1024*10)/10+' / '+Math.round(n.ram_total_mb/1024*10)/10+' GB':'-';
+      const rtt=n.latency_ms>0?n.latency_ms.toFixed(1)+'ms':'-';
+      return '<tr><td><b>'+n.name+'</b></td>'
+        +'<td><span class="dot '+n.status+'"></span>'+n.status+'</td>'
+        +'<td class="mut">'+n.os+'</td>'
+        +'<td>'+n.priority+'</td>'
+        +'<td><span class="bar"><span class="fill'+(tp>=85?' hot':'')+'" style="width:'+tp+'%"></span></span>'+n.inflight_threads+'/'+n.max_threads+' <span class="mut">('+n.cpus+'c)</span></td>'
+        +'<td><span class="bar" style="width:70px"><span class="fill'+(cp>=80?' hot':'')+'" style="width:'+cp+'%"></span></span>'+n.cpu_pct.toFixed(1)+'%</td>'
+        +'<td>'+ram+'</td><td>'+rtt+'</td>'
+        +'<td>'+n.completed_jobs+' / <span style="color:'+(n.failed_jobs?'#ef4444':'#8fa0c9')+'">'+n.failed_jobs+'</span></td>'
+        +'<td>'+(n.avg_solve_sec?n.avg_solve_sec.toFixed(1)+'s':'-')+'</td>'
+        +'<td class="mut">'+n.url+'</td></tr>';
+    }).join('');
+    const eb=document.getElementById('errBox');
+    if(d.recent_errors&&d.recent_errors.length){eb.style.display='block';eb.innerHTML='<b>Recent Errors:</b><br>'+d.recent_errors.slice(-5).join('<br>');}
+    else{eb.style.display='none';}
+  }catch(e){document.getElementById('stamp').textContent='· Mất kết nối Orchestrator';}
+}
+tick();
+setInterval(()=>{if(!paused)tick();},1500);
+</script>
+</body>
+</html>"""
+
+
+@app.get("/monitor", response_class=HTMLResponse)
+def api_monitor() -> HTMLResponse:
+    """Standalone zero-overhead Worker Observer page hosted on Orchestrator (:8700/monitor)."""
+    return HTMLResponse(content=_MONITOR_HTML)
 
 
 @app.post("/nodes")

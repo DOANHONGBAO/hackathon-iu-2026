@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Plus, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { Check, Plus, Trash2, Users, X } from 'lucide-react';
 import type { MainTab, TeamConfig } from '../types';
 
 interface HeaderProps {
@@ -8,7 +8,6 @@ interface HeaderProps {
   team: TeamConfig;
   onSaveTeam: (cfg: TeamConfig) => Promise<void>;
   serverOnline: boolean;
-  cpuCount: number;
 }
 
 export function Header({
@@ -17,10 +16,8 @@ export function Header({
   team,
   onSaveTeam,
   serverOnline,
-  cpuCount,
 }: HeaderProps) {
   const [teamModalOpen, setTeamModalOpen] = useState(false);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [draftTeam, setDraftTeam] = useState<TeamConfig>(team);
   const [savingTeam, setSavingTeam] = useState(false);
 
@@ -42,7 +39,7 @@ export function Header({
   return (
     <>
       <header className="h-12 shrink-0 border-b border-[#E4E4E7] bg-white px-4 flex items-center justify-between gap-3 select-none">
-        {/* Left: Minimal geometric logo + SPaDe Cutting Plan + subtle Final 2026 badge */}
+        {/* Left: Minimal geometric logo + App Name */}
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#0F172A] text-white">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -52,11 +49,8 @@ export function Header({
               <line x1="1.5" y1="12.5" x2="7.5" y2="12.5" stroke="currentColor" strokeWidth="1.5" />
             </svg>
           </div>
-          <span className="truncate text-[13px] font-semibold tracking-tight text-[#0F172A]">
+          <span className="truncate text-[15px] font-bold tracking-tight text-[#0F172A]">
             SPaDe Cutting Plan
-          </span>
-          <span className="hidden sm:inline-flex shrink-0 rounded border border-[#E4E4E7] bg-[#F4F5F7] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#64748B]">
-            Final 2026
           </span>
         </div>
 
@@ -71,10 +65,10 @@ export function Header({
             role="tab"
             aria-selected={activeTab === 'cutting_plan'}
             onClick={() => onTabChange('cutting_plan')}
-            className={`rounded-[4px] px-3 py-1 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`rounded-[4px] px-3.5 py-1 text-[13px] font-semibold cursor-pointer whitespace-nowrap ${
               activeTab === 'cutting_plan'
                 ? 'bg-[#0F172A] text-white'
-                : 'text-[#64748B] hover:text-[#0F172A]'
+                : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
             Lập Kế hoạch Cắt
@@ -83,49 +77,35 @@ export function Header({
             type="button"
             role="tab"
             aria-selected={activeTab === 'single_marker'}
+            title="Yêu cầu phụ 1.3: Giác riêng 1 sơ đồ khi đã nhập sẵn hoặc để phần mềm gợi ý số bộ từng size"
             onClick={() => onTabChange('single_marker')}
-            className={`rounded-[4px] px-3 py-1 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`rounded-[4px] px-3.5 py-1 text-[13px] font-semibold cursor-pointer whitespace-nowrap ${
               activeTab === 'single_marker'
                 ? 'bg-[#0F172A] text-white'
-                : 'text-[#64748B] hover:text-[#0F172A]'
+                : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
-            Giác theo Tỷ lệ Cỡ
+            Giác 1 Sơ đồ
           </button>
         </div>
 
-        {/* Right: Team badge + Responsible AI shield icon + live status dot */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Right: Team info button (only show offline warning if backend disconnects) */}
+        <div className="flex shrink-0 items-center gap-2">
+          {!serverOnline && (
+            <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#DC2626]/30 bg-[#FEF2F2] px-2 text-[11px] font-medium text-[#DC2626]">
+              <span className="h-2 w-2 rounded-full bg-[#DC2626]" />
+              Mất kết nối máy chủ
+            </span>
+          )}
           <button
             type="button"
             onClick={openTeamModal}
-            title="Chỉnh sửa thông tin đội thi"
+            title="Xem / chỉnh sửa họ tên & MSSV thành viên đội thi"
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#334155] hover:bg-[#F4F5F7] hover:text-[#0F172A] transition-colors cursor-pointer"
           >
             <Users className="h-3.5 w-3.5 text-[#64748B]" />
-            <span className="hidden sm:inline">{team.team_name}</span>
+            <span>{team.team_name}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setAiModalOpen(true)}
-            title="Minh bạch AI & Tuân thủ (Responsible AI)"
-            aria-label="Minh bạch AI & Tuân thủ"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#E4E4E7] bg-white px-2 text-xs font-medium text-[#334155] hover:bg-[#F4F5F7] hover:text-[#0F172A] transition-colors cursor-pointer"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" />
-            <span className="hidden xl:inline">Minh bạch AI</span>
-          </button>
-
-          <div
-            title={serverOnline ? `Backend Online · ${cpuCount} CPU cores · Rust SPaDe SIMD` : 'Mất kết nối backend'}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#E4E4E7] bg-white px-2 font-mono text-[11px] text-[#475569] tabular-nums"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${serverOnline ? 'bg-[#059669]' : 'bg-[#DC2626]'}`}
-            />
-            <span className="hidden md:inline">{serverOnline ? `${cpuCount}T` : 'Off'}</span>
-          </div>
         </div>
       </header>
 
@@ -244,71 +224,6 @@ export function Header({
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>Lưu</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Responsible AI Modal */}
-      {aiModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-[1px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setAiModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-xl rounded-lg border border-[#E4E4E7] bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E4E4E7] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#059669]" />
-                <h3 className="text-sm font-semibold text-[#0F172A]">
-                  Minh bạch AI &amp; Tuân thủ (Responsible AI)
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAiModalOpen(false)}
-                className="rounded p-1 text-[#64748B] hover:bg-[#F4F5F7] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-4 text-xs leading-relaxed text-[#334155]">
-              <div>
-                <div className="font-semibold text-[#0F172A]">
-                  1. Thuật toán tối ưu toán học minh bạch &amp; kiểm chứng được
-                </div>
-                <p className="mt-1">
-                  Hệ thống sử dụng <strong>Quy hoạch nguyên hỗn hợp (MILP · SciPy HiGHS)</strong> kết hợp
-                  lõi giác sơ đồ hình học <strong>Rust SPaDe (Sparrow + jagua-rs SIMD)</strong> tìm cực tiểu
-                  chiều dài sơ đồ, sau đó hậu kiểm độc lập bằng <strong>Validator float64 (ε = 0.01 mm)</strong>.
-                </p>
-              </div>
-              <div>
-                <div className="font-semibold text-[#0F172A]">
-                  2. Bảo mật dữ liệu rập cục bộ 100%
-                </div>
-                <p className="mt-1">
-                  Mọi file rập thiết kế và đơn hàng được xử lý hoàn toàn cục bộ trên máy chủ nội bộ, không gửi
-                  dữ liệu ra bên ngoài và không sử dụng để huấn luyện mô hình bên thứ ba.
-                </p>
-              </div>
-              <div>
-                <div className="font-semibold text-[#0F172A]">3. Giấy phép mã nguồn mở</div>
-                <p className="mt-1 font-mono text-[11px] text-[#64748B]">
-                  Sparrow 0.3.0 (MIT) · jagua-rs 2.0.0 (MPL-2.0) · SciPy/HiGHS (BSD/MIT) · Shapely (BSD) ·
-                  FastAPI (MIT) · React &amp; Tailwind CSS (MIT).
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end border-t border-[#E4E4E7] bg-[#FAFAFA] px-4 py-2.5">
-              <button
-                type="button"
-                onClick={() => setAiModalOpen(false)}
-                className="h-8 rounded-md bg-[#0F172A] px-3.5 text-xs font-semibold text-white hover:bg-[#1E293B] cursor-pointer"
-              >
-                Đã hiểu
               </button>
             </div>
           </div>

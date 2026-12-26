@@ -35,6 +35,8 @@ class MarkerJob:
     stale_sec: float | None = None
     profile: str | None = None
     symmetry: str | None = None
+    min_gap_mm: float = 0.0
+    warm_step: float | None = None
 
 
 @dataclass
@@ -92,6 +94,10 @@ def run_finals_nest_local(
             cmd += ["--profile", str(job.profile)]
         if job.symmetry:
             cmd += ["--symmetry", str(job.symmetry)]
+        if job.min_gap_mm and job.min_gap_mm > 0.0:
+            cmd += ["--min-gap", f"{float(job.min_gap_mm):.4f}"]
+        if job.warm_step is not None and 0.0 < float(job.warm_step) < 0.2:
+            cmd += ["--warm-step", f"{float(job.warm_step):.5f}"]
 
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
         telem = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -152,6 +158,8 @@ class LocalExecutor(MarkerExecutor):
                 stale_sec=j.stale_sec,
                 profile=j.profile,
                 symmetry=j.symmetry,
+                min_gap_mm=j.min_gap_mm,
+                warm_step=j.warm_step,
             )
             return run_finals_nest_local(inp_str, eff, self.bin_path)
 
@@ -231,6 +239,8 @@ class HttpClusterExecutor(MarkerExecutor):
             "stale_sec": job.stale_sec,
             "profile": job.profile,
             "symmetry": job.symmetry,
+            "min_gap_mm": job.min_gap_mm,
+            "warm_step": job.warm_step,
         }, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             f"{url}/solve",
@@ -290,6 +300,8 @@ class HttpClusterExecutor(MarkerExecutor):
                     stale_sec=job.stale_sec,
                     profile=job.profile,
                     symmetry=job.symmetry,
+                    min_gap_mm=job.min_gap_mm,
+                    warm_step=job.warm_step,
                 )
                 return run_finals_nest_local(inp_str, eff, self.local_fallback.bin_path)
 
@@ -371,6 +383,8 @@ class OrchestratorClient(MarkerExecutor):
             "stale_sec": job.stale_sec,
             "profile": job.profile,
             "symmetry": job.symmetry,
+            "min_gap_mm": job.min_gap_mm,
+            "warm_step": job.warm_step,
         }, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             f"{self.base_url}/dispatch",

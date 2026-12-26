@@ -57,6 +57,10 @@ def make_handler(bin_path: str, slots: int, threads_per_slot: int):
                     locked=req.get("locked"),
                     stitch_blocks=req.get("stitch_blocks"),
                     stale_sec=req.get("stale_sec"),
+                    profile=req.get("profile"),
+                    symmetry=req.get("symmetry"),
+                    min_gap_mm=float(req.get("min_gap_mm") or 0.0),
+                    warm_step=req.get("warm_step"),
                 )
                 res = run_finals_nest_local(
                     json.dumps(req["input"], separators=(",", ":")),
