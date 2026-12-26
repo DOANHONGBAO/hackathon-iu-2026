@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# SPaDe Distributed Cluster Manager — Full 8-Node Cluster (84T total: 80T remote + 4T host reserve)
+# SPaDe Distributed Cluster Manager — Full 9-Node Cluster (86T total: 82T remote + 4T host reserve)
 # Host (worker-local, 6T) keeps 2T free for Web + Planner + Orchestrator (4T reserve worker, priority=1).
+# worker-8 (Dell-Vostro-3500, 2C/4T) keeps 1 physical core (2T) free for user (max_threads=2, nice -n 10).
 # Remote nodes run full CPU threads (priority=0). All nodes use Tailscale IPs + auto SSH-tunnel fallback.
 set -euo pipefail
 
@@ -14,7 +15,7 @@ WIN_BIN_DIR="${REPO_ROOT}/solver/target/win-release"
 LOG_DIR="${REPO_ROOT}/.cluster_logs"
 mkdir -p "${LOG_DIR}"
 
-# All 8 nodes (Tailscale IPs avoid MagicDNS timeout)
+# All 9 nodes (Tailscale IPs avoid MagicDNS timeout)
 WORKER7_SSH="user@100.64.0.17"
 WORKER7_IP="100.64.0.17"
 WORKER7_THREADS="${WORKER7_THREADS:-16}"
@@ -34,6 +35,11 @@ STATIC_SSH="user@100.64.0.16"
 STATIC_IP="100.64.0.16"
 STATIC_THREADS="${STATIC_THREADS:-4}"
 STATIC_TUNNEL_PORT="18769"
+
+WORKER8_SSH="user@100.64.0.18"
+WORKER8_IP="100.64.0.18"
+WORKER8_THREADS="${WORKER8_THREADS:-2}"
+WORKER8_TUNNEL_PORT="18772"
 
 MSI_SSH="user@100.64.0.14"
 MSI_IP="100.64.0.14"
@@ -76,6 +82,7 @@ deploy_linux_node() {
   local ip="$2"
   local name="$3"
   local threads="$4"
+  local nice_prefix="${5:-}"
   if ! check_idle_before_replace "${name}" "${ip}"; then
     return 0
   fi
@@ -83,7 +90,7 @@ deploy_linux_node() {
   ssh "${SSH_OPTS[@]}" "${ssh_target}" "mkdir -p ~/spade-worker && (pkill -x finals-worker || true) && sleep 0.25"
   scp -q "${SSH_OPTS[@]}" "${LINUX_BIN_DIR}/finals-nest" "${LINUX_BIN_DIR}/finals-worker" "${ssh_target}:~/spade-worker/"
   ssh "${SSH_OPTS[@]}" "${ssh_target}" \
-    "chmod +x ~/spade-worker/finals-nest ~/spade-worker/finals-worker && setsid -f ~/spade-worker/finals-worker --host 0.0.0.0 --port 8765 --max-threads ${threads} --name ${name} > ~/spade-worker/worker.log 2>&1 < /dev/null"
+    "chmod +x ~/spade-worker/finals-nest ~/spade-worker/finals-worker && setsid -f ${nice_prefix} ~/spade-worker/finals-worker --host 0.0.0.0 --port 8765 --max-threads ${threads} --name ${name} > ~/spade-worker/worker.log 2>&1 < /dev/null"
 }
 
 deploy_windows_node() {
@@ -199,6 +206,7 @@ case "${cmd}" in
     deploy_linux_node "${WORKER7_SSH}" "${WORKER7_IP}" "worker-7" "${WORKER7_THREADS}" &
     deploy_linux_node "${WORKER1_SSH}" "${WORKER1_IP}" "worker-1" "${WORKER1_THREADS}" &
     deploy_linux_node "${STATIC_SSH}" "${STATIC_IP}" "static" "${STATIC_THREADS}" &
+    deploy_linux_node "${WORKER8_SSH}" "${WORKER8_IP}" "worker-8" "${WORKER8_THREADS}" "nice -n 10" &
     deploy_windows_node "${WORKER3_SSH}" "${WORKER3_IP}" "worker-3" "${WORKER3_THREADS}" &
     deploy_windows_node "${MSI_SSH}" "${MSI_IP}" "msi" "${MSI_THREADS}" &
     deploy_windows_node "${DESKTOP_SSH}" "${DESKTOP_IP}" "desktop" "${DESKTOP_THREADS}" &
@@ -210,6 +218,7 @@ case "${cmd}" in
     WORKER1_URL="$(ensure_node_reachability worker-1 "${WORKER1_IP}" "${WORKER1_SSH}" "${WORKER1_TUNNEL_PORT}" 0 || true)"
     WORKER3_URL="$(ensure_node_reachability worker-3 "${WORKER3_IP}" "${WORKER3_SSH}" "${WORKER3_TUNNEL_PORT}" 0 || true)"
     STATIC_URL="$(ensure_node_reachability static "${STATIC_IP}" "${STATIC_SSH}" "${STATIC_TUNNEL_PORT}" 0 || true)"
+    WORKER8_URL="$(ensure_node_reachability worker-8 "${WORKER8_IP}" "${WORKER8_SSH}" "${WORKER8_TUNNEL_PORT}" 0 || true)"
     MSI_URL="$(ensure_node_reachability msi "${MSI_IP}" "${MSI_SSH}" "${MSI_TUNNEL_PORT}" 0 || true)"
     DESKTOP_URL="$(ensure_node_reachability desktop "${DESKTOP_IP}" "${DESKTOP_SSH}" "${DESKTOP_TUNNEL_PORT}" 0 || true)"
     WORKER5_URL="$(ensure_node_reachability worker-5 "${WORKER5_IP}" "${WORKER5_SSH}" "${WORKER5_TUNNEL_PORT}" 0 || true)"
@@ -223,6 +232,7 @@ case "${cmd}" in
     {"name": "desktop", "url": "${DESKTOP_URL}", "priority": 0, "enabled": true},
     {"name": "worker-5", "url": "${WORKER5_URL}", "priority": 0, "enabled": true},
     {"name": "static", "url": "${STATIC_URL}", "priority": 0, "enabled": true},
+    {"name": "worker-8", "url": "${WORKER8_URL}", "priority": 0, "enabled": true},
     {"name": "worker-local", "url": "http://127.0.0.1:8765", "priority": 1, "enabled": true}
   ]
 }
@@ -237,6 +247,7 @@ JSONEOF
     WORKER1_URL="$(ensure_node_reachability worker-1 "${WORKER1_IP}" "${WORKER1_SSH}" "${WORKER1_TUNNEL_PORT}" 0 || true)"
     WORKER3_URL="$(ensure_node_reachability worker-3 "${WORKER3_IP}" "${WORKER3_SSH}" "${WORKER3_TUNNEL_PORT}" 0 || true)"
     STATIC_URL="$(ensure_node_reachability static "${STATIC_IP}" "${STATIC_SSH}" "${STATIC_TUNNEL_PORT}" 0 || true)"
+    WORKER8_URL="$(ensure_node_reachability worker-8 "${WORKER8_IP}" "${WORKER8_SSH}" "${WORKER8_TUNNEL_PORT}" 0 || true)"
     MSI_URL="$(ensure_node_reachability msi "${MSI_IP}" "${MSI_SSH}" "${MSI_TUNNEL_PORT}" 0 || true)"
     DESKTOP_URL="$(ensure_node_reachability desktop "${DESKTOP_IP}" "${DESKTOP_SSH}" "${DESKTOP_TUNNEL_PORT}" 0 || true)"
     WORKER5_URL="$(ensure_node_reachability worker-5 "${WORKER5_IP}" "${WORKER5_SSH}" "${WORKER5_TUNNEL_PORT}" 0 || true)"
@@ -248,6 +259,7 @@ JSONEOF
     register_or_update "desktop" "${DESKTOP_URL}" 0
     register_or_update "worker-5" "${WORKER5_URL}" 0
     register_or_update "static" "${STATIC_URL}" 0
+    register_or_update "worker-8" "${WORKER8_URL}" 0
     register_or_update "worker-local" "http://127.0.0.1:8765" 1
     sleep 1.2
     print_status
@@ -256,10 +268,10 @@ JSONEOF
     echo "[stop] Stopping Orchestrator, tunnels, and workers..."
     pkill -f "orchestrator.py --port ${ORCH_PORT}" 2>/dev/null || true
     pkill -x finals-worker 2>/dev/null || true
-    for tp in "${WORKER7_TUNNEL_PORT}" "${WORKER1_TUNNEL_PORT}" "${WORKER3_TUNNEL_PORT}" "${STATIC_TUNNEL_PORT}" "${MSI_TUNNEL_PORT}" "${DESKTOP_TUNNEL_PORT}" "${WORKER5_TUNNEL_PORT}"; do
+    for tp in "${WORKER7_TUNNEL_PORT}" "${WORKER1_TUNNEL_PORT}" "${WORKER3_TUNNEL_PORT}" "${STATIC_TUNNEL_PORT}" "${WORKER8_TUNNEL_PORT}" "${MSI_TUNNEL_PORT}" "${DESKTOP_TUNNEL_PORT}" "${WORKER5_TUNNEL_PORT}"; do
       pkill -f "127.0.0.1:${tp}:127.0.0.1:8765" 2>/dev/null || true
     done
-    for t in "${WORKER7_SSH}" "${WORKER1_SSH}" "${STATIC_SSH}"; do
+    for t in "${WORKER7_SSH}" "${WORKER1_SSH}" "${STATIC_SSH}" "${WORKER8_SSH}"; do
       ssh "${SSH_OPTS[@]}" "${t}" "pkill -x finals-worker || true" 2>/dev/null &
     done
     for t in "${WORKER3_SSH}" "${MSI_SSH}" "${DESKTOP_SSH}" "${WORKER5_SSH}"; do
