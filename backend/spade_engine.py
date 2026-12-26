@@ -444,6 +444,7 @@ def nest_one_marker_direct(
     symmetry: str | None = "mix",
     min_gap_mm: float = 0.0,
     warm_step: float | None = None,
+    stale_sec: float | None = None,
 ) -> dict[str, Any]:
     """Thread-safe single-marker invocation for barrier-free async LP-pricing loops.
 
@@ -465,7 +466,7 @@ def nest_one_marker_direct(
         seed=int(seed),
         piece_angles=pa,
         stitch_blocks=stitch_blocks,
-        stale_sec=max(4.0, float(time_sec) * 0.55) if float(time_sec) >= 15.0 else None,
+        stale_sec=stale_sec,
         profile=profile,
         symmetry=symmetry,
         min_gap_mm=gap_mm,
@@ -608,7 +609,7 @@ def nest_markers_batch(
                 seed=int(seed + seed_offset + idx * 17),
                 piece_angles=pa,
                 stitch_blocks=stitch_map[rt] if has_stitch else None,
-                stale_sec=max(4.0, job_t * 0.55) if job_t >= 15.0 else None,
+                stale_sec=None,
                 profile=profile,
                 symmetry=symmetry,
                 min_gap_mm=gap_mm,

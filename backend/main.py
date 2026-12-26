@@ -316,7 +316,9 @@ async def api_plan_run(request: Request) -> JSONResponse:
         "dataset_name": dataset_name,
         "direction_mode": direction_mode,
         "started_at": time.time(),
+        "started_mono": time.monotonic(),
         "finished_at": None,
+        "finished_mono": None,
         "input": inp,
         "result": None,
         "live_best": None,
@@ -363,12 +365,14 @@ async def api_plan_run(request: Request) -> JSONResponse:
                 job_rec["percent"] = 100
                 job_rec["result"] = res
                 job_rec["finished_at"] = time.time()
+                job_rec["finished_mono"] = time.monotonic()
         except Exception as exc:
             with _JOBS_LOCK:
                 job_rec["status"] = "failed"
                 job_rec["error"] = str(exc)
                 job_rec["message"] = f"Lỗi: {exc}"
                 job_rec["finished_at"] = time.time()
+                job_rec["finished_mono"] = time.monotonic()
 
     threading.Thread(target=_worker, name=f"worker-{job_id}", daemon=True).start()
     return JSONResponse(status_code=202, content={"job_id": job_id, "status": "running"})
@@ -394,8 +398,9 @@ def api_plan_status(job_id: str) -> dict[str, Any]:
         rec = _JOBS.get(job_id)
         if rec is None:
             raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ '{job_id}'.")
-        end_t = rec["finished_at"] or time.time()
-        elapsed = max(0.0, end_t - rec["started_at"])
+        end_m = rec.get("finished_mono") or time.monotonic()
+        start_m = rec.get("started_mono") or end_m
+        elapsed = max(0.0, end_m - start_m)
         return {
             "job_id": rec["job_id"],
             "status": rec["status"],
