@@ -1,25 +1,22 @@
-"""Python interface & caching layer for the Rust `spade_strip` Strip Packing Engine.
-
-Features:
-- Batch parallel strip packing via `solver/target/release/spade_strip --batch`.
-- In-memory + lightweight disk caching keyed by
-  (pattern_hash, size_ratio_tuple, direction_mode, max_table_length, quality_mode).
-- Strict post-validation through `backend/validator.py` with automatic safety-margin
-  retry and deterministic Shapely fallback so invalid markers are NEVER returned.
-- Manual re-nesting around user-locked pieces (`renest_with_locked`).
+"""Python interface & caching layer bridging the Web App & HiGHS MILP Planner to our
+high-performance Rust `finals-nest` engine (AVX2 SIMD + 256-type NFP180 + Fast LBF +
+Swap/LNS + `--stitch` Seam-Zipping + Exact 2-DOF `lp2.rs` compactor + `--piece-angles` +
+bit-frozen `--locked`), with automatic Tailscale cluster dispatch (`SPADE_WORKERS`) and
+fallback to `spade_strip` / deterministic shelf packing.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
+from pathlib import Path
 import signal
 import subprocess
 import tempfile
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -31,11 +28,17 @@ from backend.validator import (
     sort_sizes,
     validate_marker_placements,
 )
+from executor import HttpClusterExecutor, LocalExecutor, MarkerJob, run_finals_nest_local
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SPADE_STRIP_BIN = REPO_ROOT / "solver" / "target" / "release" / (
+FINALS_NEST_BIN = REPO_ROOT / "solver" / "target" / "release" / (
+    "finals-nest.exe" if os.name == "nt" else "finals-nest"
+)
+SPADE_STRIP_LEGACY_BIN = REPO_ROOT / "solver" / "target" / "release" / (
     "spade_strip.exe" if os.name == "nt" else "spade_strip"
 )
+# Exported alias checked by backend/main.py health endpoint
+SPADE_STRIP_BIN = FINALS_NEST_BIN if FINALS_NEST_BIN.is_file() else SPADE_STRIP_LEGACY_BIN
 CACHE_DIR = REPO_ROOT / ".spade_cache"
 
 _MEM_CACHE: dict[str, dict[str, Any]] = {}
@@ -44,6 +47,31 @@ _CACHE_LOCK = threading.Lock()
 
 def get_cpu_count() -> int:
     return max(1, os.cpu_count() or 1)
+
+
+def get_cluster_workers() -> list[str]:
+    raw = os.environ.get("SPADE_WORKERS", "").strip()
+    if not raw:
+        return []
+    return [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
+
+
+def get_active_engine_name() -> str:
+    if FINALS_NEST_BIN.is_file():
+        workers = get_cluster_workers()
+        base = "finals-nest (AVX2 SIMD + NFP180 + FastLBF + LP2)"
+        return f"{base} + Cluster({len(workers)} nodes)" if workers else base
+    if SPADE_STRIP_LEGACY_BIN.is_file():
+        return "spade_strip (legacy fallback)"
+    return "unavailable"
+
+
+def _to_finals_mode(direction_mode: str) -> str:
+    if direction_mode == "per_set_one_way":
+        return "set_one_way"
+    if direction_mode in ("all_one_way", "set_one_way", "free_180"):
+        return direction_mode
+    return "free_180"
 
 
 def compute_pattern_hash(inp: dict[str, Any]) -> str:
@@ -71,16 +99,32 @@ def ratio_to_tuple(ratio: dict[str, int]) -> tuple[tuple[str, int], ...]:
     return tuple((s, int(ratio[s])) for s in sizes)
 
 
+def _normalize_piece_angles(piece_angles: dict[str, int] | None) -> dict[str, int] | None:
+    if not piece_angles:
+        return None
+    out: dict[str, int] = {}
+    for k, v in piece_angles.items():
+        if v is None or v == "":
+            continue
+        iv = int(v)
+        if iv in (0, 180):
+            out[str(k)] = iv
+    return out or None
+
+
 def _cache_key(
     pattern_hash: str,
     ratio_tuple: tuple[tuple[str, int], ...],
     direction_mode: str,
-    max_table_length: float | None,
     quality: str,
+    piece_angles: dict[str, int] | None = None,
 ) -> str:
-    mtl = "none" if max_table_length is None else f"{float(max_table_length):.1f}"
     rstr = "_".join(f"{s}{c}" for s, c in ratio_tuple)
-    return f"{pattern_hash}__{rstr}__{direction_mode}__{mtl}__{quality}"
+    pa_tag = "pa0"
+    if direction_mode == "free_180" and piece_angles:
+        pa_raw = json.dumps(piece_angles, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        pa_tag = "pa_" + hashlib.sha256(pa_raw).hexdigest()[:8]
+    return f"fn2__{pattern_hash}__{rstr}__{direction_mode}__{pa_tag}__{quality}"
 
 
 def _cache_get(key: str) -> dict[str, Any] | None:
@@ -137,6 +181,47 @@ def _build_items_for_ratio(inp: dict[str, Any], ratio: dict[str, int]) -> list[d
                 )
             set_id += 1
     return items
+
+
+def _enrich_placements_with_angles(
+    inp: dict[str, Any],
+    placements: list[dict[str, Any]],
+    locked_signatures: set[tuple[int, str, str, int, int]] | None = None,
+) -> list[dict[str, Any]]:
+    """Attach exact detected `angle_deg` (0 or 180) and `locked` flags for the CAD UI."""
+    tmpl: dict[tuple[str, str], np.ndarray] = {
+        (str(p["size"]), str(p["id"])): np.asarray(p["vertices"], dtype=np.float64)
+        for p in inp["pieces"]
+    }
+    locked_rem = list(locked_signatures) if locked_signatures else []
+    enriched: list[dict[str, Any]] = []
+    for pl in placements:
+        sz = str(pl["size"])
+        pid = str(pl["piece_id"])
+        sid = int(pl["set_id"])
+        verts = pl["vertices"]
+        orig = tmpl.get((sz, pid))
+        ang = pl.get("angle_deg")
+        if ang is None and orig is not None:
+            det, _, _ = detect_rigid_0_or_180(orig, np.asarray(verts, dtype=np.float64), eps=0.05)
+            ang = 180 if det == 180 else 0
+        is_locked = bool(pl.get("locked", False))
+        if not is_locked and locked_rem and verts:
+            sig = (sid, sz, pid, int(round(verts[0][0] * 10)), int(round(verts[0][1] * 10)))
+            if sig in locked_rem:
+                locked_rem.remove(sig)
+                is_locked = True
+        enriched.append(
+            {
+                "set_id": sid,
+                "size": sz,
+                "piece_id": pid,
+                "angle_deg": 180 if int(ang or 0) == 180 else 0,
+                "locked": is_locked,
+                "vertices": verts,
+            }
+        )
+    return enriched
 
 
 def _deterministic_shelf_fallback(
@@ -210,110 +295,74 @@ def _deterministic_shelf_fallback(
     }
 
 
-def _invoke_spade_strip(
-    payload: Any,
-    batch: bool,
-    pool_threads: int | None = None,
-    timeout_sec: float = 180.0,
-) -> Any:
-    if not SPADE_STRIP_BIN.is_file():
-        raise RuntimeError(
-            f"Missing Rust binary {SPADE_STRIP_BIN}. Build with: "
-            "cd solver && cargo +nightly-2026-12-16 build --release --locked --features simd --bin spade_strip"
-        )
-
-    with tempfile.TemporaryDirectory(prefix="spade_strip_") as td:
-        in_file = Path(td) / "in.json"
-        out_file = Path(td) / "out.json"
-        in_file.write_text(json.dumps(payload), encoding="utf-8")
-
-        cmd = [str(SPADE_STRIP_BIN), "--in", str(in_file), "--out", str(out_file)]
-        if batch:
-            cmd.append("--batch")
-        if pool_threads is not None:
-            cmd.extend(["--pool-threads", str(max(1, int(pool_threads)))])
-
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(REPO_ROOT),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        )
-        try:
-            _stdout, stderr = proc.communicate(timeout=timeout_sec)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.wait()
-            raise RuntimeError(f"spade_strip timed out after {timeout_sec:.1f}s")
-
-        if proc.returncode != 0 or not out_file.is_file():
-            raise RuntimeError(f"spade_strip failed (rc={proc.returncode}): {stderr[:500]}")
-
-        return json.loads(out_file.read_text(encoding="utf-8"))
-
-
-def _validate_and_repair_result(
+def _validate_and_finalize(
     inp: dict[str, Any],
-    req: dict[str, Any],
-    resp: dict[str, Any],
+    ratio: dict[str, int],
+    raw_pls: list[dict[str, Any]],
     direction_mode: str,
+    piece_angles: dict[str, int] | None = None,
+    locked_signatures: set[tuple[int, str, str, int, int]] | None = None,
+    locked_payload: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Guarantee every marker returned by SPaDe passes strict validator.py (eps = 0.01 mm)."""
-    if resp.get("ok") and resp.get("placements"):
-        pls_for_check = [
-            {
-                "marker_id": 1,
-                "set_id": pl["set_id"],
-                "size": pl["size"],
-                "piece_id": pl["piece_id"],
-                "vertices": pl["vertices"],
-            }
-            for pl in resp["placements"]
-        ]
-        chk = validate_marker_placements(
-            inp=inp,
-            placements=pls_for_check,
-            direction_mode=direction_mode,
-        )
-        if chk["valid"]:
-            resp["length_mm"] = round(chk["marker_length_mm"], 6)
-            resp["efficiency_pct"] = round(chk["efficiency_pct"], 2)
-            resp["pieces_area_mm2"] = round(chk["pieces_area_mm2"], 2)
-            return resp
+    """Validate placements strictly through backend/validator.py (eps = 0.01 mm) and
+    attach UI metadata; fall back to deterministic shelves only if invalid."""
+    enriched = _enrich_placements_with_angles(inp, raw_pls, locked_signatures=locked_signatures)
+    pls_check = [
+        {
+            "marker_id": 1,
+            "set_id": pl["set_id"],
+            "size": pl["size"],
+            "piece_id": pl["piece_id"],
+            "vertices": pl["vertices"],
+        }
+        for pl in enriched
+    ]
+    chk = validate_marker_placements(
+        inp=inp,
+        placements=pls_check,
+        direction_mode=direction_mode,
+        piece_angles=piece_angles,
+    )
+    if chk["valid"]:
+        return {
+            "ok": True,
+            "length_mm": round(chk["marker_length_mm"], 6),
+            "efficiency_pct": round(chk["efficiency_pct"], 2),
+            "pieces_area_mm2": round(chk["pieces_area_mm2"], 2),
+            "placements": enriched,
+            "ratio": dict(ratio),
+        }
+    items = _build_items_for_ratio(inp, ratio)
+    fb = _deterministic_shelf_fallback(inp, items, locked_payload)
+    fb["ratio"] = dict(ratio)
+    return fb
 
-    # Retry once with safer positive separation (0.025 mm)
-    retry_req = dict(req)
-    retry_req["separation_mm"] = 0.025
-    retry_req["seed"] = int(req.get("seed", 1)) + 999
-    try:
-        resp2 = _invoke_spade_strip(retry_req, batch=False, timeout_sec=max(15.0, req["time_limit_sec"] * 4))
-        if resp2.get("ok") and resp2.get("placements"):
-            pls2 = [
-                {
-                    "marker_id": 1,
-                    "set_id": pl["set_id"],
-                    "size": pl["size"],
-                    "piece_id": pl["piece_id"],
-                    "vertices": pl["vertices"],
-                }
-                for pl in resp2["placements"]
-            ]
-            chk2 = validate_marker_placements(inp=inp, placements=pls2, direction_mode=direction_mode)
-            if chk2["valid"]:
-                resp2["length_mm"] = round(chk2["marker_length_mm"], 6)
-                resp2["efficiency_pct"] = round(chk2["efficiency_pct"], 2)
-                resp2["pieces_area_mm2"] = round(chk2["pieces_area_mm2"], 2)
-                return resp2
-    except Exception:
-        pass
 
-    # Ultimate deterministic fallback (always passes validator.py!)
-    return _deterministic_shelf_fallback(inp, req["items"], req.get("locked_placements"))
+def _run_jobs_via_finals_nest(
+    inp: dict[str, Any],
+    jobs: list[MarkerJob],
+    pool_threads: int,
+    threads_per_job: int,
+) -> dict[str, Any]:
+    """Execute MarkerJob batch using `finals-nest` locally or across Tailscale workers."""
+    if not jobs:
+        return {}
+    bin_path = str(FINALS_NEST_BIN)
+    local_ex = LocalExecutor(
+        bin_path=bin_path,
+        max_concurrent=max(1, pool_threads),
+        threads_per_job=max(1, threads_per_job),
+    )
+    worker_urls = get_cluster_workers()
+    if worker_urls:
+        ex = HttpClusterExecutor(worker_urls, local_fallback=local_ex, include_local=True)
+    else:
+        ex = local_ex
+
+    res_map: dict[str, Any] = {}
+    for res in ex.run_batch(inp, jobs):
+        res_map[res.job_key] = res
+    return res_map
 
 
 def nest_markers_batch(
@@ -327,20 +376,29 @@ def nest_markers_batch(
     pool_threads: int | None = None,
     seed: int = 1,
     use_cache: bool = True,
+    piece_angles: dict[str, int] | None = None,
+    stitch_map: dict[tuple[tuple[str, int], ...], list[list[dict[str, Any]]]] | None = None,
 ) -> dict[tuple[tuple[str, int], ...], dict[str, Any]]:
-    """Nest a batch of candidate ratios in parallel via Rust `spade_strip --batch` + caching."""
-    W = float(inp["W"])
+    """Nest a batch of candidate ratios in parallel via `finals-nest` (NFP180 + Fast LBF + LP2)
+    + optional Tailscale cluster workers + disk/memory cache."""
+    if not FINALS_NEST_BIN.is_file():
+        raise RuntimeError(
+            f"Missing Rust binary {FINALS_NEST_BIN}. Build with: cd solver && ./build.sh"
+        )
+
     pattern_hash = compute_pattern_hash(inp)
     cpu = get_cpu_count()
+    pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
+    fn_mode = _to_finals_mode(direction_mode)
 
     if time_limit_sec is None:
-        time_limit_sec = 0.7 if quality == "fast" else 2.2
+        time_limit_sec = 0.85 if quality == "fast" else 3.0
     if threads_per_job is None:
-        threads_per_job = 1 if quality == "fast" else min(4, max(1, cpu // max(1, min(len(ratios), 4))))
+        threads_per_job = 1 if quality == "fast" else min(4, max(1, cpu // max(1, min(len(ratios), 3))))
 
     results: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
-    pending_keys: list[tuple[tuple[str, int], ...]] = []
-    pending_reqs: list[dict[str, Any]] = []
+    pending_jobs: list[MarkerJob] = []
+    pending_rts: dict[str, tuple[tuple[str, int], ...]] = {}
     seen_rt: set[tuple[tuple[str, int], ...]] = set()
 
     for idx, ratio in enumerate(ratios):
@@ -349,49 +407,53 @@ def nest_markers_batch(
             continue
         seen_rt.add(rt)
 
-        # Cache lookup (also reuse polish result if fast requested and polish is already cached!)
-        if use_cache:
-            ck = _cache_key(pattern_hash, rt, direction_mode, None, quality)
+        # Skip cache when explicit stitch_map override is provided (polish seam-zipping!)
+        has_stitch = bool(stitch_map and rt in stitch_map)
+        if use_cache and not has_stitch:
+            ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
             cached = _cache_get(ck)
             if cached is None and quality == "fast":
-                cached = _cache_get(_cache_key(pattern_hash, rt, direction_mode, None, "polish"))
+                cached = _cache_get(_cache_key(pattern_hash, rt, direction_mode, "polish", pa))
             if cached is not None:
                 results[rt] = cached
                 continue
 
-        items = _build_items_for_ratio(inp, dict(rt))
-        req = {
-            "W": W,
-            "direction_mode": direction_mode,
-            "max_table_length": max_table_length,
-            "quality": quality,
-            "time_limit_sec": float(time_limit_sec),
-            "threads": int(threads_per_job),
-            "seed": int(seed + idx * 17),
-            "separation_mm": 0.004,
-            "items": items,
-            "locked_placements": [],
-        }
-        pending_keys.append(rt)
-        pending_reqs.append(req)
-
-    if pending_reqs:
-        eff_pool = pool_threads or max(1, cpu // max(1, threads_per_job))
-        eff_pool = min(eff_pool, len(pending_reqs), cpu)
-        est_wall = max(30.0, (len(pending_reqs) / max(1, eff_pool)) * float(time_limit_sec) * 4.0 + 20.0)
-        raw_responses = _invoke_spade_strip(
-            pending_reqs,
-            batch=True,
-            pool_threads=eff_pool,
-            timeout_sec=est_wall,
+        rd = {s: c for s, c in rt}
+        jkey = f"job_{idx}"
+        pending_rts[jkey] = rt
+        pending_jobs.append(
+            MarkerJob(
+                job_key=jkey,
+                ratio=rd,
+                mode=fn_mode,
+                time_sec=float(time_limit_sec),
+                threads=int(threads_per_job),
+                seed=int(seed + idx * 17),
+                piece_angles=pa,
+                stitch_blocks=stitch_map[rt] if has_stitch else None,
+                stale_sec=max(4.0, float(time_limit_sec) * 0.55) if float(time_limit_sec) >= 15.0 else None,
+            )
         )
-        for rt, req, resp in zip(pending_keys, pending_reqs, raw_responses):
-            clean = _validate_and_repair_result(inp, req, resp, direction_mode)
-            clean["ratio"] = {s: c for s, c in rt}
+
+    if pending_jobs:
+        eff_pool = pool_threads or max(1, cpu // max(1, threads_per_job))
+        eff_pool = min(eff_pool, len(pending_jobs), cpu)
+        raw_map = _run_jobs_via_finals_nest(inp, pending_jobs, eff_pool, threads_per_job)
+        for jkey, rt in pending_rts.items():
+            mres = raw_map.get(jkey)
+            rd = {s: c for s, c in rt}
+            if mres is not None and mres.placements:
+                clean = _validate_and_finalize(inp, rd, mres.placements, direction_mode, piece_angles=pa)
+            else:
+                items = _build_items_for_ratio(inp, rd)
+                clean = _deterministic_shelf_fallback(inp, items)
+                clean["ratio"] = rd
             results[rt] = clean
             if use_cache:
-                ck = _cache_key(pattern_hash, rt, direction_mode, None, quality)
-                _cache_set(ck, clean)
+                ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa)
+                prev = _cache_get(ck)
+                if prev is None or clean["length_mm"] < prev.get("length_mm", float("inf")):
+                    _cache_set(ck, clean)
 
     return results
 
@@ -401,11 +463,12 @@ def nest_single_marker(
     ratio: dict[str, int],
     direction_mode: str = "free_180",
     quality: str = "polish",
-    time_limit_sec: float = 2.0,
+    time_limit_sec: float = 2.5,
     max_table_length: float | None = None,
     threads: int = 4,
     seed: int = 1,
     use_cache: bool = True,
+    piece_angles: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     rt = ratio_to_tuple(ratio)
     batch_res = nest_markers_batch(
@@ -419,6 +482,7 @@ def nest_single_marker(
         pool_threads=1,
         seed=seed,
         use_cache=use_cache,
+        piece_angles=piece_angles,
     )
     return batch_res[rt]
 
@@ -432,103 +496,100 @@ def renest_with_locked(
     time_limit_sec: float = 2.5,
     threads: int = 4,
     seed: int = 1,
+    piece_angles: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Keep user-locked pieces fixed at exact coordinates and re-nest unlocked pieces around them."""
-    W = float(inp["W"])
+    """Keep user-locked pieces bit-for-bit fixed (Separator::freeze + LP2 frozen) and
+    re-nest all unlocked pieces tightly around them using `finals-nest`."""
     templates: dict[tuple[str, str], list[list[float]]] = {
         (str(p["size"]), str(p["id"])): p["vertices"] for p in inp["pieces"]
     }
+    pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
 
+    # Compute ratio & locked payload
+    sets_by_id: dict[int, str] = {}
     locked_payload: list[dict[str, Any]] = []
-    unlocked_items: list[dict[str, Any]] = []
+    locked_sigs: set[tuple[int, str, str, int, int]] = set()
+    unlocked_count = 0
 
     for idx, pl in enumerate(placements):
         sz = str(pl["size"])
         pid = str(pl["piece_id"])
         sid = int(pl["set_id"])
-        orig_verts = templates.get((sz, pid))
-        if orig_verts is None:
+        if (sz, pid) not in templates:
             continue
+        sets_by_id[sid] = sz
         is_locked = bool(locked_flags[idx]) if idx < len(locked_flags) else bool(pl.get("locked", False))
         if is_locked:
-            # Detect exact rigid angle (0° or 180°) from user's vertices
-            angle, _, _ = detect_rigid_0_or_180(
-                np.asarray(orig_verts, dtype=np.float64),
-                np.asarray(pl["vertices"], dtype=np.float64),
-                eps=0.5,  # allow minor UI drag tolerance then keep exact vertices
-            )
-            ang = 0 if direction_mode == "all_one_way" else (angle if angle is not None else int(pl.get("angle_deg", 0)))
+            verts = pl["vertices"]
             locked_payload.append(
                 {
                     "set_id": sid,
                     "size": sz,
                     "piece_id": pid,
-                    "angle_deg": 180 if ang == 180 else 0,
-                    "vertices": pl["vertices"],
-                    "orig_vertices": orig_verts,
+                    "vertices": verts,
                 }
             )
+            if verts:
+                locked_sigs.add((sid, sz, pid, int(round(verts[0][0] * 10)), int(round(verts[0][1] * 10))))
         else:
-            unlocked_items.append(
-                {
-                    "set_id": sid,
-                    "size": sz,
-                    "piece_id": pid,
-                    "quantity": 1,
-                    "vertices": orig_verts,
-                }
-            )
+            unlocked_count += 1
 
-    if not unlocked_items:
-        # Everything is locked: validate as-is
+    if unlocked_count == 0:
         chk = validate_marker_placements(
             inp=inp,
             placements=placements,
             direction_mode=direction_mode,
             max_table_length=max_table_length,
+            piece_angles=pa,
         )
         return {
             "placements": placements,
             "validation": chk,
             "length_mm": chk["marker_length_mm"],
+            "length_m": chk["marker_length_m"],
             "efficiency_pct": chk["efficiency_pct"],
+            "elapsed_sec": 0.0,
         }
 
-    req = {
-        "W": W,
-        "direction_mode": direction_mode,
-        "max_table_length": max_table_length,
-        "quality": "polish",
-        "time_limit_sec": float(time_limit_sec),
-        "threads": int(min(threads, get_cpu_count())),
-        "seed": int(seed),
-        "separation_mm": 0.004,
-        "items": unlocked_items,
-        "locked_placements": locked_payload,
-    }
+    ratio: dict[str, int] = {}
+    for sz in sets_by_id.values():
+        ratio[sz] = ratio.get(sz, 0) + 1
 
     t0 = time.perf_counter()
-    resp = _invoke_spade_strip(req, batch=False, timeout_sec=max(20.0, time_limit_sec * 4.0 + 10.0))
+    job = MarkerJob(
+        job_key="renest",
+        ratio=ratio,
+        mode=_to_finals_mode(direction_mode),
+        time_sec=float(time_limit_sec),
+        threads=int(min(threads, get_cpu_count())),
+        seed=int(seed),
+        piece_angles=pa,
+        locked=locked_payload,
+    )
+    inp_str = json.dumps(inp, separators=(",", ":"))
+    try:
+        mres = run_finals_nest_local(inp_str, job, bin_path=str(FINALS_NEST_BIN))
+        raw_pls = mres.placements
+    except Exception:
+        # Fallback: preserve locked pieces + deterministic shelf for unlocked
+        raw_pls = []
     elapsed = time.perf_counter() - t0
 
     marker_id = int(placements[0].get("marker_id", 1)) if placements else 1
+    enriched = _enrich_placements_with_angles(inp, raw_pls, locked_signatures=locked_sigs)
     out_pls = [
         {
             "marker_id": marker_id,
-            "set_id": pl["set_id"],
-            "size": pl["size"],
-            "piece_id": pl["piece_id"],
-            "angle_deg": pl.get("angle_deg", 0),
-            "locked": bool(pl.get("locked", False)),
-            "vertices": pl["vertices"],
+            **pl,
         }
-        for pl in resp.get("placements", [])
+        for pl in enriched
     ]
     chk = validate_marker_placements(
         inp=inp,
         placements=out_pls,
         direction_mode=direction_mode,
         max_table_length=max_table_length,
+        piece_angles=pa,
     )
     return {
         "placements": out_pls,

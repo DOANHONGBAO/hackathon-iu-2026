@@ -19,12 +19,12 @@ else
   VENV_BIN="${REPO_ROOT}/.venv/bin"
 fi
 
-# Ensure Rust spade_strip binary exists
-if [ ! -x "${REPO_ROOT}/solver/target/release/spade_strip" ]; then
-  echo "[start_server] Đang build Rust SPaDe strip binary (--release --features simd)..."
+# Ensure Rust finals-nest binary exists (NFP180 + Fast LBF + LP2)
+if [ ! -x "${REPO_ROOT}/solver/target/release/finals-nest" ]; then
+  echo "[start_server] Đang build Rust finals-nest binary (--release --features simd)..."
   NIGHTLY_TC="$(rustup toolchain list | awk '/nightly/{print $1; exit}')"
   NIGHTLY_TC="${NIGHTLY_TC:-nightly}"
-  (cd "${REPO_ROOT}/solver" && RUSTFLAGS="-C target-cpu=native" cargo +"${NIGHTLY_TC}" build --release --locked --features simd --bin spade_strip)
+  (cd "${REPO_ROOT}/solver" && RUSTFLAGS="-C target-cpu=native" cargo +"${NIGHTLY_TC}" build --release --features simd --bin finals-nest)
 fi
 
 # Ensure Frontend production build exists

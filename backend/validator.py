@@ -212,6 +212,15 @@ def _make_clean_polygon(coords: np.ndarray) -> Polygon:
     return poly
 
 
+def _resolve_piece_angle(piece_angles: dict[str, int] | None, size: str, piece_id: str) -> int | None:
+    if not piece_angles:
+        return None
+    for key in (f"{size}:{piece_id}", f"{piece_id}:{size}", piece_id):
+        if key in piece_angles and piece_angles[key] in (0, 180):
+            return int(piece_angles[key])
+    return None
+
+
 def validate_marker_placements(
     inp: dict[str, Any],
     placements: list[dict[str, Any]],
@@ -219,6 +228,7 @@ def validate_marker_placements(
     max_table_length: float | None = None,
     max_sets_per_marker: int | None = None,
     expected_marker_id: int | None = None,
+    piece_angles: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Validate a single marker's placements (used by both full plan checker & manual editor)."""
     W = float(inp["W"])
@@ -330,6 +340,12 @@ def validate_marker_placements(
                 errors.append(
                     f"Chi tiết #{idx} ({sz}-S{sid}-{pid}): góc {angle}° vi phạm chế độ 'Tất cả 1 chiều' (chỉ cho phép 0°)."
                 )
+            if direction_mode == "free_180" and piece_angles:
+                req_ang = _resolve_piece_angle(piece_angles, sz, pid)
+                if req_ang is not None and angle != req_ang:
+                    errors.append(
+                        f"Chi tiết #{idx} ({sz}-S{sid}-{pid}): góc {angle}° không khớp góc khóa {req_ang}°."
+                    )
             set_angles[sid].add(angle)
 
         # Fabric boundary check
@@ -494,6 +510,7 @@ def validate_cutting_plan(
     max_sets_per_marker: int | None = None,
     max_table_length: float | None = None,
     runtime_seconds: float = 0.0,
+    piece_angles: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Validate an entire Final Round Cutting Plan output and compute all 8 official metrics."""
     input_errs = validate_input_schema(inp)
@@ -600,6 +617,7 @@ def validate_cutting_plan(
             max_table_length=max_table_length,
             max_sets_per_marker=max_sets_per_marker,
             expected_marker_id=mid,
+            piece_angles=piece_angles,
         )
         for e in m_res["errors"]:
             errors.append(f"[Sơ đồ {mid}] {e}")
@@ -669,8 +687,9 @@ def validate_cutting_plan(
     metrics = {
         # 1. Số lượng sơ đồ
         "num_markers": len(marker_details),
-        # 2. Số bàn trải
+        # 2. Số bàn trải (số bàn vải độc lập)
         "num_spreads": total_spreads,
+        "independent_spreads": total_spreads,
         # 3. Chiều dài từng sơ đồ (m)
         "marker_lengths_m": {str(m["marker_id"]): m["length_m"] for m in marker_details},
         "max_marker_length_mm": max((m["length_mm"] for m in marker_details), default=0.0),

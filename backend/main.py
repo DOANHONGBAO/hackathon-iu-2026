@@ -22,7 +22,14 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.planner import run_cut_order_plan, run_single_marker
 from backend.report_gen import generate_report_csv, generate_report_html
-from backend.spade_engine import SPADE_STRIP_BIN, get_cpu_count, renest_with_locked
+from backend.spade_engine import (
+    FINALS_NEST_BIN,
+    SPADE_STRIP_BIN,
+    get_active_engine_name,
+    get_cluster_workers,
+    get_cpu_count,
+    renest_with_locked,
+)
 from backend.validator import (
     DIRECTION_LABELS_VI,
     VALID_DIRECTION_MODES,
@@ -112,9 +119,12 @@ def api_health() -> dict[str, Any]:
         running_jobs = sum(1 for j in _JOBS.values() if j.get("status") == "running")
     return {
         "status": "ok",
-        "version": "2.0.0-final",
+        "version": "2.1.0-hybrid",
         "cpu_count": get_cpu_count(),
         "spade_binary_ready": SPADE_STRIP_BIN.is_file(),
+        "finals_nest_ready": FINALS_NEST_BIN.is_file(),
+        "engine": get_active_engine_name(),
+        "cluster_workers": get_cluster_workers(),
         "running_jobs": running_jobs,
         "direction_modes": DIRECTION_LABELS_VI,
         "team": _load_team_config(),
@@ -252,8 +262,9 @@ async def api_plan_run(request: Request) -> JSONResponse:
     max_plies = _parse_optional_int(body.get("max_plies_per_spread"), "max_plies_per_spread")
     max_sets = _parse_optional_int(body.get("max_sets_per_marker"), "max_sets_per_marker")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
-    fast_sec = float(body.get("fast_time_sec") or 0.65)
-    polish_sec = float(body.get("polish_time_sec") or 2.0)
+    piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
+    fast_sec = float(body.get("fast_time_sec") or 0.85)
+    polish_sec = float(body.get("polish_time_sec") or 3.0)
 
     job_id = f"plan_{int(time.time())}_{uuid.uuid4().hex[:6]}"
     job_rec: dict[str, Any] = {
@@ -291,6 +302,7 @@ async def api_plan_run(request: Request) -> JSONResponse:
                 max_table_length=max_table_len,
                 fast_time_sec=fast_sec,
                 polish_time_sec=polish_sec,
+                piece_angles=piece_angles,
                 progress_cb=_progress,
             )
             with _JOBS_LOCK:
@@ -352,7 +364,8 @@ async def api_marker_single(request: Request) -> dict[str, Any]:
     ratio = body.get("ratio")
     max_sets = _parse_optional_int(body.get("max_sets_per_marker"), "max_sets_per_marker")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
-    time_limit = float(body.get("time_limit_sec") or 2.0)
+    piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
+    time_limit = float(body.get("time_limit_sec") or 2.5)
 
     try:
         res = run_single_marker(
@@ -363,6 +376,7 @@ async def api_marker_single(request: Request) -> dict[str, Any]:
             max_sets_per_marker=max_sets,
             max_table_length=max_table_len,
             time_limit_sec=min(max(0.5, time_limit), 15.0),
+            piece_angles=piece_angles,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -392,7 +406,8 @@ async def api_marker_renest(request: Request) -> dict[str, Any]:
 
     direction_mode = str(body.get("direction_mode") or "free_180")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
-    time_limit = float(body.get("time_limit_sec") or 2.0)
+    piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
+    time_limit = float(body.get("time_limit_sec") or 2.5)
 
     renest_res = renest_with_locked(
         inp=inp,
@@ -402,6 +417,7 @@ async def api_marker_renest(request: Request) -> dict[str, Any]:
         max_table_length=max_table_len,
         time_limit_sec=min(max(0.5, time_limit), 10.0),
         threads=min(4, get_cpu_count()),
+        piece_angles=piece_angles,
     )
 
     # Optionally recalculate entire plan metrics if plan_context is provided
@@ -457,6 +473,7 @@ async def api_validate(request: Request) -> dict[str, Any]:
     max_plies = _parse_optional_int(body.get("max_plies_per_spread"), "max_plies_per_spread")
     max_sets = _parse_optional_int(body.get("max_sets_per_marker"), "max_sets_per_marker")
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
+    piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
 
     if body.get("mode") == "single_marker" or (body.get("placements") is not None and body.get("output") is None):
         placements = body.get("placements") or []
@@ -466,6 +483,7 @@ async def api_validate(request: Request) -> dict[str, Any]:
             direction_mode=direction_mode,
             max_table_length=max_table_len,
             max_sets_per_marker=max_sets,
+            piece_angles=piece_angles,
         )
         return res
 
@@ -480,6 +498,7 @@ async def api_validate(request: Request) -> dict[str, Any]:
         max_sets_per_marker=max_sets,
         max_table_length=max_table_len,
         runtime_seconds=float(body.get("runtime_seconds") or 0.0),
+        piece_angles=piece_angles,
     )
 
 

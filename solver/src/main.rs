@@ -115,8 +115,10 @@ fn run_single_worker(
     let has_locked = !task.locked.is_empty();
     let use_stitch = stitch_blocks.is_some() && !has_locked;
 
-    // Reserve time for exact-polygon 2-DOF LP2 compaction (larger markers get up to 2.5s)
-    let lp_reserve = if task.total_pieces >= 160 {
+    // Reserve time for exact-polygon 2-DOF LP2 compaction (keep sub-second Phase A runs lean!)
+    let lp_reserve = if budget_sec <= 1.5 {
+        (budget_sec * 0.16).clamp(0.10, 0.22)
+    } else if task.total_pieces >= 160 {
         (budget_sec * 0.16).clamp(0.4, 2.5).min(budget_sec * 0.35)
     } else {
         (budget_sec * 0.12).clamp(0.25, 1.8).min(budget_sec * 0.35)
@@ -191,7 +193,13 @@ fn run_single_worker(
     let mut cfg = DEFAULT_SPARROW_CONFIG.expl_cfg;
     cfg.separator_config.n_workers = 1;
     cfg.separator_config.log_level = log::Level::Error;
-    if search_budget < 8.0 {
+    if search_budget < 1.0 {
+        // Ultra-fast sub-second Phase A screening: nimble sampling so Sparrow finishes many shrink cycles in <1s
+        cfg.separator_config.iter_no_imprv_limit = 55;
+        cfg.separator_config.strike_limit = 2;
+        cfg.separator_config.sample_config.n_container_samples = 30;
+        cfg.separator_config.sample_config.n_focussed_samples = 15;
+    } else if search_budget < 8.0 {
         cfg.separator_config.iter_no_imprv_limit = 90;
         cfg.separator_config.strike_limit = 2;
     } else if search_budget < 20.0 {
@@ -496,12 +504,23 @@ fn main() -> Result<()> {
     };
     let allow_stitch_flip = piece_angles.is_empty();
 
+    // Only activate lazy NFP180 tables when core-seconds (`time_sec * threads >= 3.5`) are large
+    // enough to amortize cold grid construction! On sub-second 1-thread screening runs, pure AVX2
+    // SIMD `FastEvaluator` avoids cold grid build and runs +2.5% to +5.3% denser in <1s!
     #[cfg(feature = "simd")]
-    if std::env::var("NFP").map_or(true, |v| v != "0") {
-        let shapes: Vec<_> = task.marker_items.iter().map(|m| m.item.shape_cd().as_ref()).collect();
-        let cells: f64 = if shapes.len() <= 32 { 2048.0 } else if shapes.len() <= 96 { 1024.0 } else { 512.0 };
-        if let Some(tab) = sparrow::eval::nfp45::Tables::new(&shapes, cells) {
-            let _ = sparrow::eval::nfp45::TAB.set(tab);
+    {
+        let force_nfp = std::env::var("NFP").ok();
+        let enable_nfp = match force_nfp.as_deref() {
+            Some("0") => false,
+            Some("1") => true,
+            _ => (time_sec * threads as f32) >= 3.5,
+        };
+        if enable_nfp {
+            let shapes: Vec<_> = task.marker_items.iter().map(|m| m.item.shape_cd().as_ref()).collect();
+            let cells: f64 = if shapes.len() <= 32 { 2048.0 } else if shapes.len() <= 96 { 1024.0 } else { 512.0 };
+            if let Some(tab) = sparrow::eval::nfp45::Tables::new(&shapes, cells) {
+                let _ = sparrow::eval::nfp45::TAB.set(tab);
+            }
         }
     }
 

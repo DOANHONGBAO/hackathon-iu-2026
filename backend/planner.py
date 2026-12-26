@@ -129,17 +129,16 @@ def generate_candidate_ratios(
             if _valid_vec(v2):
                 tier1.append(v2)
 
-    # Special case D == 1 (e.g., dev3-105-pcs.json): enumerate all 1..cap_sets + exact divisors
+    # Special case D == 1 (e.g., dev3-105-pcs.json): prioritize exact divisors (e.g. 15, 21, 7, 5) first!
     if D == 1:
         q = ord_vec[0]
-        for m in range(1, cap_sets + 1):
+        for d in sorted(range(1, min(q, cap_sets) + 1), reverse=True):
+            if q % d == 0 and _valid_vec((d,)):
+                tier1.append((d,))
+        for m in range(min(cap_sets, q), 0, -1):
             v = (m,)
             if _valid_vec(v):
                 tier2.append(v)
-        # Include exact divisors of q if larger and within cap_sets
-        for d in range(1, min(q, cap_sets) + 1):
-            if q % d == 0 and _valid_vec((d,)):
-                tier1.append((d,))
     else:
         # Exact GCD-reduced order ratio
         g = _gcd_list(ord_vec)
@@ -413,8 +412,9 @@ def run_cut_order_plan(
     max_plies_per_spread: int | None = None,
     max_sets_per_marker: int | None = None,
     max_table_length: float | None = None,
-    fast_time_sec: float = 0.65,
-    polish_time_sec: float = 2.0,
+    fast_time_sec: float = 0.85,
+    polish_time_sec: float = 3.0,
+    piece_angles: dict[str, int] | None = None,
     progress_cb: Callable[[str, int, str], None] | None = None,
 ) -> dict[str, Any]:
     """Execute the full 3-Phase Cut Order Planning Engine and return 3 validated plans."""
@@ -435,17 +435,25 @@ def run_cut_order_plan(
     total_order = sum(ord_vec)
     size_areas = _compute_size_areas(inp)
     min_size_area = min(size_areas[s] for s in sizes)
+    pcs_per_size: dict[str, int] = defaultdict(int)
+    for p in inp["pieces"]:
+        sz = str(p["size"])
+        if sz in order_raw:
+            pcs_per_size[sz] += int(p["quantity"])
+    avg_pcs_per_set = sum(pcs_per_size[s] * order_raw[s] for s in sizes) / max(1, total_order)
 
-    # Determine effective_max_sets (strictly enforce user value if provided)
+    # Determine effective_max_sets (strictly enforce user value if provided; otherwise scale cleanly
+    # by pieces/set so small-piece datasets like dev3 (4 pcs/set) unlock 15-21 set mega-markers!)
     if max_sets_per_marker is not None:
         effective_max_sets = max(1, min(int(max_sets_per_marker), total_order))
     else:
+        piece_aware_cap = min(24, max(10, int(110 // max(1.0, avg_pcs_per_set)))) if len(sizes) == 1 else min(12, max(10, int(180 // max(1.0, avg_pcs_per_set))))
         if max_table_length is not None:
             min_1set_len = min_size_area / (0.88 * W)
             cap_by_len = max(1, int(max_table_length / max(min_1set_len, 1.0)))
-            effective_max_sets = max(1, min(10, cap_by_len, total_order))
+            effective_max_sets = max(1, min(piece_aware_cap, cap_by_len, total_order))
         else:
-            effective_max_sets = max(1, min(10 if len(sizes) >= 2 else 8, total_order))
+            effective_max_sets = max(1, min(piece_aware_cap, total_order))
 
     # ------------------------------------------------------------------
     # PHASE A: Smart Candidate Pool Generation + Parallel Fast Nesting
@@ -472,6 +480,7 @@ def run_cut_order_plan(
         max_table_length=max_table_length,
         threads_per_job=1,
         pool_threads=get_cpu_count(),
+        piece_angles=piece_angles,
     )
 
     # Filter out candidates exceeding user's max_table_length
@@ -645,10 +654,38 @@ def run_cut_order_plan(
             if p > 0 and valid_rt_list[k] not in winning_rts:
                 winning_rts.append(valid_rt_list[k])
 
+    # Check if any large winning marker (>= 6 sets) can also benefit from `--stitch` Seam-Zipping
+    # using two already-solved smaller markers in `fast_results` (e.g. 4+4=8 or 7+7=14)!
+    stitch_map: dict[tuple[tuple[str, int], ...], list[list[dict[str, Any]]]] = {}
+    cached_rts = list(fast_results.keys())
+    for rt in winning_rts:
+        tot_s = sum(c for _, c in rt)
+        if tot_s < 6:
+            continue
+        r_dict = dict(rt)
+        best_pair = None
+        best_pair_eff = -1.0
+        for a_rt in cached_rts:
+            a_s = sum(c for _, c in a_rt)
+            if a_s < 2 or a_s >= tot_s:
+                continue
+            a_d = dict(a_rt)
+            rem = {s: r_dict.get(s, 0) - a_d.get(s, 0) for s in set(r_dict) | set(a_d)}
+            if any(v < 0 for v in rem.values()):
+                continue
+            b_rt = ratio_to_tuple(rem)
+            if b_rt in fast_results:
+                eff = 0.5 * (float(fast_results[a_rt]["efficiency_pct"]) + float(fast_results[b_rt]["efficiency_pct"]))
+                if eff > best_pair_eff:
+                    best_pair_eff = eff
+                    best_pair = (a_rt, b_rt)
+        if best_pair is not None:
+            stitch_map[rt] = [fast_results[best_pair[0]]["placements"], fast_results[best_pair[1]]["placements"]]
+
     _emit(
         "phase_c",
         72,
-        f"Đang tinh chỉnh sâu (Polish) {len(winning_rts)} sơ đồ thắng cuộc bằng SPaDe Rust...",
+        f"Đang tinh chỉnh sâu (Polish + LP2) {len(winning_rts)} sơ đồ thắng cuộc bằng finals-nest...",
     )
     polished_map = nest_markers_batch(
         inp=inp,
@@ -659,10 +696,12 @@ def run_cut_order_plan(
         max_table_length=max_table_length,
         threads_per_job=min(4, max(1, get_cpu_count() // max(1, min(len(winning_rts), 4)))),
         pool_threads=min(len(winning_rts), max(1, get_cpu_count() // 2)),
+        piece_angles=piece_angles,
+        stitch_map=stitch_map or None,
     )
 
-    # Keep strictly better valid layout between fast & polish
-    best_nested: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
+    # Keep strictly better valid layout between fast & polish (and merge into full pool for post-polish MILP!)
+    best_nested: dict[tuple[tuple[str, int], ...], dict[str, Any]] = dict(fast_results)
     for rt in winning_rts:
         fast_m = fast_results[rt]
         pol_m = polished_map.get(rt)
@@ -674,6 +713,33 @@ def run_cut_order_plan(
             if within_limit and pol_L <= fast_L:
                 chosen = pol_m
         best_nested[rt] = chosen
+
+    # Post-polish 5ms HiGHS MILP re-optimization: shift plies toward whichever markers compressed deepest in Phase C!
+    updated_lengths = [float(best_nested[rt]["length_mm"]) for rt in valid_rt_list]
+    L_upd = np.array(updated_lengths, dtype=np.float64)
+    re_sol = _solve_milp_instance(
+        sizes,
+        ord_vec,
+        valid_vecs,
+        updated_lengths,
+        cost_p=L_upd,
+        cost_y=1e-2 * ones_y,
+    )
+    if re_sol is not None:
+        re_plies, re_fab, re_m = re_sol
+        # Only adopt if all used markers are already in best_nested (always true since best_nested >= fast_results)
+        # and total fabric strictly beats all pre-polish plans
+        prev_best_fab = min(
+            sum(float(best_nested[valid_rt_list[k]]["length_mm"]) * p for k, p in enumerate(plies) if p > 0)
+            for _, _, _, (plies, _, _) in raw_plans
+        )
+        if re_fab < prev_best_fab - 1.0:
+            raw_plans[0] = (
+                raw_plans[0][0],
+                raw_plans[0][1],
+                raw_plans[0][2],
+                (re_plies, re_fab, re_m),
+            )
 
     # Fast 5ms post-polish check: ensure Plan 1 reflects the best fabric efficiency among the 3 polished plans
     # (if polish improved a lower-marker plan beyond Plan 1, re-order labels cleanly while keeping distinct plans)
@@ -744,6 +810,7 @@ def run_cut_order_plan(
             max_sets_per_marker=max_sets_per_marker,
             max_table_length=max_table_length,
             runtime_seconds=elapsed_sec,
+            piece_angles=piece_angles,
         )
         plans_out.append(
             {
@@ -763,14 +830,22 @@ def run_cut_order_plan(
         )
 
     # Auto-select & highlight the valid plan with the HIGHEST overall fabric efficiency
-    best_idx = max(
-        range(len(plans_out)),
-        key=lambda i: (
-            1 if plans_out[i]["valid"] else 0,
-            plans_out[i]["metrics"]["overall_efficiency_pct"],
-            -plans_out[i]["metrics"]["num_markers"],
-        ),
-    )
+    # (within 1 cm = 0.01 m total fabric tie -> prefer fewest independent spreads, then fewest markers!)
+    valid_idxs = [i for i in range(len(plans_out)) if plans_out[i]["valid"]]
+    if valid_idxs:
+        min_fab = min(plans_out[i]["metrics"]["total_fabric_m"] for i in valid_idxs)
+        best_idx = max(
+            valid_idxs,
+            key=lambda i: (
+                1 if abs(plans_out[i]["metrics"]["total_fabric_m"] - min_fab) <= 0.01 else 0,
+                -plans_out[i]["metrics"]["num_spreads"] if abs(plans_out[i]["metrics"]["total_fabric_m"] - min_fab) <= 0.01 else 0,
+                plans_out[i]["metrics"]["overall_efficiency_pct"],
+                -plans_out[i]["metrics"]["num_spreads"],
+                -plans_out[i]["metrics"]["num_markers"],
+            ),
+        )
+    else:
+        best_idx = 0
     plans_out[best_idx]["recommended"] = True
     best_plan = plans_out[best_idx]
 
@@ -856,7 +931,8 @@ def run_single_marker(
     direction_mode: str = "free_180",
     max_sets_per_marker: int | None = None,
     max_table_length: float | None = None,
-    time_limit_sec: float = 2.0,
+    time_limit_sec: float = 2.5,
+    piece_angles: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Secondary Feature (Section 1.3): Single-Marker Nesting by User or Suggested Ratio."""
     t0 = time.perf_counter()
@@ -898,6 +974,7 @@ def run_single_marker(
         time_limit_sec=time_limit_sec,
         max_table_length=max_table_length,
         threads=min(4, get_cpu_count()),
+        piece_angles=piece_angles,
     )
 
     if mode == "auto_suggest" and max_table_length is not None:
@@ -916,6 +993,7 @@ def run_single_marker(
                 time_limit_sec=time_limit_sec,
                 max_table_length=max_table_length,
                 threads=min(4, get_cpu_count()),
+                piece_angles=piece_angles,
             )
 
     official_placements = [
@@ -943,6 +1021,7 @@ def run_single_marker(
         max_table_length=max_table_length,
         max_sets_per_marker=max_sets_per_marker,
         expected_marker_id=1,
+        piece_angles=piece_angles,
     )
     elapsed = time.perf_counter() - t0
     return {
