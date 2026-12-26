@@ -774,7 +774,89 @@ def run_cut_order_plan(
                 queue_vecs.append(v)
 
     pool_best: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
+    # Top-3 Diverse Elite Archive per mix: [(length_mm, fingerprint, res_dict), ...] sorted by length_mm.
+    # Always keeps pool_best[rt] at index 0 plus up to 2 structurally distinct near-optimal topologies
+    # so warm-starts, `dress()` transfers, and `--stitch` crossovers never collapse into a single valley!
+    ARCHIVE_K = 3
+    pool_archive: dict[tuple[tuple[str, int], ...], list[tuple[float, tuple[tuple[str, str, float, float], ...], dict[str, Any]]]] = {}
     runs_count: dict[tuple[tuple[str, int], ...], int] = {}
+
+    def _layout_fingerprint(
+        placements: list[dict[str, Any]],
+        length_mm: float,
+    ) -> tuple[tuple[str, str, float, float], ...]:
+        inv_l = 1.0 / max(length_mm, 1.0)
+        inv_w = 1.0 / max(W, 1.0)
+        pts: list[tuple[str, str, float, float]] = []
+        for p in placements:
+            verts = p.get("vertices")
+            if not verts:
+                continue
+            xs0 = min(pt[0] for pt in verts)
+            xs1 = max(pt[0] for pt in verts)
+            ys0 = min(pt[1] for pt in verts)
+            ys1 = max(pt[1] for pt in verts)
+            pts.append(
+                (
+                    str(p["size"]),
+                    str(p["piece_id"]),
+                    0.5 * (xs0 + xs1) * inv_l,
+                    0.5 * (ys0 + ys1) * inv_w,
+                )
+            )
+        pts.sort()
+        return tuple(pts)
+
+    def _fp_dist(
+        a: tuple[tuple[str, str, float, float], ...],
+        b: tuple[tuple[str, str, float, float], ...],
+    ) -> float:
+        n = len(a)
+        if n == 0 or n != len(b):
+            return 1.0
+        d0 = sum(abs(x[2] - y[2]) + abs(x[3] - y[3]) for x, y in zip(a, b)) / n
+        # 180°-flipped global marker invariance within each (size, piece_id) group
+        d1_sum = 0.0
+        i = 0
+        while i < n:
+            key = (a[i][0], a[i][1])
+            j = i + 1
+            while j < n and (a[j][0], a[j][1]) == key:
+                j += 1
+            for k in range(i, j):
+                m = j - 1 - (k - i)
+                d1_sum += abs((1.0 - a[k][2]) - b[m][2]) + abs((1.0 - a[k][3]) - b[m][3])
+            i = j
+        d1 = d1_sum / n
+        return d0 if d0 < d1 else d1
+
+    def _record_result(rt: tuple[tuple[str, int], ...], res: dict[str, Any]) -> bool:
+        res_len = float(res["length_mm"])
+        prev_best = float(pool_best[rt]["length_mm"]) if rt in pool_best else float("inf")
+        improved = res_len < prev_best
+        if improved:
+            pool_best[rt] = res
+        cur_best = min(res_len, prev_best)
+        arch = pool_archive.get(rt)
+        if arch is None:
+            fp = _layout_fingerprint(res.get("placements") or [], res_len)
+            pool_archive[rt] = [(res_len, fp, res)]
+            return improved
+        # Only admit near-optimal layouts (within +1.5% of best) into the diverse archive
+        if not improved and res_len > cur_best * 1.015:
+            return False
+        fp = _layout_fingerprint(res.get("placements") or [], res_len)
+        for idx_a, (a_len, a_fp, _) in enumerate(arch):
+            if _fp_dist(fp, a_fp) < 0.045:
+                if res_len < a_len:
+                    arch[idx_a] = (res_len, fp, res)
+                    arch.sort(key=lambda x: x[0])
+                return improved
+        arch.append((res_len, fp, res))
+        arch.sort(key=lambda x: x[0])
+        if len(arch) > ARCHIVE_K:
+            del arch[ARCHIVE_K:]
+        return improved
 
     init_queue_vecs: list[tuple[int, ...]] = []
     if use_cache:
@@ -789,7 +871,7 @@ def run_cut_order_plan(
                 min_gap_mm=min_gap_mm,
             )
             if hit is not None:
-                pool_best[rt] = hit
+                _record_result(rt, hit)
                 runs_count[rt] = 1
             else:
                 init_queue_vecs.append(v)
@@ -804,7 +886,7 @@ def run_cut_order_plan(
                     min_gap_mm=min_gap_mm,
                 )
                 if hit is not None:
-                    pool_best[rt] = hit
+                    _record_result(rt, hit)
                     runs_count[rt] = 1
     else:
         init_queue_vecs = list(queue_vecs)
@@ -892,6 +974,7 @@ def run_cut_order_plan(
     last_live_eval_t = 0.0
     last_best_eff = -1.0
     live_milp_rts: set[tuple[tuple[str, int], ...]] = set()
+    live_milp_shares: dict[tuple[tuple[str, int], ...], float] = {}
 
     def _emit_live(phase_code: str, phase_label: str, jobs_done: int, n_active: int, force_eval: bool = False) -> None:
         nonlocal last_live_eval_t, last_best_eff
@@ -953,9 +1036,12 @@ def run_cut_order_plan(
                     # Keep monotonically non-decreasing best observer readout
                     if q_eff >= last_best_eff - 1e-4:
                         live_milp_rts.clear()
+                        live_milp_shares.clear()
+                        denom_fab = max(float(q_fab_mm), 1.0)
                         for k_i, pl in enumerate(q_plies):
                             if pl > 0:
                                 live_milp_rts.add(cand_rts[k_i])
+                                live_milp_shares[cand_rts[k_i]] = (float(pl) * cand_lens[k_i]) / denom_fab
                         previews = []
                         for k_i, pl in sorted(
                             ((i, p) for i, p in enumerate(q_plies) if p > 0),
@@ -1012,26 +1098,49 @@ def run_cut_order_plan(
 
     busy_count: dict[tuple[tuple[str, int], ...], int] = defaultdict(int)
     deep_runs: dict[tuple[tuple[str, int], ...], int] = {}
+    warm_turns: dict[tuple[tuple[str, int], ...], int] = {}
     gain_map: dict[tuple[int, bool], list[float]] = {}
     probes_map: dict[tuple[int, bool], int] = {}
     expected_map: dict[tuple[tuple[str, int], ...], float] = {}
-    worn_templates: set[tuple[tuple[int, ...], tuple[int, ...], float]] = set()
+    worn_templates: set[tuple[tuple[int, ...], tuple[int, ...], float, int]] = set()
+    worn_stitches: set[tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], float, float]] = set()
     seed_seq = 0
     deep_seq = 0
     jobs_done = 0
-    # Cluster-aware Phase 2 -> Phase 3 transition:
-    # - 4..8T laptop: exact `manh_nhat` 0.55
-    # - 16..20T cluster: 0.40
-    # - >=21T cluster (e.g. 68T): 0.25..0.30 (1,000-5,000 core-s exploration already done -> devote 70-75% to DEEP waves!)
+    # Cluster-aware Phase 2 -> Phase 3 -> Phase 4 timeline:
+    # - < 12T laptop: exact `manh_nhat` 0.55 (3 phases)
+    # - 12..20T cluster: 0.40
+    # - >= 21T cluster (e.g. 68T): 0.25..0.30 AND absolute Phase-2 cap (45-65s) so 5-10 min
+    #   runs don't stall in Phase 2 after all mixes are screened -> devote 85-90% to deep waves!
     if total_slots >= 21:
         final_from = 0.25 if search_budget >= 120.0 else 0.30
+        p2_wall_cap = (
+            max(45.0, min(65.0, 20.0 + 0.10 * search_budget))
+            if search_budget >= 180.0
+            else search_budget * final_from
+        )
+        phase3_start_sec = min(search_budget * final_from, p2_wall_cap)
     elif total_slots >= 12:
         final_from = 0.40
+        phase3_start_sec = search_budget * final_from
     else:
         final_from = 0.55
-    template_turn = 1
+        phase3_start_sec = search_budget * final_from
+
     is_wide_cluster = total_slots >= 16
     max_par_per_mix = max(2, total_slots // 4)
+    p34_span = max(1.0, search_budget - phase3_start_sec)
+    # Phase 4 (Post-MILP All-In Focus): activates on wide clusters (>= 16T) for budgets >= 45s.
+    # - On 60s runs: last ~14s (50% of Phase-3 threads run full 36s deep trajectories unbroken,
+    #   while the other 50% checkpoint at ~24s and relaunch into Phase-4 branched warm-start!)
+    # - On >= 90s runs: last 24% of Phase 3+4 (~32s on 180s, ~60s on 300s, ~127s on 600s)
+    if is_wide_cluster and search_budget >= 45.0:
+        if search_budget < 90.0:
+            phase4_start_sec = search_budget - min(16.0, p34_span * 0.35)
+        else:
+            phase4_start_sec = phase3_start_sec + p34_span * 0.76
+    else:
+        phase4_start_sec = search_budget + 100.0  # disabled on tiny budgets / small laptops
 
     def _unseen_hope(v: tuple[int, ...]) -> float:
         k = _kind(v)
@@ -1043,25 +1152,81 @@ def run_cut_order_plan(
         seen_g = gain_map.get(k, [])
         return max(0.004, min(0.05, float(np.mean(seen_g or every)) + 0.004))
 
+    def _pick_archive_warm(rt: tuple[tuple[str, int], ...]) -> list[dict[str, Any]]:
+        """Select a warm-start layout cycling across the Top-3 Diverse Elite Archive
+        (weighted 60% #1, 20% #2, 20% #3 so we exploit the champion without single-valley collapse)."""
+        arch = pool_archive.get(rt)
+        if not arch:
+            return pool_best[rt]["placements"]
+        wt = warm_turns.get(rt, 0)
+        warm_turns[rt] = wt + 1
+        pick_order = (0, 0, 1, 0, 2)
+        slot = pick_order[wt % len(pick_order)]
+        if slot >= len(arch):
+            slot = 0
+        return arch[slot][2]["placements"]
+
     def _pick_template(dst_v: tuple[int, ...]) -> list[dict[str, Any]] | None:
         if not can_dress or sum(dst_v) < 2:
             return None
-        found: list[tuple[float, tuple[int, ...], tuple[tuple[str, int], ...]]] = []
-        for q_rt, q_res in pool_best.items():
+        found: list[tuple[float, tuple[int, ...], int, float, dict[str, Any]]] = []
+        for q_rt, arch in pool_archive.items():
             q_v = rt_to_vec_all.get(q_rt)
             if q_v is None or q_v == dst_v or sum(q_v) != sum(dst_v):
                 continue
-            q_len = float(q_res["length_mm"])
-            if (dst_v, q_v, q_len) in worn_templates:
-                continue
             far = sum(abs(a - b) for a, b in zip(q_v, dst_v)) / 2.0
-            score_t = float(sum(q_v[i] * set_mm_vec[i] for i in range(D))) / max(q_len, 1.0) - 0.004 * far
-            found.append((score_t, q_v, q_rt))
+            q_area_len = float(sum(q_v[i] * set_mm_vec[i] for i in range(D)))
+            for arch_idx, (q_len, _fp, q_res) in enumerate(arch):
+                if arch_idx > 1:
+                    break
+                key_t = (dst_v, q_v, round(q_len, 2), arch_idx)
+                if key_t in worn_templates:
+                    continue
+                score_t = q_area_len / max(q_len, 1.0) - 0.004 * far - 0.0015 * arch_idx
+                found.append((score_t, q_v, arch_idx, q_len, q_res))
         if not found:
             return None
-        _, best_qv, best_qrt = max(found, key=lambda x: x[0])
-        worn_templates.add((dst_v, best_qv, float(pool_best[best_qrt]["length_mm"])))
-        return _dress_layout_for_mix(pool_best[best_qrt]["placements"], shapes_np, sizes, dst_v, W)
+        _, best_qv, best_aidx, best_qlen, best_qres = max(found, key=lambda x: x[0])
+        worn_templates.add((dst_v, best_qv, round(best_qlen, 2), best_aidx))
+        return _dress_layout_for_mix(best_qres["placements"], shapes_np, sizes, dst_v, W)
+
+    def _pick_stitch_crossover(
+        dst_v: tuple[int, ...],
+        dst_rt: tuple[tuple[str, int], ...],
+        strict_tol: float = 1.045,
+    ) -> list[list[dict[str, Any]]] | None:
+        """Building-block `--stitch` crossover from latest improved sub-blocks in the Top-3 Archive."""
+        if sum(dst_v) < 2 or dst_rt not in pool_best:
+            return None
+        best_dst_len = float(pool_best[dst_rt]["length_mm"])
+        max_sum_len = best_dst_len * strict_tol
+        best_cand: tuple[float, tuple[int, ...], tuple[int, ...], float, float, dict[str, Any], dict[str, Any]] | None = None
+        for a_rt, a_arch in pool_archive.items():
+            a_v = rt_to_vec_all.get(a_rt)
+            if a_v is None or sum(a_v) >= sum(dst_v):
+                continue
+            b_v = tuple(dst_v[i] - a_v[i] for i in range(D))
+            if min(b_v) < 0 or a_v > b_v:
+                continue
+            b_rt = vec_to_rt_all.get(b_v)
+            if b_rt is None or b_rt not in pool_archive:
+                continue
+            b_arch = pool_archive[b_rt]
+            for a_len, _, a_res in a_arch[:2]:
+                for b_len, _, b_res in b_arch[:2]:
+                    tot_l = a_len + b_len
+                    if tot_l > max_sum_len:
+                        continue
+                    key_s = (dst_v, a_v, b_v, round(a_len, 1), round(b_len, 1))
+                    if key_s in worn_stitches:
+                        continue
+                    if best_cand is None or tot_l < best_cand[0]:
+                        best_cand = (tot_l, a_v, b_v, a_len, b_len, a_res, b_res)
+        if best_cand is None:
+            return None
+        _, a_v, b_v, a_len, b_len, a_res, b_res = best_cand
+        worn_stitches.add((dst_v, a_v, b_v, round(a_len, 1), round(b_len, 1)))
+        return [a_res["placements"], b_res["placements"]]
 
     def _pick_focused_basis_job(
         done_rts: list[tuple[tuple[str, int], ...]],
@@ -1069,10 +1234,12 @@ def run_cut_order_plan(
         lp_x: np.ndarray | None,
         lp_obj: float,
         in_phase3: bool,
+        in_phase4: bool = False,
+        elapsed_loop: float = 0.0,
     ) -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None, float | None, str] | None:
         nonlocal deep_seq
         # Leave small LP2 + network completion cushion on wide clusters so jobs finish cleanly within max_time_sec!
-        pad_tail = 3.2 if (in_phase3 and is_wide_cluster and search_budget >= 30.0) else 0.5
+        pad_tail = 3.2 if ((in_phase3 or in_phase4) and is_wide_cluster and search_budget >= 30.0) else 0.5
         rem = _left() - pad_tail
         if rem < 1.3:
             return None
@@ -1091,24 +1258,61 @@ def run_cut_order_plan(
             w = max(1.0, float(np.dot(prices, rt_to_vec_all[rt])))
             rc_map[rt] = (float(pool_best[rt]["length_mm"]) - w) / w
 
-        # On wide clusters (>= 16T), lock focus strictly to the Top-K real contenders (LP basis +
-        # current MILP winners + closest runner-ups) instead of diluting 68 threads across 100+ losing mixes!
-        if is_wide_cluster:
-            k_focus = min(len(done_rts), max(8, min(14, total_slots // 4)))
-            focus_set: set[tuple[tuple[str, int], ...]] = set(lp_share.keys()) | (live_milp_rts & set(done_rts))
-            ranked_rc = sorted(done_rts, key=lambda rt: (rc_map[rt], rt_to_vec_all[rt]))
-            for rt in ranked_rc:
-                if len(focus_set) >= k_focus:
-                    break
-                focus_set.add(rt)
-            pool_cands = list(focus_set)
-        else:
-            pool_cands = done_rts
+        ranked_rc = sorted(done_rts, key=lambda rt: (rc_map[rt], rt_to_vec_all[rt]))
+
+        # Phase 4 (Post-MILP All-In Focus): lift the Phase-3 `total_slots // 4` cap!
+        # Allocate ~80% of cluster threads directly to active MILP winners weighted by fabric share,
+        # while reserving ~20% for the Top-3 closest non-winner runner-ups so late comebacks stay alive!
+        p4_caps: dict[tuple[tuple[str, int], ...], int] = {}
+        p4_winners: set[tuple[tuple[str, int], ...]] = set()
+        if in_phase4 and is_wide_cluster:
+            done_set_check = set(done_rts)
+            w_weights: dict[tuple[tuple[str, int], ...], float] = {
+                rt: sh for rt, sh in live_milp_shares.items() if rt in done_set_check and sh > 1e-4
+            }
+            if not w_weights:
+                w_weights = {rt: sh for rt, sh in lp_share.items() if sh > 1e-4}
+            tot_w = sum(w_weights.values())
+            if tot_w > 1e-6:
+                p4_winners = set(w_weights.keys())
+                winner_budget_slots = max(len(w_weights) * 4, int(round(total_slots * 0.80)))
+                max_single_cap = max(8, int(round(total_slots * 0.65)))
+                for rt, sh in w_weights.items():
+                    p4_caps[rt] = max(6, min(max_single_cap, int(round(winner_budget_slots * (sh / tot_w)))))
+                # Add Top-3 closest runner-ups (20% of cluster) to prevent premature lock-in
+                runner_cap = max(3, total_slots // 14)
+                n_ru = 0
+                for rt in ranked_rc:
+                    if rt not in p4_caps:
+                        p4_caps[rt] = runner_cap
+                        n_ru += 1
+                        if n_ru >= 3:
+                            break
+                pool_cands = list(p4_caps.keys())
+            else:
+                in_phase4 = False
+
+        if not in_phase4:
+            # Phase 3 (wide clusters >= 16T): lock focus strictly to Top-K contenders (LP basis +
+            # current MILP winners + closest runner-ups) with diversity-protecting caps so comebacks happen!
+            if is_wide_cluster:
+                k_cap = 16 if (search_budget >= 120.0 and total_slots >= 48) else 14
+                k_focus = min(len(done_rts), max(8, min(k_cap, total_slots // 4)))
+                focus_set: set[tuple[tuple[str, int], ...]] = set(lp_share.keys()) | (live_milp_rts & set(done_rts))
+                for rt in ranked_rc:
+                    if len(focus_set) >= k_focus:
+                        break
+                    focus_set.add(rt)
+                pool_cands = list(focus_set)
+            else:
+                pool_cands = done_rts
 
         def _cap_for(rt: tuple[tuple[str, int], ...]) -> int:
+            if in_phase4 and rt in p4_caps:
+                return p4_caps[rt]
             if not is_wide_cluster:
                 return max_par_per_mix
-            sh = lp_share.get(rt, 0.0)
+            sh = max(lp_share.get(rt, 0.0), live_milp_shares.get(rt, 0.0))
             if sh >= 0.15:
                 return max(6, total_slots // 4)
             if sh > 0.0 or rt in live_milp_rts:
@@ -1122,7 +1326,16 @@ def run_cut_order_plan(
             return None
 
         def _focus_score(rt: tuple[tuple[str, int], ...]) -> tuple[float, tuple[int, ...]]:
-            sh = lp_share.get(rt, 0.0)
+            if in_phase4 and rt in p4_caps:
+                # Fill MILP winners proportionally to their fabric-share cap first, then runner-ups!
+                cap_r = max(1, p4_caps[rt])
+                fill_ratio = busy_count[rt] / cap_r
+                tier = 0.0 if rt in p4_winners else 0.35
+                # Tie-break slightly toward winners with lower efficiency (higher improvement headroom!)
+                v_r = rt_to_vec_all[rt]
+                eff_r = float(sum(v_r[i] * set_mm_vec[i] for i in range(D))) / max(float(pool_best[rt]["length_mm"]), 1.0)
+                return (tier + fill_ratio + 0.05 * eff_r + 0.0005 * deep_runs.get(rt, 0), v_r)
+            sh = max(lp_share.get(rt, 0.0), live_milp_shares.get(rt, 0.0))
             cnt = deep_runs.get(rt, 0) + busy_count[rt]
             if is_wide_cluster:
                 if sh >= 0.15:
@@ -1141,26 +1354,56 @@ def run_cut_order_plan(
         v_ch = rt_to_vec_all[chosen_rt]
         n_pcs = _vec_pieces(v_ch)
 
-        if not in_phase3:
+        if not in_phase3 and not in_phase4:
             # Overflow spare Phase-2 threads onto basis contenders with medium duration
             t_job = min(rem, max(4.0, base_t * 2.0) * max(0.7, min(1.3, n_pcs / 55.0)))
+        elif in_phase4 and is_wide_cluster:
+            # Phase 4 (Post-MILP All-In Waves):
+            # - rem <= 85s: 75% run straight to end (deep!), 25% checkpoint mid-wave if rem >= 40s
+            # - rem > 85s (e.g. 600s run has ~125s Phase 4): 60% run full deep trajectory (~115s),
+            #   40% split into 2 waves (~58s + ~57s) so wave 2 warms off wave-1 breakthroughs!
+            pcs_scale = max(0.85, min(1.15, n_pcs / 60.0))
+            if rem <= 85.0:
+                if rem >= 40.0 and (deep_seq % 4 == 0):
+                    t_job = min(rem, max(16.0, rem * 0.48 * pcs_scale))
+                else:
+                    t_job = min(rem, max(8.0, rem * 0.94))
+            else:
+                if deep_seq % 5 in (0, 1):
+                    t_job = min(rem, max(35.0, rem * 0.48 * pcs_scale))
+                else:
+                    t_job = min(rem, max(60.0, rem * 0.94))
         elif is_wide_cluster:
-            # 68T DEEP WAVE SCHEDULER:
-            # Runs true deep 1T trajectories (30-40s on 60s budget; 90-150s on 300s budget!)
-            # while staggering 25% of seeds to mid-wave checkpoints so warm-start chains,
-            # `dress()` template updates, and the Live Observer continuously advance!
+            # Phase 3 (Multi-Scale Deep Island Waves on 68T):
+            # Empirically, 80-100pc markers need long unbroken 90-140s trajectories to break 86.5-87.5%,
+            # so NEVER chop all threads into short 45-50s waves! Instead run two coupled time-scales:
+            # - Deep backbone (60-75% of threads): true 90-140s deep trajectories up to phase4_start!
+            # - Fast exchange layer (25-40% of threads): half-length waves feeding Top-3 Archive,
+            #   `dress()` templates, and `--stitch` sub-blocks continuously between generations!
             pcs_scale = max(0.82, min(1.18, n_pcs / 60.0))
-            if rem <= 52.0:
-                if rem >= 22.0 and (deep_seq % 4 == 0):
-                    t_job = min(rem, max(10.0, rem * 0.45 * pcs_scale))
+            p3_rem = max(0.0, phase4_start_sec - elapsed_loop)
+            if search_budget < 90.0:
+                # 60s runs: 75% run full unbroken ~36s deep trajectories to end; 25% checkpoint at phase4_start!
+                if p3_rem >= 10.0 and (deep_seq % 4 == 0):
+                    t_job = min(rem, max(10.0, p3_rem * 0.96 * pcs_scale))
                 else:
                     t_job = min(rem, max(12.0, rem * 0.94))
-            else:
-                wave_base = min(150.0, max(35.0, rem * 0.46))
-                if deep_seq % 4 == 0:
-                    t_job = min(rem, max(20.0, wave_base * 0.55 * pcs_scale))
+            elif p3_rem > 145.0:
+                # Long runs (300s-600s): 60% deep 100-140s waves + 40% ~60-75s exchange waves
+                n_deep = max(2, int(math.ceil(p3_rem / 135.0)))
+                deep_wave = max(85.0, min(145.0, p3_rem / n_deep))
+                if deep_seq % 5 in (0, 1):
+                    t_job = min(rem, max(35.0, deep_wave * 0.52 * pcs_scale))
                 else:
-                    t_job = min(rem, wave_base * pcs_scale)
+                    t_job = min(rem, deep_wave * pcs_scale)
+            else:
+                # Medium runs / final Phase-3 span (e.g. 180s -> p3_rem ~ 100s):
+                # 60% run full ~95s deep trajectory straight to phase4_start; 40% run ~48s exchange wave!
+                target_w = max(20.0, p3_rem * 0.96)
+                if target_w >= 48.0 and (deep_seq % 5 in (0, 1)):
+                    t_job = min(rem, max(22.0, target_w * 0.50 * pcs_scale))
+                else:
+                    t_job = min(rem, target_w * pcs_scale)
         else:
             t_job = min(
                 _left() - 0.3,
@@ -1170,17 +1413,65 @@ def run_cut_order_plan(
         if t_job < 1.2:
             return None
 
-        prof = "balanced" if (in_phase3 and d_cnt % 6 == 5) else "fast_fail"
-        if d_cnt % 3 == template_turn:
-            dressed_pls = _pick_template(v_ch)
-            if dressed_pls is not None:
-                return chosen_rt, t_job, [dressed_pls], 0.01, "fast_fail"
-        if d_cnt % 3 == 0:
-            return chosen_rt, t_job, [pool_best[chosen_rt]["placements"]], 0.0015, prof
+        # Symmetry-aware strategy portfolio per mix:
+        # - Even symmetric mixes (`is_sym_mix`): keep ~45-50% fresh `--symmetry on` (since warm/stitch
+        #   runs disable FLAT_SYM!) + Top-3 Archive warm-start + `dress()` + strict `--stitch` only
+        #   when sub-blocks rival the symmetric layout (`<= 1.008x`).
+        # - Non-symmetric mixes: full Archive warm-start + `dress()` + `--stitch` crossover + fresh!
+        is_sym_mix = _kind(v_ch)[1]
+        slot_m = d_cnt % 6
+        if in_phase4 and t_job < 20.0:
+            # Short branched Phase-4 sprint (final ~13s on 60s run): extend depth via Top-3 Archive
+            # warm-start + `dress()` rather than starting cold short runs!
+            prof = "balanced" if (d_cnt % 4 == 3) else "fast_fail"
+            if slot_m in (0, 1, 3):
+                return chosen_rt, t_job, [_pick_archive_warm(chosen_rt)], 0.0015, prof
+            if slot_m == 2:
+                dressed_pls = _pick_template(v_ch)
+                if dressed_pls is not None:
+                    return chosen_rt, t_job, [dressed_pls], 0.01, "fast_fail"
+                return chosen_rt, t_job, [_pick_archive_warm(chosen_rt)], 0.0015, prof
+            if slot_m == 4:
+                st_pls = _pick_stitch_crossover(v_ch, chosen_rt, strict_tol=(1.008 if is_sym_mix else 1.045))
+                if st_pls is not None:
+                    return chosen_rt, t_job, st_pls, 0.0015, "fast_fail"
+                return chosen_rt, t_job, [_pick_archive_warm(chosen_rt)], 0.0015, prof
+            return chosen_rt, t_job, None, None, prof
+
+        prof = "balanced" if ((in_phase3 or in_phase4) and slot_m == 5) else ("thorough" if (in_phase4 and d_cnt % 12 == 9) else "fast_fail")
+        if is_sym_mix:
+            # Symmetric mixes: 0,3 -> Archive Warm (33%) | 1 -> Dress (17%, fallback fresh) |
+            # 2,4,5 -> Fresh `--symmetry on` (50%, with slot 4 trying strict stitch only if <= 1.008x)
+            if slot_m == 1:
+                dressed_pls = _pick_template(v_ch)
+                if dressed_pls is not None:
+                    return chosen_rt, t_job, [dressed_pls], 0.01, "fast_fail"
+            elif slot_m == 4:
+                st_pls = _pick_stitch_crossover(v_ch, chosen_rt, strict_tol=1.008)
+                if st_pls is not None:
+                    return chosen_rt, t_job, st_pls, 0.0015, "fast_fail"
+            elif slot_m in (0, 3):
+                return chosen_rt, t_job, [_pick_archive_warm(chosen_rt)], 0.0015, prof
+        else:
+            # Non-symmetric mixes: 0,3 -> Archive Warm (33%) | 1 -> Dress (17%) | 4 -> Stitch (17%) | 2,5 -> Fresh (33%)
+            if slot_m == 1:
+                dressed_pls = _pick_template(v_ch)
+                if dressed_pls is not None:
+                    return chosen_rt, t_job, [dressed_pls], 0.01, "fast_fail"
+            elif slot_m == 4:
+                st_pls = _pick_stitch_crossover(v_ch, chosen_rt, strict_tol=1.045)
+                if st_pls is not None:
+                    return chosen_rt, t_job, st_pls, 0.0015, "fast_fail"
+                dressed_pls = _pick_template(v_ch)
+                if dressed_pls is not None:
+                    return chosen_rt, t_job, [dressed_pls], 0.01, "fast_fail"
+            elif slot_m in (0, 3):
+                return chosen_rt, t_job, [_pick_archive_warm(chosen_rt)], 0.0015, prof
+
         if (
-            in_phase3
+            (in_phase3 or in_phase4)
             and direction_mode == "per_set_one_way"
-            and not _kind(v_ch)[1]
+            and not is_sym_mix
             and d_cnt % 5 == 4
         ):
             prof = "all_zero"
@@ -1232,9 +1523,15 @@ def run_cut_order_plan(
 
         elapsed_loop = time.perf_counter() - t_loop
 
-        # Phase 3: Deep Focused Basis Waves (with `dress()` template transfer + fresh `--symmetry on` + warm `0.0015`)
-        if elapsed_loop > final_from * search_budget:
-            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=True)
+        # Phase 4: Post-MILP All-In Focus (80% MILP winners weighted by fabric share + 20% close runner-ups)
+        if elapsed_loop >= phase4_start_sec:
+            if not live_milp_shares:
+                _emit_live("phase_4", "Pha 4: Dồn lực tối đa vào sơ đồ chốt (Post-MILP)", jobs_done, len(active_futs), force_eval=True)
+            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=True, in_phase4=True, elapsed_loop=elapsed_loop)
+
+        # Phase 3: Multi-Generation Island Waves (Top-3 Diverse Archive + `dress()` + `--stitch` Crossover)
+        if elapsed_loop > phase3_start_sec:
+            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=True, in_phase4=False, elapsed_loop=elapsed_loop)
 
         # Phase 2: Adaptive LP Shadow-Price Column Generation + `unseen_hope`
         choice: tuple[float, tuple[int, ...], tuple[tuple[str, int], ...]] | None = None
@@ -1263,15 +1560,15 @@ def run_cut_order_plan(
         # once all genuinely promising candidates are busy, divert spare threads to Top-K basis contenders!
         min_explore_floor = min(len(universe_vecs), max(40, len(queue_vecs) + 6))
         if choice is None or (is_wide_cluster and choice[0] > 0.015 and len(pool_best) >= min_explore_floor):
-            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=False)
+            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=False, in_phase4=False, elapsed_loop=elapsed_loop)
 
         _, v_ch, chosen_rt = choice
         n_r = runs_count.get(chosen_rt, 0)
         n_pcs = _vec_pieces(v_ch)
         if is_wide_cluster:
-            # Keep Phase 2 screening probes crisp (<= 8s on 60s run) so all 68T enter Phase 3 deep waves on time!
-            p2_max = min(max(6.5, 0.12 * search_budget), 18.0)
-            t_cap_p2 = min(_left() - 2.0, max(2.0, search_budget * final_from - elapsed_loop + 3.0), p2_max)
+            # Keep Phase 2 screening probes crisp so all 68T enter Phase 3 deep waves right on schedule!
+            p2_max = min(max(6.5, 0.12 * search_budget), 16.0)
+            t_cap_p2 = min(_left() - 2.0, max(2.0, phase3_start_sec - elapsed_loop + 3.0), p2_max)
         else:
             t_cap_p2 = _left() - 0.3
         t_job = min(
@@ -1357,8 +1654,7 @@ def run_cut_order_plan(
                         v_r = rt_to_vec_all.get(rt)
                         if v_r is not None and e_val > 1e-6:
                             gain_map.setdefault(_kind(v_r), []).append((e_val - res_len) / e_val)
-                    if rt not in pool_best or res_len < float(pool_best[rt]["length_mm"]):
-                        pool_best[rt] = res
+                    if _record_result(rt, res):
                         improved_any = True
 
             # Compute phase & smooth percentage (10% -> 88%) and push lightweight live observer snapshot
@@ -1366,9 +1662,12 @@ def run_cut_order_plan(
             if init_queue_vecs:
                 p_code = "phase_1"
                 p_label = "Pha 1: Phối cỡ ngắn (1–3 bộ)"
-            elif el_loop > final_from * search_budget:
+            elif el_loop >= phase4_start_sec:
+                p_code = "phase_4"
+                p_label = "Pha 4: Dồn lực tối đa vào sơ đồ chốt (Post-MILP)"
+            elif el_loop > phase3_start_sec:
                 p_code = "phase_3"
-                p_label = "Pha 3: Tinh chỉnh sâu & Mượn khuôn"
+                p_label = "Pha 3: Sóng tiến hóa (Archive + Mượn khuôn + Lai ghép)"
             else:
                 p_code = "phase_2"
                 p_label = "Pha 2: Định giá LP & Mở rộng phối cỡ"
@@ -1379,7 +1678,7 @@ def run_cut_order_plan(
                 else ""
             )
             _emit(
-                "phase_a" if p_code == "phase_1" else ("phase_c" if p_code == "phase_3" else "phase_b"),
+                "phase_a" if p_code == "phase_1" else ("phase_c" if p_code in ("phase_3", "phase_4") else "phase_b"),
                 pct_now,
                 f"{p_label} ({len(pool_best)} phối cỡ · {jobs_done} lượt){best_eff_txt}",
             )
