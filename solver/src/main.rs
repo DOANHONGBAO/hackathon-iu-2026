@@ -38,6 +38,10 @@ impl Terminator for DeadlineTerm {
     fn timeout_at(&self) -> Option<Instant> { Some(self.end) }
 }
 
+/// --warm-step: how far a warm start is widened and how big its first shrink steps are (share of the width)
+static WARM_STEP: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+fn warm_step() -> f32 { *WARM_STEP.get().unwrap_or(&0.008) }
+
 struct SymGuard;
 impl Drop for SymGuard {
     fn drop(&mut self) {
@@ -350,10 +354,20 @@ fn run_single_worker(
         } else {
             // Try a tiny right-wall pad and separate
             let cur_w = sep.prob.strip_width();
-            let _ = sep.change_strip_width(cur_w * 1.008, Some(cur_w));
+            let _ = sep.change_strip_width(cur_w * (1.0 + warm_step()), Some(cur_w));
             let (s1, ct1) = sep.separate(&init_term, &mut listener);
             if ct1.get_total_loss() == 0.0 {
                 sep.rollback(&s1, Some(&ct1));
+            }
+            // A start with real overlaps (a layout dressed in another size): give it room until it comes apart,
+            // the search presses it together again.
+            for f in [1.004f32, 1.01, 1.02, 1.04, 1.07, 1.11, 1.16] {
+                if sep.ct.get_total_loss() == 0.0 || Instant::now() >= expl_end { break; }
+                let (w, at) = (sep.prob.strip_width(), sep.rng.random_range(0.25f32..0.75));
+                if sep.change_strip_width(cur_w * f, Some(w * at)).is_err() { break; }
+                let end = (Instant::now() + Duration::from_secs_f32(search_budget * 0.10)).min(expl_end);
+                let (s2, ct2) = sep.separate(&DeadlineTerm { end }, &mut listener);
+                sep.rollback(&s2, Some(&ct2));
             }
         }
     }
@@ -364,7 +378,7 @@ fn run_single_worker(
     let mut last_improv = Instant::now();
 
     // Stage 2: Seam-Targeted + Adaptive Shrink + Sparrow GLS Exploration + Swap/LNS hybrid
-    let mut step = if use_stitch { 0.008f32 } else { 0.015f32 };
+    let mut step = if use_stitch { warm_step() } else { 0.015f32 };
     let mut current_width = best_width;
     let mut infeas_pool: Vec<(SPSolution, f32)> = vec![];
     let mut fail_streak = 0usize;
@@ -632,6 +646,11 @@ fn main() -> Result<()> {
         None => vec![],
     };
     let profile_arg = get("--profile").unwrap_or_else(|| "auto".into());
+    if let Some(w) = get("--warm-step") {
+        let w: f32 = w.parse()?;
+        anyhow::ensure!(w > 0.0 && w < 0.2, "--warm-step must be between 0 and 0.2");
+        let _ = WARM_STEP.set(w);
+    }
     // --symmetry on|off|mix: 180-degree symmetric search for even piece counts (free_180) or even set counts per size (set_one_way)
     let sym_arg = get("--symmetry")
         .or_else(|| std::env::var("SPADE_SYMMETRY").ok())
