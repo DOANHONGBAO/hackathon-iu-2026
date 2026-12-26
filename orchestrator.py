@@ -620,7 +620,7 @@ def api_status() -> dict[str, Any]:
     return orchestrator.status_snapshot()
 
 
-_MONITOR_HTML = """<!doctype html>
+_MONITOR_HTML = r"""<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
@@ -641,9 +641,13 @@ _MONITOR_HTML = """<!doctype html>
   th{color:var(--mut);font-size:11px;text-transform:uppercase;background:#0f162c}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
   .online{background:var(--ok)}.degraded{background:var(--warn)}.offline,.unknown{background:var(--err)}
-  .bar{width:110px;height:8px;background:#1e2948;border-radius:4px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}
-  .fill{height:100%;background:linear-gradient(90deg,#38bdf8,#22c55e)}
+  .bar{width:110px;height:9px;background:#1e2948;border-radius:5px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px;position:relative}
+  .fill{display:block;height:100%;width:0%;border-radius:5px;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width .55s cubic-bezier(.4,0,.2,1);position:relative;overflow:hidden}
+  .fill.mid{background:linear-gradient(90deg,#22c55e,#eab308)}
   .fill.hot{background:linear-gradient(90deg,#f59e0b,#ef4444)}
+  .fill.busy::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-45deg,rgba(255,255,255,.22) 0 6px,transparent 6px 12px);background-size:24px 24px;animation:flow 1s linear infinite}
+  .fill.hot.busy::after{animation-duration:.6s}
+  @keyframes flow{from{background-position:0 0}to{background-position:24px 0}}
   .mut{color:var(--mut)} .errbox{margin-top:12px;background:#1f1220;border:1px solid #5c2436;border-radius:8px;padding:10px;font-size:12px;color:#fda4af}
 </style>
 </head>
@@ -669,8 +673,31 @@ _MONITOR_HTML = """<!doctype html>
 <div id="errBox" class="errbox" style="display:none"></div>
 <script>
 let paused=false;
+const rowMap=new Map();
 function togglePause(){paused=!paused;document.getElementById('pauseBtn').textContent=paused?'Tiếp tục':'Tạm dừng';}
 function pct(a,b){return b>0?Math.min(100,Math.round(a*100/b)):0;}
+function barClass(p,active){return 'fill'+(p>=85?' hot':(p>=50?' mid':''))+(active&&p>0?' busy':'');}
+function getOrCreateRow(tb,name){
+  let tr=rowMap.get(name);
+  if(!tr){
+    tr=document.createElement('tr');
+    tr.innerHTML=
+      '<td><b class="c-name"></b></td>'
+      +'<td><span class="dot c-dot"></span><span class="c-st"></span></td>'
+      +'<td class="mut c-os"></td>'
+      +'<td class="c-prio"></td>'
+      +'<td><span class="bar"><span class="fill c-tfill"></span></span><span class="c-tnum"></span> <span class="mut c-cpus"></span></td>'
+      +'<td><span class="bar" style="width:76px"><span class="fill c-cfill"></span></span><span class="c-cnum"></span></td>'
+      +'<td class="c-ram"></td><td class="c-rtt"></td>'
+      +'<td><span class="c-done"></span> / <span class="c-fail"></span></td>'
+      +'<td class="c-avg"></td>'
+      +'<td class="mut c-url"></td>';
+    tr.querySelector('.c-name').textContent=name;
+    tb.appendChild(tr);
+    rowMap.set(name,tr);
+  }
+  return tr;
+}
 async function tick(){
   try{
     const r=await fetch('/status',{cache:'no-store'}); const d=await r.json();
@@ -681,21 +708,38 @@ async function tick(){
     document.getElementById('gDisp').textContent=d.total_dispatched;
     document.getElementById('gErr').textContent=d.total_retries+' / '+d.total_local_fallbacks;
     const tb=document.getElementById('rows');
-    tb.innerHTML=d.nodes.map(n=>{
+    const seen=new Set();
+    for(const n of d.nodes){
+      seen.add(n.name);
+      const tr=getOrCreateRow(tb,n.name);
       const tp=pct(n.inflight_threads,n.max_threads), cp=Math.min(100,Math.round(n.cpu_pct));
       const ram=n.ram_total_mb?Math.round(n.ram_free_mb/1024*10)/10+' / '+Math.round(n.ram_total_mb/1024*10)/10+' GB':'-';
       const rtt=n.latency_ms>0?n.latency_ms.toFixed(1)+'ms':'-';
-      return '<tr><td><b>'+n.name+'</b></td>'
-        +'<td><span class="dot '+n.status+'"></span>'+n.status+'</td>'
-        +'<td class="mut">'+n.os+'</td>'
-        +'<td>'+n.priority+'</td>'
-        +'<td><span class="bar"><span class="fill'+(tp>=85?' hot':'')+'" style="width:'+tp+'%"></span></span>'+n.inflight_threads+'/'+n.max_threads+' <span class="mut">('+n.cpus+'c)</span></td>'
-        +'<td><span class="bar" style="width:70px"><span class="fill'+(cp>=80?' hot':'')+'" style="width:'+cp+'%"></span></span>'+n.cpu_pct.toFixed(1)+'%</td>'
-        +'<td>'+ram+'</td><td>'+rtt+'</td>'
-        +'<td>'+n.completed_jobs+' / <span style="color:'+(n.failed_jobs?'#ef4444':'#8fa0c9')+'">'+n.failed_jobs+'</span></td>'
-        +'<td>'+(n.avg_solve_sec?n.avg_solve_sec.toFixed(1)+'s':'-')+'</td>'
-        +'<td class="mut">'+n.url+'</td></tr>';
-    }).join('');
+      tr.querySelector('.c-dot').className='dot '+n.status;
+      tr.querySelector('.c-st').textContent=n.status;
+      tr.querySelector('.c-os').textContent=n.os;
+      tr.querySelector('.c-prio').textContent=n.priority;
+      const tf=tr.querySelector('.c-tfill');
+      tf.className=barClass(tp,n.inflight_threads>0)+' c-tfill';
+      tf.style.width=tp+'%';
+      tr.querySelector('.c-tnum').textContent=n.inflight_threads+'/'+n.max_threads;
+      tr.querySelector('.c-cpus').textContent='('+n.cpus+'c)';
+      const cf=tr.querySelector('.c-cfill');
+      cf.className=barClass(cp,cp>=15)+' c-cfill';
+      cf.style.width=cp+'%';
+      tr.querySelector('.c-cnum').textContent=n.cpu_pct.toFixed(1)+'%';
+      tr.querySelector('.c-ram').textContent=ram;
+      tr.querySelector('.c-rtt').textContent=rtt;
+      tr.querySelector('.c-done').textContent=n.completed_jobs;
+      const fe=tr.querySelector('.c-fail');
+      fe.textContent=n.failed_jobs;
+      fe.style.color=n.failed_jobs?'#ef4444':'#8fa0c9';
+      tr.querySelector('.c-avg').textContent=n.avg_solve_sec?n.avg_solve_sec.toFixed(1)+'s':'-';
+      tr.querySelector('.c-url').textContent=n.url;
+    }
+    for(const [k,tr] of rowMap.entries()){
+      if(!seen.has(k)){tr.remove();rowMap.delete(k);}
+    }
     const eb=document.getElementById('errBox');
     if(d.recent_errors&&d.recent_errors.length){eb.style.display='block';eb.innerHTML='<b>Recent Errors:</b><br>'+d.recent_errors.slice(-5).join('<br>');}
     else{eb.style.display='none';}
