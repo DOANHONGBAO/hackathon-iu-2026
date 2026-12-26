@@ -179,11 +179,12 @@ print(f"Nodes Online: {st['online_nodes']}/{st['total_nodes']} | Threads: {st['t
 print(f"{'NODE':12} {'STATUS':9} {'OS':8} {'PRIO':4} {'THREADS':11} {'CPU%':6} {'RAM_FREE':10} {'RTT':7} {'DONE/FAIL':10} {'URL'}")
 print("-" * 106)
 for n in st["nodes"]:
+    st_lbl = ("paused" if n["inflight_threads"] == 0 else "draining") if not n.get("enabled", True) else n["status"]
     th = f"{n['inflight_threads']}/{n['max_threads']} ({n['cpus']}c)"
     ram = f"{n['ram_free_mb']}MB" if n["ram_total_mb"] else "-"
     rtt = f"{n['latency_ms']:.1f}ms" if n["latency_ms"] > 0 else "-"
     df = f"{n['completed_jobs']}/{n['failed_jobs']}"
-    print(f"{n['name']:12} {n['status']:9} {n['os']:8} {n['priority']:<4} {th:11} {n['cpu_pct']:5.1f}% {ram:10} {rtt:7} {df:10} {n['url']}")
+    print(f"{n['name']:12} {st_lbl:9} {n['os']:8} {n['priority']:<4} {th:11} {n['cpu_pct']:5.1f}% {ram:10} {rtt:7} {df:10} {n['url']}")
 PYEOF
 }
 
@@ -299,7 +300,9 @@ try:
             lines.append(f"{'NODE':11} {'ST':7} {'OS':7} {'P':1} {'THREADS':26} {'CPU%':17} {'RAM_FREE':10} {'RTT':7} {'DONE/F':8} {'AVG'}")
             lines.append("-" * 112)
             for n in st["nodes"]:
-                st_c = "\033[32m" if n["status"] == "online" else ("\033[33m" if n["status"] == "degraded" else "\033[31m")
+                paused_n = not n.get("enabled", True)
+                st_lbl = ("paused" if n["inflight_threads"] == 0 else "drain") if paused_n else n["status"]
+                st_c = "\033[33m" if paused_n else ("\033[32m" if n["status"] == "online" else ("\033[33m" if n["status"] == "degraded" else "\033[31m"))
                 th_b = bar(n["inflight_threads"], n["max_threads"], 10)
                 th_s = f"[{th_b}] {n['inflight_threads']:2d}/{n['max_threads']:<2d} ({n['cpus']}c)"
                 cp_b = bar(n["cpu_pct"], 100.0, 8)
@@ -308,7 +311,7 @@ try:
                 rtt = f"{n['latency_ms']:.0f}ms" if n["latency_ms"] > 0 else "-"
                 df = f"{n['completed_jobs']}/{n['failed_jobs']}"
                 avg = f"{n['avg_solve_sec']:.1f}s" if n["avg_solve_sec"] else "-"
-                lines.append(f"{n['name']:11} {st_c}{n['status']:7}\033[0m {n['os']:7} {n['priority']:<1} {th_s:26} {cp_s:17} {ram:10} {rtt:7} {df:8} {avg}")
+                lines.append(f"{n['name']:11} {st_c}{st_lbl:7}\033[0m {n['os']:7} {n['priority']:<1} {th_s:26} {cp_s:17} {ram:10} {rtt:7} {df:8} {avg}")
             if st.get("recent_errors"):
                 lines.append("\033[31mRecent errors:\033[0m " + " | ".join(st["recent_errors"][-2:]))
             lines.append(f"\033[90mMini Web Monitor: {url}/monitor  (zero overhead when closed)\033[0m")
@@ -334,8 +337,18 @@ PYEOF
     curl -sS -X DELETE "${ORCH_URL}/nodes/${NAME}" >/dev/null
     print_status
     ;;
+  pause)
+    NAME="${2:?Usage: ./cluster.sh pause <name>}"
+    curl -sS -X POST "${ORCH_URL}/nodes/${NAME}/pause" >/dev/null
+    print_status
+    ;;
+  resume)
+    NAME="${2:?Usage: ./cluster.sh resume <name>}"
+    curl -sS -X POST "${ORCH_URL}/nodes/${NAME}/resume" >/dev/null
+    print_status
+    ;;
   *)
-    echo "Usage: $0 {deploy|start|stop|status|add-node <name> <url> [prio]|rm-node <name>}"
+    echo "Usage: $0 {deploy|start|stop|status|watch|pause <name>|resume <name>|add-node <name> <url> [prio]|rm-node <name>}"
     exit 1
     ;;
 esac

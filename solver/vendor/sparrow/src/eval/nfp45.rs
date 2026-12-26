@@ -540,6 +540,23 @@ impl Tables {
     pub fn bytes(&self) -> usize {
         self.grids.iter().filter_map(|g| g.get()).map(|g| g.bytes()).sum()
     }
+
+    #[inline(always)]
+    pub fn item_bb(&self, ty: usize, r: usize, pos: (f32, f32)) -> [f32; 4] {
+        let g = self.bb[ty][r];
+        [g[0] + pos.0, g[1] + pos.1, g[2] + pos.0, g[3] + pos.1]
+    }
+
+    #[inline(always)]
+    pub fn item_pen2(&self, ty: usize) -> f32 {
+        self.pen[ty] * self.pen[ty]
+    }
+}
+
+/// Public 45°-grid angle index helper (`0..8`, `None` if off-grid).
+#[inline(always)]
+pub fn angle_idx8(a: f32) -> Option<usize> {
+    turned8(a)
 }
 
 #[derive(Clone, Copy)]
@@ -631,6 +648,55 @@ impl<'a> Nfp45Evaluator<'a> {
             period: p,
             n: 0,
         })
+    }
+
+    /// Zero-Layout / zero-CDE flat evaluator constructor over dense `0..n` arrays (non-periodic).
+    pub fn new_flat(
+        t: &'a Tables,
+        cont: Rect,
+        me_idx: usize,
+        ty_arr: &[usize],
+        rot_arr: &[usize],
+        pos_arr: &[(f32, f32)],
+        bb_arr: &[[f32; 4]],
+        ct: &CollisionTracker,
+    ) -> Self {
+        let c = crate::prof::now();
+        let ty = ty_arr[me_idx];
+        let mut s = SCR.with_borrow_mut(|v| v.pop()).unwrap_or_default();
+        for b in &mut s.bx { b.clear(); }
+        s.ent.clear();
+        let n_items = ty_arr.len();
+        for j in 0..n_items {
+            if j == me_idx { continue; }
+            let b = ty_arr[j];
+            let rb = rot_arr[j];
+            let (x, y) = pos_arr[j];
+            let bb = bb_arr[j];
+            let w = ct.pair_collisions[(me_idx, j)].weight;
+            let (base_k, meta) = if ty <= b {
+                ((t.tri(ty, b) * 8) as u32, (rb as u32) | ((b as u32) << 4))
+            } else {
+                ((t.tri(b, ty) * 8) as u32, (rb as u32) | 8 | ((b as u32) << 4))
+            };
+            s.bx[0].push(bb[0]);
+            s.bx[1].push(bb[1]);
+            s.bx[2].push(bb[2]);
+            s.bx[3].push(bb[3]);
+            s.ent.push(Ent { x, y, w, base_k, meta });
+        }
+        fast::pad_boxes(&mut s.bx);
+        crate::prof::add(11, c);
+        Self {
+            t,
+            s,
+            ty,
+            cont,
+            wc: ct.container_collisions[me_idx].weight,
+            pen2: t.pen[ty] * t.pen[ty],
+            period: None,
+            n: 0,
+        }
     }
 
     #[inline(always)]
@@ -732,6 +798,39 @@ pub fn losses(t: &Tables, l: &Layout, pk: PItemKey, p: Option<Period>, f: &mut i
         if v > 0.0 { f(k, v); }
     }
     Some(cont)
+}
+
+/// Exact NFP-table loss recomputation over dense flat `0..n` arrays (non-periodic, zero CDE/Layout touch).
+pub fn flat_losses(
+    t: &Tables,
+    cont: Rect,
+    me: usize,
+    ty_arr: &[usize],
+    rot_arr: &[usize],
+    pos_arr: &[(f32, f32)],
+    bb_arr: &[[f32; 4]],
+    exempt: bool,
+    ct: &mut CollisionTracker,
+) {
+    let ta = ty_arr[me];
+    let ra = rot_arr[me];
+    let pa = pos_arr[me];
+    let bba = bb_arr[me];
+    ct.container_collisions[me].loss = if exempt {
+        0.0
+    } else {
+        fast::outside(bba, cont, None, t.pen[ta] * t.pen[ta]).0
+    };
+    let n = ty_arr.len();
+    for j in 0..n {
+        if j == me { continue; }
+        let bbb = bb_arr[j];
+        if bba[0] > bbb[2] || bba[2] < bbb[0] || bba[1] > bbb[3] || bba[3] < bbb[1] {
+            ct.pair_collisions[(me, j)].loss = 0.0;
+        } else {
+            ct.pair_collisions[(me, j)].loss = t.loss((ta, ra, pa), (ty_arr[j], rot_arr[j], pos_arr[j]));
+        }
+    }
 }
 
 /// Triangular `losses_all` using 8-angle NFP tables; returns `false` if any piece is off-grid.

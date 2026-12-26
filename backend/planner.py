@@ -435,24 +435,79 @@ def _dress_layout_for_mix(
     dst_vec: tuple[int, ...],
     width: float,
 ) -> list[dict[str, Any]] | None:
-    """Size-template borrowing (`dress` from manh_nhat/short_mix.py):
-    Convert a dense layout of mix `src` into a warm start for mix `dst` (same total sets):
-    every piece is replaced by its counterpart in the target size with same centre & 0°/180° turn;
-    residual overlaps are separated by `finals-nest --warm-step 0.01`."""
+    """Size-template borrowing (`dress` from manh_nhat/short_mix.py) with 180°-mirror pair
+    preservation (Idea 2): when both source and target mixes have paired sets, 180°-mirrored
+    set pairs receive the SAME target size and horizontal shifts stay uniform so `FLAT_SYM`
+    remains 100% active during warm-start separation!"""
     old: dict[int, str] = {int(p["set_id"]): str(p["size"]) for p in layout}
     want = [s for s, k in zip(sizes, dst_vec) for _ in range(k)]
     if len(want) != len(old):
         return None
     size_rank = {s: idx for idx, s in enumerate(sizes)}
+
+    # Compute per-set x-centroids to pair 180°-mirrored sets (e.g., left-most & right-most copies
+    # of the same size) so symmetric mixes like S4 -> M2·XL2 preserve exact 180° symmetry!
+    set_xs: dict[int, list[float]] = defaultdict(list)
+    for p in layout:
+        verts = p.get("vertices")
+        if verts:
+            set_xs[int(p["set_id"])].append(0.5 * (min(v[0] for v in verts) + max(v[0] for v in verts)))
+    set_cx = {sid: (sum(xs) / len(xs) if xs else 0.0) for sid, xs in set_xs.items()}
+
+    # Build mirror pairs among sets of the same original size (sorted by x: pair outermost inward)
+    by_orig_sz: dict[str, list[int]] = defaultdict(list)
+    for sid, sz in old.items():
+        by_orig_sz[sz].append(sid)
+    pairs: list[tuple[int, int, str]] = []
+    singles: list[tuple[int, str]] = []
+    for sz in sorted(by_orig_sz.keys(), key=lambda s: size_rank.get(s, 0)):
+        sids = sorted(by_orig_sz[sz], key=lambda sid: (set_cx.get(sid, 0.0), sid))
+        lo, hi = 0, len(sids) - 1
+        while lo < hi:
+            pairs.append((sids[lo], sids[hi], sz))
+            lo += 1
+            hi -= 1
+        if lo == hi:
+            singles.append((sids[lo], sz))
+
+    want_cnt: dict[str, int] = defaultdict(int)
+    for s in want:
+        want_cnt[s] += 1
+
     new_sz: dict[int, str] = {}
-    for sid, sz in sorted(old.items(), key=lambda x: size_rank.get(x[1], 0)):
-        if sz in want:
-            new_sz[sid] = sz
-            want.remove(sz)
+    rem_pairs: list[tuple[int, int, str]] = []
+    # 1. Keep matching pairs in their original size when target needs >= 2 of that size
+    for s1, s2, sz in pairs:
+        if want_cnt[sz] >= 2:
+            new_sz[s1] = sz
+            new_sz[s2] = sz
+            want_cnt[sz] -= 2
+        else:
+            rem_pairs.append((s1, s2, sz))
+    # 2. Assign remaining mirrored pairs to target sizes with >= 2 copies (sorted by size rank!)
+    rem_pairs.sort(key=lambda t: size_rank.get(t[2], 0))
+    unpaired_sids: list[int] = [sid for sid, _ in singles]
+    for s1, s2, _sz in rem_pairs:
+        avail_pair_sz = [s for s in sizes if want_cnt[s] >= 2]
+        if avail_pair_sz:
+            # Pick target size closest in size_rank to original size
+            orig_r = size_rank.get(_sz, 0)
+            pick_s = min(avail_pair_sz, key=lambda s: (abs(size_rank.get(s, 0) - orig_r), size_rank.get(s, 0)))
+            new_sz[s1] = pick_s
+            new_sz[s2] = pick_s
+            want_cnt[pick_s] -= 2
+        else:
+            unpaired_sids.extend([s1, s2])
+    # 3. Assign any remaining unpaired sets (same greedy size-rank matching as before)
+    rem_want = [s for s in sizes for _ in range(want_cnt[s])]
+    for sid in sorted(unpaired_sids, key=lambda i: size_rank.get(old[i], 0)):
+        if old[sid] in rem_want:
+            new_sz[sid] = old[sid]
+            rem_want.remove(old[sid])
     for sid in sorted((i for i in old if i not in new_sz), key=lambda i: size_rank.get(old[i], 0)):
-        if not want:
+        if not rem_want:
             return None
-        new_sz[sid] = want.pop(0)
+        new_sz[sid] = rem_want.pop(0)
 
     old_area = sum(polygon_area_mm2(p["vertices"]) for p in layout)
     if old_area <= 1e-6:
@@ -465,7 +520,8 @@ def _dress_layout_for_mix(
     except KeyError:
         return None
     grow = 1.08 * new_area / old_area
-    out: list[dict[str, Any]] = []
+    placed_raw: list[tuple[int, str, str, np.ndarray]] = []
+    min_x_all = float("inf")
     for p in layout:
         sid = int(p["set_id"])
         sz = str(p["size"])
@@ -479,12 +535,21 @@ def _dress_layout_for_mix(
         mid = (v.min(axis=0) + v.max(axis=0)) / 2.0
         at = np.array(
             [
-                max(float(half[0]), float(mid[0]) * grow),
+                float(mid[0]) * grow,
                 min(max(float(mid[1]), float(half[1])), width - float(half[1])),
             ],
             dtype=np.float64,
         )
         placed = n - (n.min(axis=0) + n.max(axis=0)) / 2.0 + at
+        min_x_all = min(min_x_all, float(placed[:, 0].min()))
+        placed_raw.append((sid, nsz, pid, placed))
+
+    shift_x = -min_x_all if min_x_all < 0.0 else 0.0
+    out: list[dict[str, Any]] = []
+    for sid, nsz, pid, placed in placed_raw:
+        if shift_x > 0.0:
+            placed = placed.copy()
+            placed[:, 0] += shift_x
         out.append(
             {
                 "set_id": sid,
@@ -1019,6 +1084,9 @@ def run_cut_order_plan(
     seed_seq = 0
     deep_seq = 0
     jobs_done = 0
+    pool_ver = 0
+    cached_lp_ver = -1
+    cached_lp_data: tuple[list[tuple[tuple[str, int], ...]], np.ndarray, np.ndarray | None, float] | None = None
     # Cluster-aware Phase 2 -> Phase 3 transition:
     # - 4..8T laptop: exact `manh_nhat` 0.55
     # - 16..20T cluster: 0.40
@@ -1043,9 +1111,17 @@ def run_cut_order_plan(
         seen_g = gain_map.get(k, [])
         return max(0.004, min(0.05, float(np.mean(seen_g or every)) + 0.004))
 
+    def _warm_layout_for(rt: tuple[tuple[str, int], ...], v_t: tuple[int, ...]) -> list[dict[str, Any]]:
+        """Prefer exact 180°-symmetric Stage-2 snapshot for symmetric mixes (Idea 2)."""
+        res_r = pool_best[rt]
+        if _kind(v_t)[1] and res_r.get("sym_placements"):
+            return res_r["sym_placements"]
+        return res_r["placements"]
+
     def _pick_template(dst_v: tuple[int, ...]) -> list[dict[str, Any]] | None:
         if not can_dress or sum(dst_v) < 2:
             return None
+        dst_sym = _kind(dst_v)[1]
         found: list[tuple[float, tuple[int, ...], tuple[tuple[str, int], ...]]] = []
         for q_rt, q_res in pool_best.items():
             q_v = rt_to_vec_all.get(q_rt)
@@ -1055,13 +1131,19 @@ def run_cut_order_plan(
             if (dst_v, q_v, q_len) in worn_templates:
                 continue
             far = sum(abs(a - b) for a, b in zip(q_v, dst_v)) / 2.0
-            score_t = float(sum(q_v[i] * set_mm_vec[i] for i in range(D))) / max(q_len, 1.0) - 0.004 * far
+            sym_bonus = 0.002 if (dst_sym and q_res.get("sym_placements")) else 0.0
+            score_t = float(sum(q_v[i] * set_mm_vec[i] for i in range(D))) / max(q_len, 1.0) - 0.004 * far + sym_bonus
             found.append((score_t, q_v, q_rt))
         if not found:
             return None
         _, best_qv, best_qrt = max(found, key=lambda x: x[0])
         worn_templates.add((dst_v, best_qv, float(pool_best[best_qrt]["length_mm"])))
-        return _dress_layout_for_mix(pool_best[best_qrt]["placements"], shapes_np, sizes, dst_v, W)
+        src_pls = (
+            pool_best[best_qrt]["sym_placements"]
+            if (dst_sym and pool_best[best_qrt].get("sym_placements"))
+            else pool_best[best_qrt]["placements"]
+        )
+        return _dress_layout_for_mix(src_pls, shapes_np, sizes, dst_v, W)
 
     def _pick_focused_basis_job(
         done_rts: list[tuple[tuple[str, int], ...]],
@@ -1176,7 +1258,7 @@ def run_cut_order_plan(
             if dressed_pls is not None:
                 return chosen_rt, t_job, [dressed_pls], 0.01, "fast_fail"
         if d_cnt % 3 == 0:
-            return chosen_rt, t_job, [pool_best[chosen_rt]["placements"]], 0.0015, prof
+            return chosen_rt, t_job, [_warm_layout_for(chosen_rt, v_ch)], 0.0015, prof
         if (
             in_phase3
             and direction_mode == "per_set_one_way"
@@ -1212,29 +1294,35 @@ def run_cut_order_plan(
                 return rt, t_job, [pool_best[rt]["placements"]], 0.0015, "fast_fail"
             return rt, t_job, None, None, "fast_fail"
 
-        done_rts = [rt for rt in pool_best if _fits_rt(rt)]
-        if not done_rts:
-            return None
-
-        done_vecs = [rt_to_vec_all[rt] for rt in done_rts]
-        lp_res = linprog(
-            np.array([float(pool_best[rt]["length_mm"]) for rt in done_rts], dtype=np.float64),
-            A_eq=np.array(done_vecs, dtype=np.float64).T,
-            b_eq=np.array(ord_vec, dtype=np.float64),
-            method="highs",
-        )
-        if lp_res.status != 0 or lp_res.eqlin is None or lp_res.eqlin.marginals is None:
-            return None
-        prices = np.asarray(lp_res.eqlin.marginals, dtype=np.float64)
-        if float(np.sum(prices)) < 0.0:
-            prices = -prices
-        lp_obj = float(lp_res.fun) if lp_res.fun is not None else 0.0
+        nonlocal cached_lp_ver, cached_lp_data
+        if cached_lp_ver == pool_ver and cached_lp_data is not None:
+            done_rts, prices, lp_x, lp_obj = cached_lp_data
+        else:
+            done_rts = [rt for rt in pool_best if _fits_rt(rt)]
+            if not done_rts:
+                return None
+            done_vecs = [rt_to_vec_all[rt] for rt in done_rts]
+            lp_res = linprog(
+                np.array([float(pool_best[rt]["length_mm"]) for rt in done_rts], dtype=np.float64),
+                A_eq=np.array(done_vecs, dtype=np.float64).T,
+                b_eq=np.array(ord_vec, dtype=np.float64),
+                method="highs",
+            )
+            if lp_res.status != 0 or lp_res.eqlin is None or lp_res.eqlin.marginals is None:
+                return None
+            prices = np.asarray(lp_res.eqlin.marginals, dtype=np.float64)
+            if float(np.sum(prices)) < 0.0:
+                prices = -prices
+            lp_x = lp_res.x
+            lp_obj = float(lp_res.fun) if lp_res.fun is not None else 0.0
+            cached_lp_ver = pool_ver
+            cached_lp_data = (done_rts, prices, lp_x, lp_obj)
 
         elapsed_loop = time.perf_counter() - t_loop
 
         # Phase 3: Deep Focused Basis Waves (with `dress()` template transfer + fresh `--symmetry on` + warm `0.0015`)
         if elapsed_loop > final_from * search_budget:
-            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=True)
+            return _pick_focused_basis_job(done_rts, prices, lp_x, lp_obj, in_phase3=True)
 
         # Phase 2: Adaptive LP Shadow-Price Column Generation + `unseen_hope`
         choice: tuple[float, tuple[int, ...], tuple[tuple[str, int], ...]] | None = None
@@ -1263,7 +1351,7 @@ def run_cut_order_plan(
         # once all genuinely promising candidates are busy, divert spare threads to Top-K basis contenders!
         min_explore_floor = min(len(universe_vecs), max(40, len(queue_vecs) + 6))
         if choice is None or (is_wide_cluster and choice[0] > 0.015 and len(pool_best) >= min_explore_floor):
-            return _pick_focused_basis_job(done_rts, prices, lp_res.x, lp_obj, in_phase3=False)
+            return _pick_focused_basis_job(done_rts, prices, lp_x, lp_obj, in_phase3=False)
 
         _, v_ch, chosen_rt = choice
         n_r = runs_count.get(chosen_rt, 0)
@@ -1282,7 +1370,7 @@ def run_cut_order_plan(
             return None
         if chosen_rt in pool_best:
             if n_r % 3 != 0:
-                return chosen_rt, t_job, [pool_best[chosen_rt]["placements"]], 0.0015, "fast_fail"
+                return chosen_rt, t_job, [_warm_layout_for(chosen_rt, v_ch)], 0.0015, "fast_fail"
             return chosen_rt, t_job, None, None, "fast_fail"
         p_ab = _parts_vec(v_ch)
         if p_ab is None or _probing(v_ch):
@@ -1358,7 +1446,11 @@ def run_cut_order_plan(
                         if v_r is not None and e_val > 1e-6:
                             gain_map.setdefault(_kind(v_r), []).append((e_val - res_len) / e_val)
                     if rt not in pool_best or res_len < float(pool_best[rt]["length_mm"]):
+                        # Preserve latest symmetric snapshot if the new winner lacked one (rare fallback)
+                        if not res.get("sym_placements") and rt in pool_best and pool_best[rt].get("sym_placements"):
+                            res["sym_placements"] = pool_best[rt]["sym_placements"]
                         pool_best[rt] = res
+                        pool_ver += 1
                         improved_any = True
 
             # Compute phase & smooth percentage (10% -> 88%) and push lightweight live observer snapshot

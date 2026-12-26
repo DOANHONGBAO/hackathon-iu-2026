@@ -119,6 +119,9 @@ pub struct SolveConfig<'a> {
 
 pub struct SolveOutput {
     pub out_json: serde_json::Value,
+    /// Optional 180°-symmetric Stage-2 layout snapshot saved BEFORE Stage-3/LP2 symmetry release,
+    /// so subsequent warm-starts and `dress()` transfers can keep `FLAT_SYM` active!
+    pub sym_placements: Option<serde_json::Value>,
     pub telemetry: SolveTelemetry,
 }
 
@@ -284,6 +287,7 @@ fn lns_disrupt(task: &MarkerTask, sep: &mut Separator) {
 struct WorkerResult {
     pcs: Vec<ExactPiece>,
     set_ids: Vec<usize>,
+    sym_snapshot: Option<(Vec<ExactPiece>, Vec<usize>)>,
     length_mm: f64,
     sparrow_len_mm: f64,
     max_viol_mm: f64,
@@ -382,6 +386,22 @@ fn run_single_worker(
     // Guaranteed exact floor from stitched sub-blocks so stitch NEVER degrades below L(A) + L(B)!
     let mut stitch_floor: Option<(Vec<ExactPiece>, Vec<usize>, f64)> = None;
 
+    let compute_sym_pair = |vp: &VariantPlan| -> Option<Vec<usize>> {
+        task.marker_items
+            .iter()
+            .enumerate()
+            .map(|(i, m)| match m.fixed_rot180 {
+                None => Some(i).filter(|_| vp.demands[i] % 2 == 0),
+                Some(_) if vp.demands[i] == 0 => Some(i),
+                Some(r) => task
+                    .marker_items
+                    .iter()
+                    .position(|o| o.shape_id == m.shape_id && o.fixed_rot180 == Some(!r))
+                    .filter(|&j| vp.demands[j] == vp.demands[i]),
+            })
+            .collect()
+    };
+
     if use_stitch {
         let blks = stitch_blocks.unwrap();
         let (vp, jagua_pls, ex_pcs, ex_sids, init_w, seams) =
@@ -400,24 +420,78 @@ fn run_single_worker(
         for (item_idx, d_transf) in jagua_pls {
             prob.place_item(SPPlacement { item_idx, d_transf });
         }
+
+        // Idea 2: Keep 180° symmetry active on single-block warm-starts and symmetric `dress()` transfers!
+        // First center the piece group horizontally in the strip, verify >= 80% of items already match
+        // a 180°-mirror partner (true for saved `sym_placements` & mirror-paired `dress()`), then enable FLAT_SYM.
+        if blks.len() == 1 && sym_arg && !has_locked {
+            if let Some(pair_vec) = compute_sym_pair(&plan) {
+                let mut min_x = f32::MAX;
+                let mut max_x = f32::MIN;
+                let cur_items: Vec<(PItemKey, usize, DTransformation)> = prob
+                    .layout()
+                    .placed_items()
+                    .iter()
+                    .map(|(pk, pi)| {
+                        let bb = pi.shape().bbox();
+                        min_x = min_x.min(bb.x_min);
+                        max_x = max_x.max(bb.x_max);
+                        (pk, pi.item().idx(), pi.d_transf())
+                    })
+                    .collect();
+                if !cur_items.is_empty() && min_x.is_finite() && max_x.is_finite() {
+                    let dx_c = 0.5 * prob.strip_width() - 0.5 * (min_x + max_x);
+                    if dx_c.abs() > 1e-3 {
+                        for (pk, item_idx, dt) in cur_items {
+                            let (x, y) = dt.translation();
+                            prob.remove_item(pk);
+                            prob.place_item(SPPlacement {
+                                item_idx,
+                                d_transf: DTransformation::new(dt.rotation(), (x + dx_c, y)),
+                            });
+                        }
+                    }
+                    // Verify input layout is genuinely near-symmetric (>= 80% matched within tol)
+                    // so non-symmetric legacy warm-starts are never scrambled.
+                    let all_p: Vec<(usize, DTransformation)> = prob
+                        .layout()
+                        .placed_items()
+                        .values()
+                        .map(|pi| (pi.item().idx(), pi.d_transf()))
+                        .collect();
+                    let sym_tol = (prob.strip_width() * 0.015).clamp(4.0, 25.0);
+                    let mut used = vec![false; all_p.len()];
+                    let mut matched = 0usize;
+                    for a in 0..all_p.len() {
+                        if used[a] {
+                            continue;
+                        }
+                        let im = sparrow::optimizer::worker::flat_image(prob.layout(), all_p[a].1);
+                        let want = pair_vec[all_p[a].0];
+                        if let Some((b, _)) = (a + 1..all_p.len())
+                            .filter(|&b| !used[b] && all_p[b].0 == want)
+                            .map(|b| (b, sparrow::optimizer::worker::flat_dist(im, all_p[b].1)))
+                            .min_by(|x, y| x.1.total_cmp(&y.1))
+                            .filter(|&(_, d)| d <= sym_tol)
+                        {
+                            used[a] = true;
+                            used[b] = true;
+                            matched += 2;
+                        }
+                    }
+                    if matched * 10 >= all_p.len() * 8 {
+                        sym = true;
+                        sparrow::optimizer::worker::FLAT_PAIR.with(|p| *p.borrow_mut() = pair_vec);
+                        sparrow::optimizer::worker::FLAT_SYM.set(true);
+                    }
+                }
+            }
+        }
     } else {
         plan = task.variant_plan(worker_id);
         // The image of a type is itself when it may turn, else the same shape fixed the other way round
         // (one direction per set: a set at 0 degrees is paired with a set of the same size at 180).
-        let pair: Option<Vec<usize>> = task
-            .marker_items
-            .iter()
-            .enumerate()
-            .map(|(i, m)| match m.fixed_rot180 {
-                None => Some(i).filter(|_| plan.demands[i] % 2 == 0),
-                Some(_) if plan.demands[i] == 0 => Some(i),
-                Some(r) => task
-                    .marker_items
-                    .iter()
-                    .position(|o| o.shape_id == m.shape_id && o.fixed_rot180 == Some(!r))
-                    .filter(|&j| plan.demands[j] == plan.demands[i]),
-            })
-            .collect();
+        let pair = compute_sym_pair(&plan);
         sym = sym_arg && !has_locked && pair.is_some();
         let pair = pair.unwrap_or_default();
         sparrow::optimizer::worker::FLAT_PAIR.with(|p| *p.borrow_mut() = if sym { pair.clone() } else { vec![] });
@@ -536,6 +610,10 @@ fn run_single_worker(
     if !locked_pks.is_empty() {
         sep.freeze(locked_pks.clone());
     }
+    // Snap near-symmetric warm-start / dressed layout to exact 180° mirror symmetry before separating!
+    if use_stitch && sym {
+        restore_symmetry(&mut sep, &[]);
+    }
 
     let mut listener = DummySolListener;
     let expl_term = DeadlineTerm { end: expl_end };
@@ -550,9 +628,9 @@ fn run_single_worker(
         if ct0.get_total_loss() == 0.0 {
             sep.rollback(&s0, Some(&ct0));
         } else {
-            // Try a tiny right-wall pad and separate
+            // When `sym` is active, always split at strip center (`None`) so widening preserves exact 180° symmetry!
             let cur_w = sep.prob.strip_width();
-            let _ = sep.change_strip_width(cur_w * (1.0 + warm_step), Some(cur_w));
+            let _ = sep.change_strip_width(cur_w * (1.0 + warm_step), if sym { None } else { Some(cur_w) });
             let (s1, ct1) = sep.separate(&init_term, &mut listener);
             if ct1.get_total_loss() == 0.0 {
                 sep.rollback(&s1, Some(&ct1));
@@ -564,7 +642,8 @@ fn run_single_worker(
                     break;
                 }
                 let (w, at) = (sep.prob.strip_width(), sep.rng.random_range(0.25f32..0.75));
-                if sep.change_strip_width(cur_w * f, Some(w * at)).is_err() {
+                let split_pos = if sym { None } else { Some(w * at) };
+                if sep.change_strip_width(cur_w * f, split_pos).is_err() {
                     break;
                 }
                 let end = (Instant::now() + Duration::from_secs_f32(search_budget * 0.10)).min(expl_end);
@@ -691,6 +770,19 @@ fn run_single_worker(
             }
         }
     }
+
+    // Save the exact 180°-symmetric Stage-2 layout snapshot BEFORE releasing symmetry for Stage 3 & LP2!
+    let sym_snapshot: Option<(Vec<ExactPiece>, Vec<usize>)> = if sym && best_feasible && !has_locked {
+        let sym_pls: Vec<(usize, DTransformation)> = best_sol
+            .layout_snapshot()
+            .placed_items()
+            .values()
+            .map(|pi| (pi.item().idx(), pi.d_transf()))
+            .collect();
+        Some(task.assign_exact_pieces(&plan, &sym_pls))
+    } else {
+        None
+    };
 
     // Release 180° symmetry for Stage 3 Fine Compression & Stage 4 LP2 so final squeeze can break symmetry!
     sparrow::optimizer::worker::FLAT_SYM.set(false);
@@ -837,6 +929,7 @@ fn run_single_worker(
         return Ok(WorkerResult {
             pcs: best_pcs,
             set_ids: best_sids,
+            sym_snapshot,
             length_mm: best_len,
             sparrow_len_mm: raw_len.min(best_len + 1e9),
             max_viol_mm: best_viol,
@@ -849,6 +942,7 @@ fn run_single_worker(
     Ok(WorkerResult {
         pcs: sh_pcs,
         set_ids: sh_sids,
+        sym_snapshot: None,
         length_mm: sh_len,
         sparrow_len_mm: raw_len,
         max_viol_mm: sh_viol,
@@ -964,6 +1058,7 @@ pub fn solve_marker_task(
             WorkerResult {
                 pcs,
                 set_ids,
+                sym_snapshot: None,
                 length_mm: len,
                 sparrow_len_mm: len,
                 max_viol_mm: viol,
@@ -971,6 +1066,11 @@ pub fn solve_marker_task(
         });
 
     let out_json = task.to_official_json(cfg.marker_id, cfg.spreads, &best.pcs, &best.set_ids);
+    let sym_placements = best.sym_snapshot.as_ref().and_then(|(s_pcs, s_sids)| {
+        task.to_official_json(cfg.marker_id, cfg.spreads, s_pcs, s_sids)
+            .get("placements")
+            .cloned()
+    });
     let util_pct = (task.total_piece_area / (best.length_mm * task.w_fabric)) * 100.0;
     let telemetry = SolveTelemetry {
         valid_exact: best.max_viol_mm < 5e-3,
@@ -987,5 +1087,9 @@ pub fn solve_marker_task(
         sec: (t0.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
     };
 
-    Ok(SolveOutput { out_json, telemetry })
+    Ok(SolveOutput {
+        out_json,
+        sym_placements,
+        telemetry,
+    })
 }

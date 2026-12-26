@@ -721,7 +721,7 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
             .map_err(|e| format!("solve failed: {e}"))?;
         let sec = (t_exec.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
 
-        Ok(serde_json::json!({
+        let mut resp = serde_json::json!({
             "placements": sol.out_json.get("placements").cloned().unwrap_or(Value::Array(vec![])),
             "length_mm": sol.telemetry.length_mm,
             "util_pct": sol.telemetry.util_pct,
@@ -731,7 +731,11 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
             "max_viol_mm": sol.telemetry.max_viol_mm,
             "sec": sec,
             "host": state.host,
-        }))
+        });
+        if let Some(sym_pls) = sol.sym_placements {
+            resp["sym_placements"] = sym_pls;
+        }
+        Ok(resp)
     }));
 
     match solve_res {

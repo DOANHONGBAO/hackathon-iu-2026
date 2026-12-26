@@ -162,12 +162,17 @@ thread_local! {
 
 pub fn pair_of(idx: usize) -> usize { FLAT_PAIR.with(|p| p.borrow().get(idx).copied().unwrap_or(idx)) }
 
-/// Image of a pose under the 180-degree rotation about the centre of the strip
-pub fn flat_image(l: &jagua_rs::entities::Layout, dt: DTransformation) -> DTransformation {
-    let b = l.container().outer_cd().bbox();
+/// Image of a pose under the 180-degree rotation about the centre of a rectangle `b`.
+#[inline(always)]
+pub fn flat_image_rect(b: jagua_rs::geometry::primitives::Rect, dt: DTransformation) -> DTransformation {
     let (x, y) = dt.translation();
     let r = if dt.rotation().cos() > 0.0 { std::f32::consts::PI } else { 0.0 };
     DTransformation::new(r, (b.x_min + b.x_max - x, b.y_min + b.y_max - y))
+}
+
+/// Image of a pose under the 180-degree rotation about the centre of the strip
+pub fn flat_image(l: &jagua_rs::entities::Layout, dt: DTransformation) -> DTransformation {
+    flat_image_rect(l.container().outer_cd().bbox(), dt)
 }
 
 /// How far apart two poses at 0 or 180 degrees are (mm)

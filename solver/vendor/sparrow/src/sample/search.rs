@@ -5,6 +5,7 @@ use crate::sample::coord_descent::{refine_coord_desc, CDConfig};
 use crate::sample::uniform_sampler::UniformBBoxSampler;
 use jagua_rs::entities::{Item, Layout, PItemKey};
 use jagua_rs::geometry::geo_enums::RotationRange;
+use jagua_rs::geometry::primitives::Rect;
 use jagua_rs::geometry::DTransformation;
 use log::debug;
 use rand::{Rng, RngExt};
@@ -42,30 +43,37 @@ pub fn search_item(l: &Layout, item: &Item, pk: PItemKey, ct: &crate::quantify::
 }
 
 /// Algorithm 6 and Figure 7 from https://doi.org/10.48550/arXiv.2509.13329
-pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
+pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
+    let ref_pose = ref_pk.map(|pk| {
+        let pi = &l.placed_items()[pk];
+        (pi.d_transf(), pi.shape().bbox())
+    });
+    search_placement_ref(l.container().outer_cd().bbox(), item, ref_pose, evaluator, sample_config, rng)
+}
+
+/// Layout-free variant of `search_placement` taking `(cont_bbox, ref_pose)` directly (zero Layout/CDE touch).
+pub fn search_placement_ref(cont: Rect, item: &Item, ref_pose: Option<(DTransformation, Rect)>, mut evaluator: impl SampleEvaluator, sample_config: SampleConfig, rng: &mut impl Rng) -> (Option<(DTransformation, SampleEval)>, usize) {
     let item_min_dim = f32::min(item.shape_cd().bbox().width(), item.shape_cd().bbox().height());
 
     let mut best_samples = BestSamples::new(sample_config.n_coord_descents, item_min_dim * UNIQUE_SAMPLE_THRESHOLD);
 
-    let repair = (super::quick() || super::opt()) && ref_pk.is_some();
+    let repair = (super::quick() || super::opt()) && ref_pose.is_some();
 
     //Create the two uniform samplers, one focussed around the reference placement, one for the whole container
-    let focussed_sampler = match ref_pk {
-        Some(ref_pk) => {
+    let focussed_sampler = match ref_pose {
+        Some((dt, pi_bbox)) => {
             //Add the current placement (and evaluation) as a candidate
-            let dt = l.placed_items()[ref_pk].d_transf();
             let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
 
             debug!("[S] Starting from: {:?}", (dt, eval));
             best_samples.report(dt, eval);
 
             //Create a uniform sampler focussed around the current placement
-            let pi_bbox = l.placed_items()[ref_pk].shape().bbox();
-            UniformBBoxSampler::new(pi_bbox, item, l.container().outer_cd().bbox())
+            UniformBBoxSampler::new(pi_bbox, item, cont)
         }
         None => None,
     };
-    let container_sampler = UniformBBoxSampler::new(l.container().outer_cd().bbox(), item, l.container().outer_cd().bbox());
+    let container_sampler = UniformBBoxSampler::new(cont, item, cont);
 
     //Perform the focussed sampling
     if let Some(focussed_sampler) = focussed_sampler {
@@ -75,7 +83,7 @@ pub fn search_placement(l: &Layout, item: &Item, ref_pk: Option<PItemKey>, mut e
         if let RotationRange::Discrete(angles) = item.allowed_orientations().rotations()
             && angles.len() <= remaining
         {
-            let current = l.placed_items()[ref_pk.unwrap()].d_transf();
+            let current = ref_pose.unwrap().0;
             for dt in focussed_sampler.turns_near(current).take(remaining) {
                 let eval = evaluator.evaluate_sample(dt, Some(best_samples.upper_bound()));
                 if super::opt() && repair && eval == (SampleEval::Clear { loss: 0.0 }) {

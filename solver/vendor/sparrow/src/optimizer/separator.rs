@@ -106,6 +106,10 @@ impl Separator {
 
     /// Algorithm 9 from https://doi.org/10.48550/arXiv.2509.13329
     pub fn separate(&mut self, term: &impl Terminator, sol_listener: &mut impl SolutionListener) -> (SPSolution, CTSnapshot) {
+        #[cfg(feature = "simd")]
+        if let Some(res) = self.separate_flat_nfp(term, sol_listener) {
+            return res;
+        }
         let t_tot = crate::prof::now();
         let mut min_loss_sol = (self.prob.save(), self.ct.save());
         let mut min_loss = self.ct.get_total_loss();
@@ -194,6 +198,320 @@ impl Separator {
 
         // Return the best solution found: a feasible one if separation was successful, otherwise the 'least' infeasible one
         (min_loss_sol.0, min_loss_sol.1)
+    }
+
+    /// Zero-CDE flat-array separation loop for 1-worker NFP45 non-periodic strip packing:
+    /// keeps all item poses in flat L1-cache arrays (`ty, rot, pos, bb`) throughout all strikes &
+    /// iterations — completely eliminating Jagua quadtree CDE updates, SPolygon allocations,
+    /// SlotMap churn, and CDE snapshots from the hot loop — and syncs back to `self.prob` ONCE on exit!
+    #[cfg(feature = "simd")]
+    fn separate_flat_nfp(
+        &mut self,
+        term: &impl Terminator,
+        sol_listener: &mut impl SolutionListener,
+    ) -> Option<(SPSolution, CTSnapshot)> {
+        use crate::eval::nfp45::{angle_idx8, flat_losses, with_active_tab, Nfp45Evaluator};
+        use crate::eval::sample_eval::SampleEval;
+        use crate::optimizer::worker::{flat_dist, flat_image_rect, pair_of, FLAT_SYM};
+        use crate::sample::search::{search_placement_ref, SampleConfig};
+        use jagua_rs::entities::Item;
+        use jagua_rs::geometry::geo_enums::RotationRange;
+        use jagua_rs::geometry::primitives::Rect;
+        use rand::prelude::SliceRandom;
+        use std::sync::Arc;
+
+        if self.workers.len() != 1
+            || self.ct.period.is_some()
+            || !crate::sample::opt()
+            || !crate::eval::fast::ON.load(std::sync::atomic::Ordering::Relaxed)
+            || crate::eval::fast::CHECK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+
+        let n = self.ct.size;
+        if n == 0 || n != self.prob.layout().placed_items().len() {
+            return None;
+        }
+
+        let cont = self.prob.layout().container().outer_cd().bbox();
+        let strip_width = self.prob.strip_width();
+        let density = self.prob.density() * 100.0;
+        let flat_sym = FLAT_SYM.get();
+
+        // Populate dense `0..n` state aligned 1-to-1 with `self.ct.pk_idx_map[pk]`.
+        let mut pks = vec![PItemKey::default(); n];
+        let mut items: Vec<Option<Arc<Item>>> = vec![None; n];
+        let mut ty = vec![0usize; n];
+        let mut orig_dt = vec![DTransformation::empty(); n];
+        let mut dt = vec![DTransformation::empty(); n];
+        let mut rot = vec![0usize; n];
+        let mut pos = vec![(0.0f32, 0.0f32); n];
+        let mut bb = vec![[0.0f32; 4]; n];
+        let mut frozen = vec![false; n];
+        let mut exempt = vec![false; n];
+
+        let run_result: Option<(Vec<DTransformation>, Vec<f32>, Vec<f32>, usize, usize, usize, f32)> =
+            with_active_tab(|tab| {
+                for (pk, pi) in self.prob.layout().placed_items() {
+                    let idx = *self.ct.pk_idx_map.get(pk)?;
+                    let t_idx = pi.item().idx();
+                    if t_idx >= tab.n {
+                        return None;
+                    }
+                    match pi.item().allowed_orientations().rotations() {
+                        RotationRange::Discrete(angs)
+                            if !angs.is_empty() && angs.iter().all(|&a| angle_idx8(a).is_some()) => {}
+                        _ => return None,
+                    }
+                    let d = pi.d_transf();
+                    let r = angle_idx8(d.rotation())?;
+                    let p = d.translation();
+                    pks[idx] = pk;
+                    items[idx] = Some(pi.item().clone());
+                    ty[idx] = t_idx;
+                    orig_dt[idx] = d;
+                    dt[idx] = d;
+                    rot[idx] = r;
+                    pos[idx] = p;
+                    bb[idx] = tab.item_bb(t_idx, r, p);
+                    frozen[idx] = self.frozen.contains(&pk);
+                    exempt[idx] = self.ct.exempt.contains(&pk);
+                }
+                let items: Vec<Arc<Item>> = items.into_iter().map(|x| x.unwrap()).collect();
+
+                let t_tot = crate::prof::now();
+                let start = Instant::now();
+                let mut min_dt = dt.clone();
+                let mut min_pair_loss: Vec<f32> = self.ct.pair_collisions.data.iter().map(|e| e.loss).collect();
+                let mut min_cont_loss: Vec<f32> = self.ct.container_collisions.iter().map(|e| e.loss).collect();
+                let mut min_loss = self.ct.get_total_loss();
+
+                let progress = |iteration, ml| SeparationProgress { strip_width, density, iteration, min_loss: ml };
+                sol_listener.report_separation_progress(progress(0, min_loss));
+
+                let mut n_strikes = 0usize;
+                let mut n_iter = 0usize;
+                let mut total_moves = 0usize;
+                let mut total_evals = 0usize;
+                let mut candidates: Vec<usize> = Vec::with_capacity(n);
+                let mut moved = vec![false; n];
+                let base_sc = self.config.sample_config;
+                let quick_on = crate::sample::quick();
+                let w_rng = &mut self.workers[0].rng;
+
+                'outer: while n_strikes < self.config.strike_limit && !term.kill() {
+                    let mut n_iter_no_improvement = 0usize;
+                    let initial_strike_loss = self.ct.get_total_loss();
+
+                    while n_iter_no_improvement < self.config.iter_no_imprv_limit && !term.kill() {
+                        // Algorithm 5 (in-place flat move_items)
+                        candidates.clear();
+                        for i in 0..n {
+                            if frozen[i] {
+                                continue;
+                            }
+                            let mut li = self.ct.container_collisions[i].loss;
+                            if li == 0.0 {
+                                for j in 0..n {
+                                    li += self.ct.pair_collisions[(i, j)].loss;
+                                    if li > 0.0 {
+                                        break;
+                                    }
+                                }
+                            }
+                            if li > 0.0 {
+                                candidates.push(i);
+                            }
+                        }
+                        candidates.shuffle(w_rng);
+                        moved.fill(false);
+
+                        for &i in &candidates {
+                            if moved[i] {
+                                continue;
+                            }
+                            // Re-check if item `i` is still colliding after earlier moves in this pass
+                            let mut still_colliding = self.ct.container_collisions[i].loss > 0.0;
+                            if !still_colliding {
+                                for j in 0..n {
+                                    if self.ct.pair_collisions[(i, j)].loss > 0.0 {
+                                        still_colliding = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if !still_colliding {
+                                continue;
+                            }
+
+                            let sc = if quick_on && base_sc.n_container_samples < 100 && w_rng.random_bool(0.8) {
+                                SampleConfig { n_container_samples: 10, n_focussed_samples: 10, n_coord_descents: 1 }
+                            } else {
+                                base_sc
+                            };
+
+                            let ev = Nfp45Evaluator::new_flat(tab, cont, i, &ty, &rot, &pos, &bb, &self.ct);
+                            let cur_rect = Rect { x_min: bb[i][0], y_min: bb[i][1], x_max: bb[i][2], y_max: bb[i][3] };
+                            let (best_sample, n_evals) =
+                                search_placement_ref(cont, &items[i], Some((dt[i], cur_rect)), ev, sc, w_rng);
+                            let (new_dt, eval) = best_sample.expect("search_placement should always return a sample");
+
+                            // Find symmetric partner BEFORE updating pose of `i`
+                            let t_p = crate::prof::now();
+                            let partner_idx = if flat_sym {
+                                let im = flat_image_rect(cont, dt[i]);
+                                let want = pair_of(ty[i]);
+                                let mut best_q: Option<(f32, usize)> = None;
+                                for j in 0..n {
+                                    if j != i && !frozen[j] && ty[j] == want {
+                                        let d = flat_dist(im, dt[j]);
+                                        if d < 0.5 && best_q.is_none_or(|(bd, _)| d < bd) {
+                                            best_q = Some((d, j));
+                                        }
+                                    }
+                                }
+                                best_q.map(|(_, j)| j)
+                            } else {
+                                None
+                            };
+                            crate::prof::add(10, t_p);
+
+                            let t_m = crate::prof::now();
+                            // Apply flat move for `i` (ZERO Jagua CDE update, ZERO SPolygon alloc!)
+                            let new_r = angle_idx8(new_dt.rotation()).unwrap_or(rot[i]);
+                            let new_p = new_dt.translation();
+                            dt[i] = new_dt;
+                            rot[i] = new_r;
+                            pos[i] = new_p;
+                            bb[i] = tab.item_bb(ty[i], new_r, new_p);
+                            moved[i] = true;
+
+                            if eval == (SampleEval::Clear { loss: 0.0 }) {
+                                self.ct.container_collisions[i].loss = 0.0;
+                                for j in 0..n {
+                                    self.ct.pair_collisions[(i, j)].loss = 0.0;
+                                }
+                            } else {
+                                flat_losses(tab, cont, i, &ty, &rot, &pos, &bb, exempt[i], &mut self.ct);
+                            }
+
+                            if let Some(q) = partner_idx {
+                                let im_dt = flat_image_rect(cont, new_dt);
+                                let q_r = angle_idx8(im_dt.rotation()).unwrap_or(rot[q]);
+                                let q_p = im_dt.translation();
+                                dt[q] = im_dt;
+                                rot[q] = q_r;
+                                pos[q] = q_p;
+                                bb[q] = tab.item_bb(ty[q], q_r, q_p);
+                                moved[q] = true;
+                                flat_losses(tab, cont, q, &ty, &rot, &pos, &bb, exempt[q], &mut self.ct);
+                            }
+                            crate::prof::add(6, t_m);
+
+                            total_moves += 1;
+                            total_evals += n_evals;
+                        }
+
+                        let loss = self.ct.get_total_loss();
+                        if loss == 0.0 {
+                            min_dt.copy_from_slice(&dt);
+                            for (dst, src) in min_pair_loss.iter_mut().zip(self.ct.pair_collisions.data.iter()) {
+                                *dst = src.loss;
+                            }
+                            for (dst, src) in min_cont_loss.iter_mut().zip(self.ct.container_collisions.iter()) {
+                                *dst = src.loss;
+                            }
+                            sol_listener.report_separation_progress(progress(n_iter + 1, 0.0));
+                            break 'outer;
+                        } else if loss < min_loss {
+                            if loss < min_loss * 0.98 {
+                                n_iter_no_improvement = 0;
+                            }
+                            min_dt.copy_from_slice(&dt);
+                            for (dst, src) in min_pair_loss.iter_mut().zip(self.ct.pair_collisions.data.iter()) {
+                                *dst = src.loss;
+                            }
+                            for (dst, src) in min_cont_loss.iter_mut().zip(self.ct.container_collisions.iter()) {
+                                *dst = src.loss;
+                            }
+                            min_loss = loss;
+                        } else {
+                            n_iter_no_improvement += 1;
+                        }
+
+                        sol_listener.report_separation_progress(progress(n_iter + 1, min_loss));
+                        let t_w = crate::prof::now();
+                        self.ct.update_weights();
+                        crate::prof::add(9, t_w);
+                        n_iter += 1;
+                    }
+
+                    if initial_strike_loss * 0.98 <= min_loss {
+                        n_strikes += 1;
+                    } else {
+                        n_strikes = 0;
+                    }
+
+                    // Zero-CDE flat rollback to `min_dt` (keeping GLS weights!)
+                    dt.copy_from_slice(&min_dt);
+                    for i in 0..n {
+                        let r = angle_idx8(dt[i].rotation()).unwrap_or(rot[i]);
+                        let p = dt[i].translation();
+                        rot[i] = r;
+                        pos[i] = p;
+                        bb[i] = tab.item_bb(ty[i], r, p);
+                    }
+                    for (dst, &src) in self.ct.pair_collisions.data.iter_mut().zip(min_pair_loss.iter()) {
+                        dst.loss = src;
+                    }
+                    for (dst, &src) in self.ct.container_collisions.iter_mut().zip(min_cont_loss.iter()) {
+                        dst.loss = src;
+                    }
+                }
+
+                crate::prof::add(0, t_tot);
+                Some((min_dt, min_pair_loss, min_cont_loss, total_moves, total_evals, n_iter, start.elapsed().as_secs_f32()))
+            })
+            .flatten();
+
+        let (min_dt, min_pair_loss, min_cont_loss, total_moves, total_evals, n_iter, secs) = run_result?;
+
+        // Sync ONLY moved items back into `self.prob` ONCE at the end of `separate()`!
+        // Frozen items never changed pose, so `self.frozen` keys remain 100% valid.
+        for i in 0..n {
+            if min_dt[i] != orig_dt[i] {
+                let old_pk = pks[i];
+                let old_pl = self.prob.remove_item(old_pk);
+                let new_pk = self.prob.place_item(SPPlacement {
+                    item_idx: old_pl.item_idx,
+                    d_transf: min_dt[i],
+                });
+                self.ct.pk_idx_map.remove(old_pk);
+                self.ct.pk_idx_map.insert(new_pk, i);
+                if let Some(ex) = self.ct.exempt.iter_mut().find(|k| **k == old_pk) {
+                    *ex = new_pk;
+                }
+            }
+        }
+        for (dst, &src) in self.ct.pair_collisions.data.iter_mut().zip(min_pair_loss.iter()) {
+            dst.loss = src;
+        }
+        for (dst, &src) in self.ct.container_collisions.iter_mut().zip(min_cont_loss.iter()) {
+            dst.loss = src;
+        }
+        debug_assert!(tracker_matches_layout(&self.ct, self.prob.layout()));
+
+        self.total_evals += total_evals;
+        sol_listener.report_separation_result(SeparationResult {
+            success: self.ct.get_total_loss() == 0.0,
+            elapsed_seconds: secs,
+            total_evals,
+            total_moves,
+            iterations: n_iter,
+        });
+
+        Some((self.prob.save(), self.ct.save()))
     }
 
     /// Algorithm 10 from https://doi.org/10.48550/arXiv.2509.13329

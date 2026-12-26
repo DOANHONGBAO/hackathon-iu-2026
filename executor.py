@@ -52,6 +52,7 @@ class MarkerResult:
     max_viol_mm: float
     sec: float
     worker: str
+    sym_placements: list[dict[str, Any]] | None = None
 
 
 def run_finals_nest_local(
@@ -263,6 +264,7 @@ class HttpClusterExecutor(MarkerExecutor):
             max_viol_mm=float(data["max_viol_mm"]),
             sec=float(data["sec"]),
             worker=url,
+            sym_placements=data.get("sym_placements"),
         )
 
     def run_batch(self, inp: dict[str, Any], jobs: list[MarkerJob]) -> list[MarkerResult]:
@@ -408,6 +410,7 @@ class OrchestratorClient(MarkerExecutor):
                 max_viol_mm=float(data["max_viol_mm"]),
                 sec=float(data["sec"]),
                 worker=str(data.get("worker") or self.base_url),
+                sym_placements=data.get("sym_placements"),
             )
         except Exception:
             s = inp_str if inp_str is not None else json.dumps(inp, separators=(",", ":"))

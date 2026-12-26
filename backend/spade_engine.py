@@ -489,6 +489,8 @@ def nest_one_marker_direct(
         clean = _validate_and_finalize(
             inp, rd, mres.placements, direction_mode, piece_angles=pa, min_gap_mm=gap_mm
         )
+        if mres.sym_placements:
+            clean["sym_placements"] = mres.sym_placements
     else:
         items = _build_items_for_ratio(inp, rd)
         clean = _deterministic_shelf_fallback(inp, items, min_gap_mm=gap_mm)
@@ -628,6 +630,8 @@ def nest_markers_batch(
                 clean = _validate_and_finalize(
                     inp, rd, mres.placements, direction_mode, piece_angles=pa, min_gap_mm=gap_mm
                 )
+                if mres.sym_placements:
+                    clean["sym_placements"] = mres.sym_placements
             else:
                 items = _build_items_for_ratio(inp, rd)
                 clean = _deterministic_shelf_fallback(inp, items, min_gap_mm=gap_mm)
