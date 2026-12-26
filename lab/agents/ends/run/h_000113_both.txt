@@ -1,0 +1,27 @@
+  k2 1039.2 cut 5927.1 same false over 165.7; pieces fixed+free 13+35 6+31
+  k2 1039.2 cut 5927.8 same false over 166.4; pieces fixed+free 6+31 13+35
+  k2 1039.3 cut 5931.9 same false over 170.6; pieces fixed+free 13+36 6+30
+  k2 1039.3 cut 5932.7 same false over 171.3; pieces fixed+free 6+30 13+36
+  k2 1039.2 cut 5934.2 same false over 172.8; pieces fixed+free 13+34 6+32
+  k2 1039.6 cut 5936.6 same false over 175.2; pieces fixed+free 6+30 13+36
+  k2 1039.6 cut 5937.4 same false over 176.1; pieces fixed+free 13+36 6+30
+  k2 1039.2 cut 5945.5 same false over 184.2; pieces fixed+free 6+30 13+36
+  k2 1039.3 cut 5949.7 same false over 188.3; pieces fixed+free 7+30 13+35
+  k2 1039.6 cut 5953.6 same false over 192.2; pieces fixed+free 8+31 13+33
+  k2 1039.2 cut 5979.9 same false over 218.5; pieces fixed+free 12+28 13+32
+  k2 1039.3 cut 5982.7 same false over 221.4; pieces fixed+free 12+24 13+36
+  0.4s k2 1039.2 cut 5927.1 side 0 run 1 kind 2: -9.6 -> over 156.1
+  0.4s k2 1039.2 cut 5927.8 side 0 run 1 kind 2: -15.6 -> over 150.8
+  0.8s k2 1039.2 cut 5927.8 side 1 run 1 kind 2: -9.9 -> over 140.9
+  0.9s k2 1039.2 cut 5927.1 side 1 run 1 kind 2: -16.3 -> over 139.8
+  2.9s k2 1039.2 cut 5927.1 side 0 run 2 kind 0: -0.4 -> over 139.4
+  3.3s k2 1039.3 cut 5931.9 side 0 run 1 kind 2: -9.0 -> over 161.6
+  3.8s k2 1039.3 cut 5932.7 side 0 run 1 kind 2: -16.4 -> over 154.9
+  4.3s k2 1039.3 cut 5932.7 side 1 run 1 kind 2: -9.6 -> over 145.3
+  5.6s k2 1039.2 cut 5927.8 side 0 run 2 kind 0: -112.0 -> over 29.0
+  7.8s k2 1039.2 cut 5927.8 side 1 run 2 kind 0: -0.4 -> over 28.5
+  9.0s k2 1039.3 cut 5932.7 side 0 run 2 kind 0: -134.1 -> over 11.2
+  12.5s k2 1039.2 cut 5927.8 side 0 run 3 kind 1: -0.0 -> over 28.5
+  13.8s k2 1039.3 cut 5932.7 side 1 run 2 kind 0: -21.9 -> over -10.7
+  13.8s k2 1039.3 cut 5932.7 side 0 run 3 kind 1: -8.7 -> over -19.4
+  COST 25.7

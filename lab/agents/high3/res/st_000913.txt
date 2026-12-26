@@ -1,0 +1,62 @@
+  STEP 0.00s tr 8.000 dens 89.191
+  STEP 0.01s tr 8.000 dens 89.611
+  STEP 0.03s tr 2.667 dens 89.611
+  STEP 0.03s tr 1.333 dens 89.611
+  STEP 0.04s tr 0.444 dens 89.611
+  STEP 0.04s tr 0.222 dens 89.612
+COMPACT sym true k2 parts 300 start viol 0.0099 density 89.191 -> 89.612 in 0.04s
+  STEP 0.00s tr 8.000 dens 88.559
+  STEP 0.01s tr 8.000 dens 89.660
+  STEP 0.02s tr 4.000 dens 89.662
+  STEP 0.03s tr 1.333 dens 89.662
+  STEP 0.03s tr 0.444 dens 89.662
+  STEP 0.03s tr 0.148 dens 89.662
+COMPACT sym true k2 parts 300 start viol 0.0094 density 88.559 -> 89.662 in 0.04s
+  STEP 0.00s tr 8.000 dens 87.933
+  STEP 0.01s tr 8.000 dens 89.642
+  STEP 0.02s tr 4.000 dens 89.651
+  STEP 0.03s tr 2.000 dens 89.653
+  STEP 0.04s tr 1.000 dens 89.655
+  STEP 0.04s tr 0.500 dens 89.656
+  STEP 0.04s tr 0.250 dens 89.657
+  STEP 0.05s tr 0.125 dens 89.658
+COMPACT sym true k2 parts 300 start viol 0.0039 density 87.933 -> 89.658 in 0.05s
+  STEP 0.00s tr 8.000 dens 87.572
+  STEP 0.02s tr 8.000 dens 89.648
+  STEP 0.03s tr 4.000 dens 89.651
+  STEP 0.04s tr 2.000 dens 89.660
+  STEP 0.04s tr 1.000 dens 89.662
+  STEP 0.04s tr 0.333 dens 89.662
+  STEP 0.05s tr 0.167 dens 89.662
+COMPACT sym true k2 parts 300 start viol 0.0099 density 87.572 -> 89.662 in 0.05s
+  STEP 0.00s tr 8.000 dens 88.423
+  STEP 0.01s tr 8.000 dens 89.629
+  STEP 0.02s tr 4.000 dens 89.629
+  STEP 0.03s tr 1.333 dens 89.629
+  STEP 0.03s tr 0.667 dens 89.630
+  STEP 0.04s tr 0.333 dens 89.630
+  STEP 0.04s tr 0.167 dens 89.630
+COMPACT sym true k2 parts 300 start viol 0.0087 density 88.423 -> 89.631 in 0.04s
+  STEP 0.00s tr 8.000 dens 88.586
+  STEP 0.01s tr 8.000 dens 89.551
+  STEP 0.02s tr 4.000 dens 89.578
+  STEP 0.03s tr 2.000 dens 89.584
+  STEP 0.03s tr 1.000 dens 89.590
+  STEP 0.03s tr 0.500 dens 89.604
+  STEP 0.04s tr 0.250 dens 89.604
+  STEP 0.04s tr 0.125 dens 89.605
+COMPACT sym true k2 parts 300 start viol 0.0097 density 88.586 -> 89.605 in 0.04s
+  STEP 0.00s tr 8.000 dens 87.735
+  STEP 0.01s tr 8.000 dens 89.003
+COMPACT sym true k2 parts 300 start viol 0.0099 density 87.735 -> 89.114 in 0.02s
+  STEP 0.00s tr 8.000 dens 87.521
+  STEP 0.01s tr 8.000 dens 89.647
+  STEP 0.02s tr 4.000 dens 89.651
+  STEP 0.03s tr 2.000 dens 89.651
+  STEP 0.03s tr 1.000 dens 89.656
+  STEP 0.03s tr 0.500 dens 89.662
+  STEP 0.03s tr 0.167 dens 89.662
+COMPACT sym true k2 parts 300 start viol 0.0098 density 87.521 -> 89.662 in 0.04s
+FIX 12 8 0 5 7 1.25 0.28 0.73 0.33
+HOP k2 89.66 -> 89.66 tries [0, 7, 5, 0] separated [0, 3, 5, 0] better [0, 0, 0, 0] secs separated 0.3 failed 0.7 compaction 0.3
+BENCH 0 k2 89.6618 89.6618 1.338

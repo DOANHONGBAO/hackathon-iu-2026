@@ -1,0 +1,6 @@
+{
+ "error": true,
+ "content": [
+  "Unknown tool: get_cells"
+ ]
+}

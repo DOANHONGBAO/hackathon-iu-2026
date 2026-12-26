@@ -1,0 +1,1 @@
+{"file":"mix_074.json","log":"0.0s shelves n=9; 15.9s stage1 k2 91.24%, k2 90.21%, k2 90.14%; 15.9s n=12 (exact tiling); 15.9s global n=13 gap 0.37; 35.9s round1 k2 91.24%, k2 91.24%, k2 91.24%; 36.0s global n=13 gap 0.37; ","mode":"periodic","n":12,"n_search":12,"sec":55.02273941040039,"seed":1,"ub":14.190973639401998,"util":0.845607941}

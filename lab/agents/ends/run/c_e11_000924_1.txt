@@ -1,0 +1,1150 @@
+  k2 497.9 cut 6115.5 same false over 139.2; pieces fixed+free 21+34 18+34
+  k2 498.0 cut 6116.8 same false over 140.5; pieces fixed+free 21+35 18+33
+  k2 498.0 cut 6130.8 same false over 154.5; pieces fixed+free 19+35 19+34
+  k2 497.9 cut 6131.6 same false over 155.3; pieces fixed+free 11+32 18+34
+  k2 497.9 cut 6132.2 same false over 155.9; pieces fixed+free 19+32 19+37
+  k2 498.0 cut 6138.3 same false over 162.0; pieces fixed+free 19+34 19+35
+LP tr 3.00 pieces 56 pairs 270 rows 2568 vars 711 build 0.007s total 0.052s iter 25 Solved
+LP tr 0.11 pieces 56 pairs 77 rows 861 vars 325 build 0.003s total 0.012s iter 20 Solved
+LP tr 3.00 pieces 56 pairs 286 rows 2708 vars 743 build 0.010s total 0.040s iter 15 Solved
+LP tr 3.00 pieces 56 pairs 288 rows 2749 vars 747 build 0.007s total 0.041s iter 15 Solved
+LP tr 1.00 pieces 56 pairs 140 rows 1341 vars 451 build 0.004s total 0.016s iter 14 Solved
+LP tr 0.33 pieces 56 pairs 86 rows 922 vars 343 build 0.003s total 0.010s iter 14 Solved
+LP tr 0.11 pieces 56 pairs 71 rows 819 vars 313 build 0.003s total 0.009s iter 15 Solved
+SHORTEN pieces 56 by 4.92 in 6 steps 0.19s
+LP tr 3.00 pieces 55 pairs 319 rows 3104 vars 806 build 0.008s total 0.043s iter 15 Solved
+LP tr 3.00 pieces 55 pairs 318 rows 3145 vars 804 build 0.009s total 0.046s iter 16 Solved
+LP tr 3.00 pieces 55 pairs 314 rows 3122 vars 796 build 0.008s total 0.059s iter 23 Solved
+LP tr 3.00 pieces 55 pairs 319 rows 3094 vars 806 build 0.008s total 0.074s iter 26 Solved
+LP tr 0.12 pieces 55 pairs 95 rows 934 vars 358 build 0.003s total 0.015s iter 23 Solved
+LP tr 3.00 pieces 55 pairs 365 rows 3439 vars 898 build 0.008s total 0.056s iter 20 Solved
+LP tr 0.06 pieces 55 pairs 84 rows 847 vars 336 build 0.003s total 0.011s iter 16 Solved
+LP tr 3.00 pieces 55 pairs 383 rows 3592 vars 934 build 0.010s total 0.068s iter 21 Solved
+LP tr 1.00 pieces 55 pairs 173 rows 1614 vars 514 build 0.004s total 0.020s iter 15 Solved
+LP tr 0.33 pieces 55 pairs 120 rows 1160 vars 408 build 0.003s total 0.014s iter 15 Solved
+LP tr 0.11 pieces 55 pairs 85 rows 868 vars 338 build 0.002s total 0.010s iter 15 Solved
+SHORTEN pieces 55 by 12.22 in 9 steps 0.43s
+  4.8s k2 497.9 cut 6115.5 side 0 run 1 kind 0: -36.2 -> over 103.0
+SHORTEN pieces 56 by 0.00 in 0 steps 0.00s
+  4.8s k2 498.0 cut 6116.8 side 0 run 1 kind 0: -28.8 -> over 111.7
+LP tr 3.00 pieces 51 pairs 352 rows 3221 vars 860 build 0.008s total 0.038s iter 16 Solved
+LP tr 3.00 pieces 51 pairs 351 rows 3187 vars 858 build 0.007s total 0.036s iter 16 Solved
+LP tr 3.00 pieces 51 pairs 339 rows 3117 vars 834 build 0.008s total 0.044s iter 19 Solved
+LP tr 0.09 pieces 51 pairs 62 rows 714 vars 280 build 0.002s total 0.009s iter 18 Solved
+LP tr 3.00 pieces 51 pairs 343 rows 3144 vars 842 build 0.007s total 0.050s iter 21 Solved
+LP tr 0.07 pieces 51 pairs 63 rows 725 vars 282 build 0.002s total 0.011s iter 20 Solved
+LP tr 3.00 pieces 51 pairs 342 rows 3144 vars 840 build 0.007s total 0.051s iter 22 Solved
+LP tr 0.07 pieces 51 pairs 72 rows 764 vars 300 build 0.002s total 0.010s iter 21 Solved
+LP tr 3.00 pieces 51 pairs 344 rows 3185 vars 844 build 0.007s total 0.053s iter 23 Solved
+LP tr 0.07 pieces 51 pairs 81 rows 824 vars 318 build 0.002s total 0.012s iter 23 Solved
+LP tr 1.50 pieces 51 pairs 189 rows 1679 vars 534 build 0.004s total 0.027s iter 24 Solved
+LP tr 0.02 pieces 51 pairs 81 rows 823 vars 318 build 0.002s total 0.013s iter 21 Solved
+LP tr 0.75 pieces 51 pairs 115 rows 1088 vars 386 build 0.003s total 0.018s iter 24 Solved
+LP tr 0.38 pieces 51 pairs 102 rows 977 vars 360 build 0.003s total 0.014s iter 21 Solved
+LP tr 0.19 pieces 51 pairs 82 rows 851 vars 320 build 0.002s total 0.013s iter 20 Solved
+LP tr 0.19 pieces 51 pairs 82 rows 851 vars 320 build 0.002s total 0.012s iter 20 Solved
+LP tr 0.09 pieces 51 pairs 82 rows 846 vars 320 build 0.002s total 0.012s iter 19 Solved
+SHORTEN pieces 51 by 10.36 in 12 steps 0.45s
+LP tr 3.00 pieces 52 pairs 329 rows 3056 vars 817 build 0.008s total 0.035s iter 15 Solved
+LP tr 3.00 pieces 52 pairs 333 rows 3082 vars 825 build 0.007s total 0.033s iter 14 Solved
+LP tr 3.00 pieces 52 pairs 325 rows 3038 vars 809 build 0.007s total 0.031s iter 15 Solved
+LP tr 3.00 pieces 52 pairs 330 rows 3075 vars 819 build 0.008s total 0.035s iter 16 Solved
+LP tr 3.00 pieces 52 pairs 341 rows 3171 vars 841 build 0.008s total 0.052s iter 23 Solved
+LP tr 0.10 pieces 52 pairs 65 rows 813 vars 289 build 0.002s total 0.010s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 321 rows 3018 vars 801 build 0.007s total 0.049s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 64 rows 796 vars 287 build 0.002s total 0.010s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 322 rows 3047 vars 803 build 0.008s total 0.051s iter 23 Solved
+LP tr 0.02 pieces 52 pairs 69 rows 837 vars 297 build 0.002s total 0.011s iter 18 Solved
+LP tr 1.50 pieces 52 pairs 189 rows 1795 vars 537 build 0.005s total 0.026s iter 20 Solved
+LP tr 1.50 pieces 52 pairs 189 rows 1804 vars 537 build 0.005s total 0.028s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 135 rows 1361 vars 429 build 0.003s total 0.021s iter 19 Solved
+LP tr 0.38 pieces 52 pairs 101 rows 1099 vars 361 build 0.003s total 0.016s iter 18 Solved
+LP tr 0.19 pieces 52 pairs 84 rows 963 vars 327 build 0.003s total 0.012s iter 17 Solved
+LP tr 0.09 pieces 52 pairs 75 rows 880 vars 309 build 0.002s total 0.011s iter 18 Solved
+SHORTEN pieces 52 by 15.80 in 13 steps 0.46s
+  9.6s k2 497.9 cut 6115.5 side 1 run 1 kind 0: -39.7 -> over 63.3
+  9.6s k2 498.0 cut 6116.8 side 1 run 1 kind 0: -34.3 -> over 77.4
+LP tr 8.00 pieces 52 pairs 790 rows 8054 vars 1739 build 0.020s total 0.166s iter 24 Solved
+LP tr 8.00 pieces 55 pairs 921 rows 8742 vars 2010 build 0.021s total 0.218s iter 27 Solved
+REPAIR 0.00 -> 0.0000 in 1 steps, longer by -8.01
+LP tr 3.20 pieces 52 pairs 341 rows 3204 vars 841 build 0.007s total 0.050s iter 20 Solved
+LP tr 1.28 pieces 52 pairs 170 rows 1604 vars 499 build 0.004s total 0.018s iter 15 Solved
+REPAIR 0.01 -> 0.0000 in 3 steps, longer by -1.28
+LP tr 3.00 pieces 55 pairs 343 rows 3167 vars 854 build 0.008s total 0.068s iter 25 Solved
+LP tr 3.00 pieces 52 pairs 329 rows 3052 vars 817 build 0.007s total 0.050s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 33 rows 553 vars 225 build 0.002s total 0.005s iter 15 Solved
+LP tr 0.11 pieces 55 pairs 94 rows 943 vars 356 build 0.003s total 0.018s iter 26 Solved
+LP tr 3.00 pieces 52 pairs 323 rows 2992 vars 805 build 0.007s total 0.044s iter 17 Solved
+LP tr 0.02 pieces 52 pairs 26 rows 512 vars 211 build 0.002s total 0.005s iter 14 Solved
+LP tr 3.00 pieces 55 pairs 352 rows 3225 vars 872 build 0.010s total 0.067s iter 23 Solved
+LP tr 0.03 pieces 55 pairs 91 rows 909 vars 350 build 0.002s total 0.017s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 316 rows 2935 vars 791 build 0.009s total 0.044s iter 19 Solved
+LP tr 0.02 pieces 52 pairs 29 rows 540 vars 217 build 0.002s total 0.006s iter 15 Solved
+LP tr 3.00 pieces 52 pairs 323 rows 2993 vars 805 build 0.007s total 0.043s iter 18 Solved
+LP tr 0.02 pieces 52 pairs 31 rows 561 vars 221 build 0.002s total 0.006s iter 15 Solved
+LP tr 3.00 pieces 55 pairs 347 rows 3225 vars 862 build 0.008s total 0.067s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 918 vars 352 build 0.003s total 0.016s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 325 rows 3022 vars 809 build 0.007s total 0.046s iter 19 Solved
+LP tr 0.02 pieces 52 pairs 51 rows 696 vars 261 build 0.002s total 0.008s iter 15 Solved
+LP tr 1.50 pieces 55 pairs 211 rows 1955 vars 590 build 0.005s total 0.039s iter 25 Solved
+LP tr 0.03 pieces 55 pairs 96 rows 943 vars 360 build 0.003s total 0.018s iter 24 Solved
+LP tr 0.75 pieces 55 pairs 157 rows 1441 vars 482 build 0.004s total 0.023s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 326 rows 3024 vars 811 build 0.008s total 0.051s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 59 rows 746 vars 277 build 0.002s total 0.008s iter 15 Solved
+LP tr 0.02 pieces 55 pairs 98 rows 960 vars 364 build 0.003s total 0.017s iter 23 Solved
+LP tr 0.38 pieces 55 pairs 128 rows 1213 vars 424 build 0.003s total 0.020s iter 20 Solved
+LP tr 0.19 pieces 55 pairs 119 rows 1120 vars 406 build 0.003s total 0.017s iter 20 Solved
+LP tr 3.00 pieces 52 pairs 339 rows 3142 vars 837 build 0.008s total 0.063s iter 24 Solved
+LP tr 0.09 pieces 55 pairs 109 rows 1043 vars 386 build 0.003s total 0.017s iter 21 Solved
+SHORTEN pieces 55 by 2.49 in 8 steps 0.43s
+REPAIR 0.00 -> 0.0000 in 0 steps, longer by 0.00
+LP tr 0.32 pieces 52 pairs 109 rows 1115 vars 377 build 0.003s total 0.016s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 331 rows 3133 vars 830 build 0.008s total 0.054s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 345 rows 3234 vars 849 build 0.008s total 0.059s iter 23 Solved
+LP tr 0.02 pieces 52 pairs 76 rows 875 vars 311 build 0.003s total 0.014s iter 18 Solved
+LP tr 3.00 pieces 55 pairs 318 rows 3061 vars 804 build 0.008s total 0.051s iter 20 Solved
+LP tr 1.50 pieces 52 pairs 215 rows 1945 vars 589 build 0.005s total 0.031s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 158 rows 1473 vars 475 build 0.004s total 0.022s iter 19 Solved
+LP tr 0.38 pieces 52 pairs 118 rows 1197 vars 395 build 0.003s total 0.018s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 325 rows 3103 vars 818 build 0.008s total 0.055s iter 21 Solved
+LP tr 0.19 pieces 52 pairs 91 rows 1010 vars 341 build 0.003s total 0.015s iter 19 Solved
+LP tr 0.09 pieces 52 pairs 85 rows 953 vars 329 build 0.003s total 0.016s iter 20 Solved
+SHORTEN pieces 52 by 9.84 in 13 steps 0.60s
+LP tr 3.00 pieces 55 pairs 344 rows 3270 vars 856 build 0.009s total 0.061s iter 22 Solved
+LP tr 0.04 pieces 55 pairs 88 rows 887 vars 344 build 0.002s total 0.013s iter 21 Solved
+LP tr 3.00 pieces 55 pairs 359 rows 3411 vars 886 build 0.008s total 0.060s iter 21 Solved
+LP tr 0.02 pieces 55 pairs 81 rows 849 vars 330 build 0.002s total 0.014s iter 22 Solved
+LP tr 1.50 pieces 55 pairs 223 rows 2058 vars 614 build 0.005s total 0.036s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 80 rows 842 vars 328 build 0.003s total 0.015s iter 23 Solved
+LP tr 1.50 pieces 55 pairs 226 rows 2101 vars 620 build 0.005s total 0.038s iter 21 Solved
+LP tr 0.02 pieces 55 pairs 91 rows 902 vars 350 build 0.002s total 0.015s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 877 rows 8958 vars 1913 build 0.021s total 0.129s iter 16 Solved
+LP tr 1.50 pieces 55 pairs 227 rows 2122 vars 622 build 0.005s total 0.039s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 908 vars 352 build 0.002s total 0.017s iter 22 Solved
+LP tr 0.75 pieces 55 pairs 157 rows 1482 vars 482 build 0.003s total 0.024s iter 22 Solved
+LP tr 0.38 pieces 55 pairs 124 rows 1176 vars 416 build 0.003s total 0.018s iter 19 Solved
+LP tr 0.19 pieces 55 pairs 118 rows 1125 vars 404 build 0.003s total 0.017s iter 20 Solved
+LP tr 0.19 pieces 55 pairs 118 rows 1125 vars 404 build 0.003s total 0.016s iter 19 Solved
+LP tr 8.00 pieces 52 pairs 973 rows 9753 vars 2105 build 0.025s total 0.109s iter 13 Solved
+LP tr 0.09 pieces 55 pairs 110 rows 1040 vars 388 build 0.002s total 0.014s iter 20 Solved
+SHORTEN pieces 55 by 10.77 in 13 steps 0.58s
+LP tr 8.00 pieces 52 pairs 985 rows 9762 vars 2129 build 0.024s total 0.123s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 948 rows 9164 vars 2064 build 0.023s total 0.108s iter 12 Solved
+LP tr 8.00 pieces 52 pairs 1027 rows 9923 vars 2213 build 0.022s total 0.153s iter 17 Solved
+LP tr 3.20 pieces 55 pairs 429 rows 3702 vars 1026 build 0.009s total 0.039s iter 12 Solved
+LP tr 1.28 pieces 55 pairs 244 rows 2041 vars 656 build 0.005s total 0.015s iter 9 Solved
+LP tr 3.20 pieces 52 pairs 339 rows 3369 vars 837 build 0.010s total 0.039s iter 14 Solved
+LP tr 0.51 pieces 55 pairs 199 rows 1582 vars 566 build 0.003s total 0.018s iter 17 Solved
+LP tr 1.28 pieces 52 pairs 189 rows 1785 vars 537 build 0.004s total 0.016s iter 13 Solved
+LP tr 0.20 pieces 55 pairs 170 rows 1355 vars 508 build 0.003s total 0.014s iter 15 Solved
+LP tr 0.51 pieces 52 pairs 123 rows 1242 vars 405 build 0.003s total 0.012s iter 12 Solved
+LP tr 0.08 pieces 55 pairs 167 rows 1325 vars 502 build 0.003s total 0.012s iter 13 Solved
+LP tr 0.20 pieces 52 pairs 93 rows 985 vars 345 build 0.003s total 0.009s iter 11 Solved
+LP tr 0.03 pieces 55 pairs 159 rows 1282 vars 486 build 0.004s total 0.012s iter 12 Solved
+REPAIR 67.57 -> 67.5693 in 7 steps, longer by 0.00
+LP tr 0.08 pieces 52 pairs 88 rows 940 vars 335 build 0.003s total 0.008s iter 11 Solved
+LP tr 0.03 pieces 52 pairs 87 rows 926 vars 333 build 0.003s total 0.014s iter 21 Solved
+REPAIR 29.14 -> 10.5876 in 10 steps, longer by -13.20
+LP tr 8.00 pieces 55 pairs 871 rows 8532 vars 1910 build 0.021s total 0.091s iter 13 Solved
+LP tr 8.00 pieces 52 pairs 862 rows 8237 vars 1883 build 0.021s total 0.110s iter 16 Solved
+LP tr 8.00 pieces 55 pairs 825 rows 8178 vars 1818 build 0.019s total 0.155s iter 23 Solved
+LP tr 1.04 pieces 55 pairs 93 rows 998 vars 354 build 0.003s total 0.014s iter 18 Solved
+REPAIR 32.73 -> 0.0084 in 3 steps, longer by 14.52
+LP tr 8.00 pieces 52 pairs 932 rows 8776 vars 2023 build 0.019s total 0.110s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 956 rows 8982 vars 2071 build 0.019s total 0.168s iter 21 Solved
+LP tr 8.00 pieces 55 pairs 889 rows 8633 vars 1946 build 0.019s total 0.242s iter 29 Solved
+LP tr 3.20 pieces 52 pairs 401 rows 3687 vars 961 build 0.008s total 0.050s iter 17 Solved
+LP tr 1.28 pieces 52 pairs 183 rows 1743 vars 525 build 0.005s total 0.019s iter 13 Solved
+LP tr 0.51 pieces 52 pairs 137 rows 1337 vars 433 build 0.003s total 0.012s iter 11 Solved
+LP tr 0.20 pieces 52 pairs 112 rows 1127 vars 383 build 0.003s total 0.010s iter 11 Solved
+LP tr 0.08 pieces 52 pairs 105 rows 1064 vars 369 build 0.003s total 0.013s iter 16 Solved
+LP tr 3.20 pieces 55 pairs 369 rows 3437 vars 906 build 0.009s total 0.083s iter 27 Solved
+LP tr 0.03 pieces 52 pairs 103 rows 1047 vars 365 build 0.003s total 0.011s iter 14 Solved
+REPAIR 24.15 -> 12.0068 in 9 steps, longer by -23.76
+LP tr 1.28 pieces 55 pairs 196 rows 1873 vars 560 build 0.005s total 0.030s iter 20 Solved
+REPAIR 0.01 -> 0.0016 in 3 steps, longer by -1.27
+LP tr 3.00 pieces 55 pairs 345 rows 3254 vars 858 build 0.008s total 0.060s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 91 rows 916 vars 350 build 0.002s total 0.014s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 354 rows 3320 vars 876 build 0.008s total 0.070s iter 24 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 922 vars 352 build 0.003s total 0.014s iter 22 Solved
+LP tr 8.00 pieces 52 pairs 852 rows 8777 vars 1863 build 0.021s total 0.118s iter 14 Solved
+LP tr 1.50 pieces 55 pairs 233 rows 2110 vars 634 build 0.006s total 0.044s iter 25 Solved
+LP tr 0.02 pieces 55 pairs 99 rows 989 vars 366 build 0.003s total 0.017s iter 22 Solved
+LP tr 0.75 pieces 55 pairs 160 rows 1492 vars 488 build 0.004s total 0.025s iter 23 Solved
+LP tr 0.38 pieces 55 pairs 129 rows 1229 vars 426 build 0.003s total 0.020s iter 21 Solved
+LP tr 0.19 pieces 55 pairs 111 rows 1085 vars 390 build 0.003s total 0.019s iter 21 Solved
+LP tr 0.09 pieces 55 pairs 108 rows 1038 vars 384 build 0.003s total 0.016s iter 21 Solved
+SHORTEN pieces 55 by 1.67 in 7 steps 0.31s
+LP tr 8.00 pieces 52 pairs 823 rows 8440 vars 1805 build 0.018s total 0.158s iter 22 Solved
+LP tr 1.45 pieces 52 pairs 118 rows 1266 vars 395 build 0.004s total 0.016s iter 16 Solved
+LP tr 0.59 pieces 52 pairs 50 rows 703 vars 259 build 0.003s total 0.009s iter 14 Solved
+LP tr 0.59 pieces 52 pairs 55 rows 733 vars 269 build 0.002s total 0.007s iter 14 Solved
+LP tr 0.24 pieces 52 pairs 35 rows 577 vars 229 build 0.002s total 0.006s iter 14 Solved
+LP tr 0.09 pieces 52 pairs 31 rows 546 vars 221 build 0.002s total 0.005s iter 14 Solved
+LP tr 0.04 pieces 52 pairs 26 rows 515 vars 211 build 0.002s total 0.006s iter 13 Solved
+REPAIR 17.00 -> 0.2662 in 8 steps, longer by 8.10
+LP tr 8.00 pieces 55 pairs 916 rows 8902 vars 2000 build 0.022s total 0.128s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 798 rows 8186 vars 1755 build 0.019s total 0.134s iter 18 Solved
+LP tr 2.31 pieces 52 pairs 225 rows 2282 vars 609 build 0.006s total 0.029s iter 16 Solved
+LP tr 0.47 pieces 52 pairs 79 rows 908 vars 317 build 0.004s total 0.011s iter 13 Solved
+LP tr 0.47 pieces 52 pairs 84 rows 948 vars 327 build 0.003s total 0.010s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 943 rows 9251 vars 2054 build 0.023s total 0.150s iter 17 Solved
+LP tr 0.09 pieces 52 pairs 39 rows 594 vars 237 build 0.002s total 0.005s iter 13 Solved
+LP tr 0.09 pieces 52 pairs 39 rows 594 vars 237 build 0.002s total 0.006s iter 13 Solved
+LP tr 0.02 pieces 52 pairs 32 rows 540 vars 223 build 0.002s total 0.005s iter 12 Solved
+LP tr 0.02 pieces 52 pairs 32 rows 537 vars 223 build 0.002s total 0.005s iter 14 Solved
+REPAIR 12.76 -> 0.0000 in 8 steps, longer by 8.62
+LP tr 3.00 pieces 52 pairs 262 rows 2635 vars 683 build 0.006s total 0.037s iter 17 Solved
+LP tr 3.00 pieces 52 pairs 271 rows 2713 vars 701 build 0.006s total 0.036s iter 17 Solved
+LP tr 3.00 pieces 52 pairs 284 rows 2834 vars 727 build 0.008s total 0.061s iter 24 Solved
+LP tr 0.03 pieces 52 pairs 77 rows 859 vars 313 build 0.003s total 0.011s iter 18 Solved
+LP tr 8.00 pieces 55 pairs 904 rows 8940 vars 1976 build 0.023s total 0.205s iter 23 Solved
+LP tr 3.00 pieces 52 pairs 290 rows 2827 vars 739 build 0.008s total 0.059s iter 24 Solved
+LP tr 0.06 pieces 52 pairs 84 rows 918 vars 327 build 0.002s total 0.014s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 294 rows 2898 vars 747 build 0.006s total 0.056s iter 23 Solved
+LP tr 0.12 pieces 52 pairs 90 rows 980 vars 339 build 0.003s total 0.016s iter 20 Solved
+LP tr 3.00 pieces 52 pairs 306 rows 3049 vars 771 build 0.007s total 0.056s iter 21 Solved
+LP tr 8.00 pieces 55 pairs 860 rows 8628 vars 1888 build 0.023s total 0.176s iter 22 Solved
+LP tr 0.02 pieces 52 pairs 81 rows 899 vars 321 build 0.005s total 0.017s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 317 rows 3132 vars 793 build 0.007s total 0.053s iter 19 Solved
+LP tr 0.03 pieces 52 pairs 84 rows 918 vars 327 build 0.003s total 0.017s iter 22 Solved
+LP tr 1.50 pieces 52 pairs 188 rows 1826 vars 535 build 0.005s total 0.031s iter 19 Solved
+LP tr 0.02 pieces 52 pairs 83 rows 914 vars 325 build 0.002s total 0.016s iter 22 Solved
+LP tr 0.75 pieces 52 pairs 138 rows 1372 vars 435 build 0.003s total 0.024s iter 19 Solved
+LP tr 0.02 pieces 52 pairs 83 rows 915 vars 325 build 0.002s total 0.014s iter 21 Solved
+LP tr 0.38 pieces 52 pairs 110 rows 1140 vars 379 build 0.003s total 0.019s iter 19 Solved
+LP tr 8.00 pieces 55 pairs 822 rows 8375 vars 1812 build 0.020s total 0.204s iter 26 Solved
+LP tr 0.12 pieces 52 pairs 90 rows 969 vars 339 build 0.002s total 0.013s iter 18 Solved
+SHORTEN pieces 52 by 10.94 in 11 steps 0.58s
+LP tr 8.00 pieces 55 pairs 798 rows 8157 vars 1764 build 0.019s total 0.167s iter 23 Solved
+REPAIR 30.52 -> 1.2753 in 6 steps, longer by 29.34
+LP tr 8.00 pieces 52 pairs 778 rows 8113 vars 1715 build 0.021s total 0.178s iter 24 Solved
+REPAIR 0.01 -> 0.0033 in 1 steps, longer by -4.89
+LP tr 8.00 pieces 52 pairs 803 rows 8096 vars 1765 build 0.020s total 0.106s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 816 rows 8213 vars 1791 build 0.021s total 0.129s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 921 rows 8712 vars 2010 build 0.022s total 0.147s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 791 rows 8036 vars 1741 build 0.020s total 0.092s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 925 rows 8647 vars 2018 build 0.022s total 0.114s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 755 rows 7756 vars 1669 build 0.019s total 0.138s iter 21 Solved
+REPAIR 45.16 -> 4.0665 in 4 steps, longer by 21.48
+LP tr 8.00 pieces 55 pairs 920 rows 8598 vars 2008 build 0.022s total 0.167s iter 23 Solved
+REPAIR 31.29 -> 2.5625 in 3 steps, longer by 26.03
+LP tr 8.00 pieces 52 pairs 891 rows 8656 vars 1941 build 0.018s total 0.117s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 871 rows 8366 vars 1910 build 0.019s total 0.104s iter 14 Solved
+LP tr 8.00 pieces 52 pairs 927 rows 9015 vars 2013 build 0.019s total 0.116s iter 14 Solved
+REPAIR 22.73 -> 18.3959 in 2 steps, longer by -7.30
+HOPS 8 separated 2 better 2 in 4.8s
+  14.5s k2 497.9 cut 6115.5 side 1 run 2 kind 1: -2.1 -> over 61.2
+LP tr 8.00 pieces 55 pairs 895 rows 8626 vars 1958 build 0.017s total 0.107s iter 14 Solved
+REPAIR 38.68 -> 9.7839 in 2 steps, longer by -0.93
+HOPS 8 separated 3 better 3 in 4.9s
+  14.5s k2 497.9 cut 6115.5 side 0 run 2 kind 1: -3.7 -> over 57.6
+LP tr 8.00 pieces 55 pairs 917 rows 9005 vars 2002 build 0.021s total 0.111s iter 13 Solved
+LP tr 8.00 pieces 52 pairs 869 rows 8692 vars 1897 build 0.019s total 0.161s iter 19 Solved
+REPAIR 17.93 -> 0.0000 in 1 steps, longer by 12.46
+LP tr 3.00 pieces 52 pairs 294 rows 2753 vars 747 build 0.008s total 0.054s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 938 rows 9470 vars 2044 build 0.025s total 0.129s iter 13 Solved
+LP tr 3.00 pieces 52 pairs 294 rows 2840 vars 747 build 0.006s total 0.046s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 307 rows 2934 vars 773 build 0.007s total 0.037s iter 15 Solved
+LP tr 3.20 pieces 55 pairs 431 rows 4086 vars 1030 build 0.012s total 0.050s iter 13 Solved
+LP tr 1.28 pieces 55 pairs 261 rows 2358 vars 690 build 0.005s total 0.023s iter 12 Solved
+LP tr 3.00 pieces 52 pairs 323 rows 3019 vars 805 build 0.008s total 0.042s iter 17 Solved
+LP tr 0.51 pieces 55 pairs 188 rows 1716 vars 544 build 0.004s total 0.015s iter 11 Solved
+LP tr 0.20 pieces 55 pairs 147 rows 1412 vars 462 build 0.004s total 0.014s iter 12 Solved
+LP tr 0.08 pieces 55 pairs 142 rows 1353 vars 452 build 0.003s total 0.012s iter 11 Solved
+LP tr 3.00 pieces 52 pairs 324 rows 3027 vars 807 build 0.008s total 0.043s iter 17 Solved
+LP tr 0.03 pieces 55 pairs 139 rows 1307 vars 446 build 0.003s total 0.014s iter 14 Solved
+REPAIR 66.87 -> 50.6409 in 8 steps, longer by -32.00
+LP tr 3.00 pieces 52 pairs 332 rows 3085 vars 823 build 0.008s total 0.041s iter 17 Solved
+LP tr 3.00 pieces 52 pairs 340 rows 3163 vars 839 build 0.006s total 0.052s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 346 rows 3209 vars 851 build 0.008s total 0.058s iter 23 Solved
+LP tr 0.02 pieces 52 pairs 41 rows 619 vars 241 build 0.002s total 0.007s iter 16 Solved
+LP tr 3.00 pieces 52 pairs 350 rows 3259 vars 859 build 0.007s total 0.079s iter 31 Solved
+LP tr 3.00 pieces 52 pairs 372 rows 3411 vars 903 build 0.006s total 0.086s iter 33 Solved
+LP tr 0.22 pieces 52 pairs 99 rows 1042 vars 357 build 0.003s total 0.019s iter 23 Solved
+LP tr 3.00 pieces 52 pairs 356 rows 3287 vars 871 build 0.007s total 0.067s iter 27 Solved
+LP tr 0.03 pieces 52 pairs 96 rows 999 vars 351 build 0.003s total 0.015s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 360 rows 3298 vars 879 build 0.008s total 0.087s iter 30 Solved
+LP tr 0.11 pieces 52 pairs 111 rows 1090 vars 381 build 0.003s total 0.018s iter 23 Solved
+LP tr 8.00 pieces 55 pairs 890 rows 8514 vars 1948 build 0.020s total 0.169s iter 22 Solved
+LP tr 1.50 pieces 52 pairs 225 rows 2062 vars 609 build 0.005s total 0.044s iter 27 Solved
+LP tr 0.09 pieces 52 pairs 108 rows 1030 vars 375 build 0.003s total 0.015s iter 20 Solved
+LP tr 2.04 pieces 55 pairs 200 rows 1814 vars 568 build 0.004s total 0.037s iter 26 Solved
+LP tr 0.10 pieces 55 pairs 74 rows 783 vars 316 build 0.002s total 0.011s iter 21 Solved
+REPAIR 25.27 -> 0.0017 in 3 steps, longer by 13.07
+LP tr 0.75 pieces 52 pairs 173 rows 1574 vars 505 build 0.005s total 0.026s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 102 rows 1002 vars 363 build 0.003s total 0.015s iter 20 Solved
+SHORTEN pieces 52 by 8.34 in 14 steps 0.88s
+REPAIR 0.00 -> 0.0001 in 0 steps, longer by 0.00
+LP tr 3.00 pieces 55 pairs 285 rows 2632 vars 738 build 0.006s total 0.052s iter 24 Solved
+LP tr 0.15 pieces 55 pairs 75 rows 812 vars 318 build 0.002s total 0.013s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 321 rows 3161 vars 801 build 0.007s total 0.037s iter 15 Solved
+LP tr 3.00 pieces 55 pairs 278 rows 2580 vars 724 build 0.006s total 0.046s iter 20 Solved
+LP tr 3.00 pieces 52 pairs 318 rows 3138 vars 795 build 0.007s total 0.053s iter 21 Solved
+LP tr 0.25 pieces 55 pairs 91 rows 904 vars 350 build 0.002s total 0.011s iter 17 Solved
+LP tr 0.04 pieces 52 pairs 86 rows 933 vars 331 build 0.003s total 0.015s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 282 rows 2660 vars 732 build 0.006s total 0.045s iter 20 Solved
+LP tr 0.20 pieces 55 pairs 83 rows 880 vars 334 build 0.002s total 0.015s iter 24 Solved
+LP tr 3.00 pieces 52 pairs 317 rows 3139 vars 793 build 0.007s total 0.052s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 82 rows 907 vars 323 build 0.003s total 0.016s iter 22 Solved
+LP tr 1.00 pieces 52 pairs 153 rows 1504 vars 465 build 0.003s total 0.022s iter 18 Solved
+LP tr 3.00 pieces 55 pairs 296 rows 2759 vars 760 build 0.007s total 0.049s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 82 rows 908 vars 323 build 0.003s total 0.015s iter 20 Solved
+LP tr 0.19 pieces 55 pairs 86 rows 907 vars 340 build 0.002s total 0.018s iter 25 Solved
+LP tr 0.33 pieces 52 pairs 115 rows 1168 vars 389 build 0.003s total 0.018s iter 18 Solved
+LP tr 0.11 pieces 52 pairs 90 rows 969 vars 339 build 0.003s total 0.016s iter 18 Solved
+SHORTEN pieces 52 by 7.90 in 6 steps 0.26s
+LP tr 3.00 pieces 55 pairs 297 rows 2751 vars 762 build 0.006s total 0.055s iter 23 Solved
+LP tr 0.38 pieces 55 pairs 101 rows 1022 vars 370 build 0.003s total 0.018s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 308 rows 2826 vars 784 build 0.006s total 0.071s iter 24 Solved
+LP tr 0.02 pieces 55 pairs 80 rows 864 vars 328 build 0.002s total 0.012s iter 19 Solved
+LP tr 3.00 pieces 55 pairs 314 rows 2890 vars 796 build 0.006s total 0.067s iter 25 Solved
+LP tr 0.02 pieces 55 pairs 76 rows 844 vars 320 build 0.002s total 0.012s iter 19 Solved
+LP tr 1.50 pieces 55 pairs 195 rows 1755 vars 558 build 0.003s total 0.032s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 79 rows 860 vars 326 build 0.002s total 0.012s iter 20 Solved
+LP tr 8.00 pieces 52 pairs 830 rows 8584 vars 1819 build 0.028s total 0.214s iter 22 Solved
+LP tr 0.75 pieces 55 pairs 142 rows 1301 vars 452 build 0.003s total 0.023s iter 21 Solved
+LP tr 0.02 pieces 55 pairs 80 rows 866 vars 328 build 0.002s total 0.013s iter 20 Solved
+LP tr 0.38 pieces 55 pairs 110 rows 1066 vars 388 build 0.002s total 0.019s iter 22 Solved
+LP tr 3.20 pieces 52 pairs 326 rows 3209 vars 811 build 0.006s total 0.054s iter 21 Solved
+LP tr 0.02 pieces 55 pairs 80 rows 868 vars 328 build 0.002s total 0.015s iter 20 Solved
+LP tr 1.28 pieces 52 pairs 179 rows 1712 vars 517 build 0.004s total 0.021s iter 16 Solved
+REPAIR 0.01 -> 0.0000 in 3 steps, longer by -1.28
+LP tr 0.19 pieces 55 pairs 93 rows 949 vars 354 build 0.002s total 0.015s iter 20 Solved
+LP tr 0.09 pieces 55 pairs 93 rows 942 vars 354 build 0.003s total 0.014s iter 19 Solved
+SHORTEN pieces 55 by 14.86 in 12 steps 0.65s
+LP tr 3.00 pieces 52 pairs 319 rows 3112 vars 797 build 0.008s total 0.061s iter 22 Solved
+LP tr 0.56 pieces 52 pairs 120 rows 1244 vars 399 build 0.005s total 0.022s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 320 rows 3144 vars 799 build 0.007s total 0.054s iter 19 Solved
+LP tr 0.12 pieces 52 pairs 94 rows 980 vars 347 build 0.003s total 0.015s iter 20 Solved
+LP tr 1.50 pieces 52 pairs 216 rows 2028 vars 591 build 0.004s total 0.043s iter 22 Solved
+LP tr 0.03 pieces 52 pairs 81 rows 889 vars 321 build 0.002s total 0.015s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 138 rows 1375 vars 435 build 0.004s total 0.023s iter 18 Solved
+LP tr 0.02 pieces 52 pairs 82 rows 896 vars 323 build 0.002s total 0.015s iter 20 Solved
+LP tr 0.38 pieces 52 pairs 115 rows 1156 vars 389 build 0.003s total 0.019s iter 18 Solved
+LP tr 0.19 pieces 52 pairs 99 rows 1023 vars 357 build 0.003s total 0.016s iter 20 Solved
+LP tr 0.09 pieces 52 pairs 89 rows 943 vars 337 build 0.003s total 0.016s iter 19 Solved
+SHORTEN pieces 52 by 2.54 in 7 steps 0.32s
+LP tr 8.00 pieces 55 pairs 947 rows 9058 vars 2062 build 0.026s total 0.197s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 968 rows 9436 vars 2104 build 0.028s total 0.202s iter 13 Solved
+LP tr 8.00 pieces 52 pairs 817 rows 8235 vars 1793 build 0.025s total 0.235s iter 19 Solved
+LP tr 8.00 pieces 55 pairs 1006 rows 9837 vars 2180 build 0.035s total 0.202s iter 13 Solved
+LP tr 3.20 pieces 55 pairs 466 rows 4110 vars 1100 build 0.009s total 0.063s iter 12 Solved
+LP tr 1.28 pieces 55 pairs 261 rows 2266 vars 690 build 0.005s total 0.026s iter 11 Solved
+LP tr 0.51 pieces 55 pairs 184 rows 1633 vars 536 build 0.003s total 0.015s iter 10 Solved
+LP tr 0.20 pieces 55 pairs 160 rows 1425 vars 488 build 0.003s total 0.016s iter 12 Solved
+LP tr 8.00 pieces 52 pairs 801 rows 8094 vars 1761 build 0.022s total 0.287s iter 25 Solved
+LP tr 0.08 pieces 55 pairs 154 rows 1368 vars 476 build 0.005s total 0.015s iter 12 Solved
+LP tr 0.85 pieces 52 pairs 132 rows 1316 vars 423 build 0.003s total 0.026s iter 25 Solved
+REPAIR 24.65 -> 0.0013 in 3 steps, longer by -2.63
+LP tr 0.03 pieces 55 pairs 151 rows 1336 vars 470 build 0.003s total 0.016s iter 15 Solved
+REPAIR 93.55 -> 53.6406 in 9 steps, longer by -39.36
+LP tr 3.00 pieces 52 pairs 279 rows 2690 vars 717 build 0.007s total 0.053s iter 22 Solved
+LP tr 0.18 pieces 52 pairs 103 rows 1039 vars 365 build 0.003s total 0.018s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 293 rows 2853 vars 745 build 0.006s total 0.053s iter 21 Solved
+LP tr 0.17 pieces 52 pairs 100 rows 1023 vars 359 build 0.003s total 0.014s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 283 rows 2786 vars 725 build 0.007s total 0.053s iter 20 Solved
+LP tr 0.19 pieces 52 pairs 100 rows 1036 vars 359 build 0.003s total 0.017s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 285 rows 2807 vars 729 build 0.006s total 0.043s iter 21 Solved
+LP tr 0.04 pieces 52 pairs 87 rows 941 vars 333 build 0.002s total 0.013s iter 19 Solved
+LP tr 1.50 pieces 52 pairs 177 rows 1730 vars 513 build 0.003s total 0.018s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 84 rows 918 vars 327 build 0.002s total 0.008s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 923 rows 8782 vars 2014 build 0.024s total 0.153s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 133 rows 1323 vars 425 build 0.002s total 0.016s iter 18 Solved
+LP tr 0.38 pieces 52 pairs 115 rows 1167 vars 389 build 0.003s total 0.016s iter 19 Solved
+LP tr 0.19 pieces 52 pairs 103 rows 1060 vars 365 build 0.002s total 0.010s iter 19 Solved
+LP tr 0.09 pieces 52 pairs 92 rows 978 vars 343 build 0.002s total 0.011s iter 17 Solved
+SHORTEN pieces 52 by 2.84 in 9 steps 0.36s
+LP tr 8.00 pieces 55 pairs 945 rows 9003 vars 2058 build 0.021s total 0.118s iter 18 Solved
+LP tr 3.20 pieces 55 pairs 332 rows 3195 vars 832 build 0.005s total 0.030s iter 14 Solved
+LP tr 1.28 pieces 55 pairs 153 rows 1465 vars 474 build 0.004s total 0.016s iter 13 Solved
+LP tr 0.51 pieces 55 pairs 82 rows 919 vars 332 build 0.002s total 0.007s iter 11 Solved
+LP tr 0.20 pieces 55 pairs 55 rows 733 vars 278 build 0.002s total 0.006s iter 11 Solved
+LP tr 0.08 pieces 55 pairs 52 rows 705 vars 272 build 0.002s total 0.006s iter 13 Solved
+LP tr 0.03 pieces 55 pairs 52 rows 703 vars 272 build 0.002s total 0.007s iter 12 Solved
+REPAIR 25.96 -> 14.2668 in 8 steps, longer by -15.16
+LP tr 8.00 pieces 52 pairs 810 rows 8116 vars 1779 build 0.016s total 0.087s iter 14 Solved
+LP tr 8.00 pieces 52 pairs 835 rows 8280 vars 1829 build 0.015s total 0.072s iter 11 Solved
+LP tr 3.20 pieces 52 pairs 398 rows 3697 vars 955 build 0.006s total 0.029s iter 11 Solved
+LP tr 1.28 pieces 52 pairs 229 rows 2028 vars 617 build 0.004s total 0.014s iter 9 Solved
+LP tr 0.51 pieces 52 pairs 131 rows 1289 vars 421 build 0.003s total 0.009s iter 9 Solved
+LP tr 0.20 pieces 52 pairs 100 rows 1015 vars 359 build 0.004s total 0.009s iter 9 Solved
+LP tr 0.08 pieces 52 pairs 91 rows 956 vars 341 build 0.002s total 0.009s iter 12 Solved
+LP tr 0.03 pieces 52 pairs 90 rows 941 vars 339 build 0.002s total 0.008s iter 11 Solved
+REPAIR 70.15 -> 53.0756 in 8 steps, longer by -11.19
+LP tr 8.00 pieces 55 pairs 1025 rows 9717 vars 2218 build 0.018s total 0.149s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 1059 rows 10088 vars 2286 build 0.019s total 0.129s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 787 rows 8118 vars 1733 build 0.019s total 0.129s iter 19 Solved
+LP tr 8.00 pieces 55 pairs 1047 rows 10098 vars 2262 build 0.019s total 0.143s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 747 rows 7814 vars 1653 build 0.015s total 0.152s iter 23 Solved
+LP tr 1.49 pieces 52 pairs 157 rows 1543 vars 473 build 0.003s total 0.021s iter 19 Solved
+REPAIR 21.66 -> 0.0025 in 3 steps, longer by 14.60
+LP tr 8.00 pieces 55 pairs 1061 rows 10247 vars 2290 build 0.021s total 0.180s iter 22 Solved
+LP tr 8.00 pieces 52 pairs 775 rows 8185 vars 1709 build 0.016s total 0.109s iter 16 Solved
+LP tr 8.00 pieces 55 pairs 1061 rows 10207 vars 2290 build 0.022s total 0.224s iter 26 Solved
+LP tr 8.00 pieces 52 pairs 766 rows 8061 vars 1691 build 0.016s total 0.144s iter 21 Solved
+LP tr 0.43 pieces 52 pairs 43 rows 621 vars 245 build 0.002s total 0.006s iter 14 Solved
+REPAIR 17.16 -> 0.0006 in 3 steps, longer by 9.59
+LP tr 3.00 pieces 52 pairs 252 rows 2506 vars 663 build 0.005s total 0.033s iter 17 Solved
+LP tr 0.04 pieces 52 pairs 15 rows 430 vars 189 build 0.001s total 0.004s iter 14 Solved
+LP tr 3.00 pieces 52 pairs 264 rows 2608 vars 687 build 0.005s total 0.032s iter 16 Solved
+LP tr 3.00 pieces 52 pairs 273 rows 2709 vars 705 build 0.005s total 0.036s iter 18 Solved
+LP tr 0.02 pieces 52 pairs 25 rows 491 vars 209 build 0.001s total 0.004s iter 14 Solved
+LP tr 8.00 pieces 55 pairs 1091 rows 10414 vars 2350 build 0.019s total 0.171s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 276 rows 2742 vars 711 build 0.007s total 0.036s iter 17 Solved
+LP tr 0.02 pieces 52 pairs 26 rows 498 vars 211 build 0.002s total 0.004s iter 15 Solved
+LP tr 3.00 pieces 52 pairs 276 rows 2716 vars 711 build 0.006s total 0.039s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 274 rows 2704 vars 707 build 0.005s total 0.045s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 268 rows 2676 vars 695 build 0.005s total 0.050s iter 23 Solved
+LP tr 0.22 pieces 52 pairs 67 rows 793 vars 293 build 0.002s total 0.013s iter 22 Solved
+LP tr 8.00 pieces 55 pairs 1060 rows 10174 vars 2288 build 0.021s total 0.173s iter 22 Solved
+LP tr 1.50 pieces 52 pairs 164 rows 1590 vars 487 build 0.003s total 0.027s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 62 rows 731 vars 283 build 0.002s total 0.009s iter 18 Solved
+LP tr 0.75 pieces 52 pairs 96 rows 1016 vars 351 build 0.003s total 0.016s iter 18 Solved
+LP tr 0.02 pieces 52 pairs 52 rows 675 vars 263 build 0.002s total 0.008s iter 18 Solved
+LP tr 0.38 pieces 52 pairs 81 rows 880 vars 321 build 0.002s total 0.014s iter 19 Solved
+LP tr 0.12 pieces 52 pairs 63 rows 748 vars 285 build 0.002s total 0.010s iter 19 Solved
+SHORTEN pieces 52 by 8.05 in 11 steps 0.40s
+LP tr 8.00 pieces 55 pairs 1017 rows 9848 vars 2202 build 0.019s total 0.156s iter 21 Solved
+REPAIR 38.40 -> 38.4011 in 0 steps, longer by 0.00
+HOPS 8 separated 5 better 0 in 4.8s
+  19.3s k2 497.9 cut 6115.5 side 1 run 3 kind 1: -0.0 -> over 57.6
+LP tr 8.00 pieces 55 pairs 968 rows 9448 vars 2104 build 0.017s total 0.158s iter 21 Solved
+REPAIR 27.73 -> 3.1478 in 9 steps, longer by 12.65
+HOPS 5 separated 1 better 0 in 4.9s
+  19.4s k2 497.9 cut 6115.5 side 0 run 3 kind 1: -0.0 -> over 57.6
+LP tr 8.00 pieces 52 pairs 804 rows 8278 vars 1767 build 0.019s total 0.132s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 773 rows 7952 vars 1705 build 0.016s total 0.120s iter 18 Solved
+LP tr 0.07 pieces 52 pairs 26 rows 495 vars 211 build 0.001s total 0.004s iter 12 Solved
+REPAIR 32.06 -> 0.0000 in 3 steps, longer by 16.28
+LP tr 3.00 pieces 52 pairs 244 rows 2386 vars 647 build 0.005s total 0.031s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 897 rows 8639 vars 1962 build 0.018s total 0.119s iter 15 Solved
+LP tr 0.04 pieces 52 pairs 20 rows 464 vars 199 build 0.001s total 0.004s iter 12 Solved
+LP tr 3.00 pieces 52 pairs 251 rows 2451 vars 661 build 0.006s total 0.035s iter 18 Solved
+LP tr 0.05 pieces 52 pairs 29 rows 530 vars 217 build 0.002s total 0.006s iter 16 Solved
+LP tr 3.00 pieces 52 pairs 267 rows 2614 vars 693 build 0.006s total 0.042s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 32 rows 553 vars 223 build 0.002s total 0.006s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 939 rows 9186 vars 2046 build 0.023s total 0.129s iter 14 Solved
+LP tr 3.00 pieces 52 pairs 278 rows 2701 vars 715 build 0.005s total 0.043s iter 21 Solved
+LP tr 0.07 pieces 52 pairs 37 rows 584 vars 233 build 0.002s total 0.008s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 283 rows 2838 vars 725 build 0.005s total 0.045s iter 21 Solved
+LP tr 0.11 pieces 52 pairs 47 rows 672 vars 253 build 0.002s total 0.008s iter 18 Solved
+LP tr 3.00 pieces 52 pairs 294 rows 2920 vars 747 build 0.005s total 0.048s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 967 rows 9452 vars 2102 build 0.018s total 0.119s iter 15 Solved
+LP tr 0.03 pieces 52 pairs 50 rows 682 vars 259 build 0.002s total 0.009s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 294 rows 2915 vars 747 build 0.007s total 0.047s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 53 rows 707 vars 265 build 0.002s total 0.011s iter 20 Solved
+LP tr 3.00 pieces 52 pairs 296 rows 2943 vars 751 build 0.005s total 0.045s iter 21 Solved
+LP tr 8.00 pieces 55 pairs 971 rows 9385 vars 2110 build 0.018s total 0.116s iter 16 Solved
+REPAIR 92.98 -> 8.1096 in 4 steps, longer by 29.96
+LP tr 0.02 pieces 52 pairs 59 rows 746 vars 277 build 0.002s total 0.010s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 297 rows 2951 vars 753 build 0.005s total 0.046s iter 23 Solved
+LP tr 0.02 pieces 52 pairs 60 rows 760 vars 279 build 0.002s total 0.011s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 296 rows 2942 vars 751 build 0.007s total 0.047s iter 22 Solved
+LP tr 0.02 pieces 52 pairs 65 rows 790 vars 289 build 0.002s total 0.011s iter 22 Solved
+LP tr 1.50 pieces 52 pairs 184 rows 1771 vars 527 build 0.006s total 0.029s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 115 rows 1184 vars 389 build 0.003s total 0.015s iter 18 Solved
+LP tr 0.38 pieces 52 pairs 96 rows 1031 vars 351 build 0.003s total 0.013s iter 19 Solved
+LP tr 0.19 pieces 52 pairs 81 rows 916 vars 321 build 0.002s total 0.014s iter 19 Solved
+SHORTEN pieces 52 by 11.45 in 14 steps 0.61s
+LP tr 8.00 pieces 55 pairs 781 rows 7887 vars 1730 build 0.014s total 0.083s iter 14 Solved
+LP tr 8.00 pieces 55 pairs 805 rows 8176 vars 1778 build 0.017s total 0.112s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 819 rows 8397 vars 1797 build 0.020s total 0.108s iter 14 Solved
+LP tr 3.20 pieces 55 pairs 389 rows 3593 vars 946 build 0.007s total 0.035s iter 12 Solved
+LP tr 1.28 pieces 55 pairs 217 rows 1958 vars 602 build 0.004s total 0.017s iter 12 Solved
+LP tr 0.51 pieces 55 pairs 135 rows 1244 vars 438 build 0.002s total 0.012s iter 14 Solved
+LP tr 0.20 pieces 55 pairs 106 rows 1046 vars 380 build 0.002s total 0.008s iter 12 Solved
+LP tr 0.08 pieces 55 pairs 99 rows 985 vars 366 build 0.002s total 0.009s iter 14 Solved
+LP tr 0.03 pieces 55 pairs 95 rows 959 vars 358 build 0.002s total 0.014s iter 18 Solved
+REPAIR 45.42 -> 38.7387 in 8 steps, longer by -27.33
+LP tr 8.00 pieces 52 pairs 823 rows 8482 vars 1805 build 0.016s total 0.088s iter 13 Solved
+LP tr 8.00 pieces 52 pairs 803 rows 8364 vars 1765 build 0.014s total 0.095s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 793 rows 8238 vars 1745 build 0.016s total 0.108s iter 16 Solved
+REPAIR 52.12 -> 0.5350 in 4 steps, longer by 40.08
+LP tr 8.00 pieces 55 pairs 908 rows 8634 vars 1984 build 0.018s total 0.108s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 938 rows 9208 vars 2044 build 0.017s total 0.100s iter 14 Solved
+LP tr 3.20 pieces 55 pairs 422 rows 3870 vars 1012 build 0.007s total 0.040s iter 12 Solved
+LP tr 1.28 pieces 55 pairs 221 rows 2072 vars 610 build 0.004s total 0.020s iter 12 Solved
+LP tr 0.51 pieces 55 pairs 128 rows 1297 vars 424 build 0.003s total 0.012s iter 11 Solved
+LP tr 0.20 pieces 55 pairs 107 rows 1140 vars 382 build 0.002s total 0.008s iter 10 Solved
+LP tr 8.00 pieces 52 pairs 791 rows 8260 vars 1741 build 0.020s total 0.109s iter 15 Solved
+LP tr 0.08 pieces 55 pairs 100 rows 1068 vars 368 build 0.005s total 0.012s iter 13 Solved
+LP tr 0.03 pieces 55 pairs 97 rows 1039 vars 362 build 0.002s total 0.009s iter 12 Solved
+REPAIR 62.75 -> 45.2361 in 8 steps, longer by -30.42
+LP tr 8.00 pieces 52 pairs 795 rows 8316 vars 1749 build 0.018s total 0.115s iter 19 Solved
+LP tr 8.00 pieces 52 pairs 794 rows 8305 vars 1747 build 0.016s total 0.108s iter 18 Solved
+LP tr 8.00 pieces 55 pairs 968 rows 9590 vars 2104 build 0.020s total 0.123s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 757 rows 7948 vars 1673 build 0.016s total 0.120s iter 19 Solved
+LP tr 3.20 pieces 55 pairs 400 rows 3819 vars 968 build 0.009s total 0.038s iter 13 Solved
+LP tr 2.11 pieces 52 pairs 205 rows 2032 vars 569 build 0.005s total 0.027s iter 18 Solved
+REPAIR 25.01 -> 0.2755 in 5 steps, longer by 24.24
+LP tr 1.28 pieces 55 pairs 226 rows 2107 vars 620 build 0.005s total 0.018s iter 11 Solved
+LP tr 0.51 pieces 55 pairs 133 rows 1303 vars 434 build 0.003s total 0.010s iter 9 Solved
+LP tr 0.20 pieces 55 pairs 100 rows 1024 vars 368 build 0.003s total 0.008s iter 10 Solved
+LP tr 0.08 pieces 55 pairs 96 rows 995 vars 360 build 0.003s total 0.008s iter 10 Solved
+LP tr 0.03 pieces 55 pairs 88 rows 949 vars 344 build 0.002s total 0.008s iter 11 Solved
+REPAIR 24.99 -> 24.9861 in 7 steps, longer by 0.00
+LP tr 8.00 pieces 52 pairs 862 rows 8584 vars 1883 build 0.018s total 0.095s iter 13 Solved
+LP tr 8.00 pieces 52 pairs 879 rows 8800 vars 1917 build 0.017s total 0.107s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 858 rows 8755 vars 1884 build 0.021s total 0.137s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 892 rows 8940 vars 1943 build 0.020s total 0.163s iter 18 Solved
+LP tr 8.00 pieces 55 pairs 868 rows 8949 vars 1904 build 0.020s total 0.131s iter 13 Solved
+LP tr 8.00 pieces 52 pairs 929 rows 9311 vars 2017 build 0.021s total 0.151s iter 16 Solved
+LP tr 8.00 pieces 55 pairs 870 rows 8999 vars 1908 build 0.019s total 0.116s iter 13 Solved
+LP tr 3.20 pieces 55 pairs 397 rows 3803 vars 962 build 0.007s total 0.034s iter 10 Solved
+LP tr 1.28 pieces 55 pairs 190 rows 1827 vars 548 build 0.004s total 0.019s iter 11 Solved
+LP tr 0.51 pieces 55 pairs 113 rows 1132 vars 394 build 0.003s total 0.010s iter 11 Solved
+LP tr 0.20 pieces 55 pairs 90 rows 954 vars 348 build 0.002s total 0.008s iter 11 Solved
+LP tr 0.08 pieces 55 pairs 67 rows 790 vars 302 build 0.002s total 0.007s iter 13 Solved
+LP tr 0.03 pieces 55 pairs 66 rows 784 vars 300 build 0.002s total 0.007s iter 12 Solved
+REPAIR 53.58 -> 22.3661 in 9 steps, longer by -10.93
+LP tr 8.00 pieces 52 pairs 934 rows 9272 vars 2027 build 0.019s total 0.166s iter 20 Solved
+LP tr 8.00 pieces 52 pairs 946 rows 9426 vars 2051 build 0.017s total 0.130s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 874 rows 8247 vars 1916 build 0.019s total 0.112s iter 14 Solved
+LP tr 8.00 pieces 52 pairs 890 rows 8923 vars 1939 build 0.019s total 0.182s iter 22 Solved
+LP tr 8.00 pieces 55 pairs 911 rows 8605 vars 1990 build 0.019s total 0.122s iter 16 Solved
+LP tr 3.20 pieces 52 pairs 400 rows 3965 vars 959 build 0.009s total 0.066s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 865 rows 8307 vars 1898 build 0.020s total 0.102s iter 13 Solved
+LP tr 3.20 pieces 52 pairs 386 rows 3725 vars 931 build 0.007s total 0.046s iter 16 Solved
+LP tr 1.28 pieces 52 pairs 201 rows 1928 vars 561 build 0.004s total 0.022s iter 16 Solved
+REPAIR 65.61 -> 5.3647 in 10 steps, longer by 5.43
+LP tr 8.00 pieces 55 pairs 869 rows 8352 vars 1906 build 0.015s total 0.108s iter 16 Solved
+REPAIR 78.13 -> 4.7572 in 4 steps, longer by 35.68
+LP tr 8.00 pieces 52 pairs 781 rows 8013 vars 1721 build 0.017s total 0.145s iter 23 Solved
+REPAIR 0.01 -> 0.0034 in 1 steps, longer by -5.59
+LP tr 8.00 pieces 55 pairs 849 rows 8626 vars 1866 build 0.015s total 0.102s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 864 rows 8891 vars 1887 build 0.018s total 0.105s iter 14 Solved
+LP tr 8.00 pieces 55 pairs 885 rows 8942 vars 1938 build 0.017s total 0.109s iter 15 Solved
+LP tr 3.20 pieces 55 pairs 351 rows 3537 vars 870 build 0.008s total 0.034s iter 12 Solved
+LP tr 1.28 pieces 55 pairs 170 rows 1661 vars 508 build 0.003s total 0.013s iter 11 Solved
+LP tr 0.51 pieces 55 pairs 99 rows 1052 vars 366 build 0.003s total 0.008s iter 10 Solved
+LP tr 0.20 pieces 55 pairs 78 rows 889 vars 324 build 0.002s total 0.007s iter 10 Solved
+LP tr 0.08 pieces 55 pairs 65 rows 793 vars 298 build 0.002s total 0.008s iter 16 Solved
+LP tr 0.03 pieces 55 pairs 65 rows 789 vars 298 build 0.002s total 0.007s iter 13 Solved
+REPAIR 27.48 -> 22.7644 in 8 steps, longer by -19.30
+LP tr 8.00 pieces 52 pairs 970 rows 9676 vars 2099 build 0.021s total 0.136s iter 17 Solved
+LP tr 3.20 pieces 52 pairs 371 rows 3498 vars 901 build 0.007s total 0.031s iter 12 Solved
+LP tr 1.28 pieces 52 pairs 186 rows 1701 vars 531 build 0.003s total 0.014s iter 11 Solved
+LP tr 0.51 pieces 52 pairs 116 rows 1129 vars 391 build 0.004s total 0.010s iter 10 Solved
+LP tr 0.20 pieces 52 pairs 88 rows 920 vars 335 build 0.004s total 0.011s iter 13 Solved
+LP tr 0.08 pieces 52 pairs 84 rows 880 vars 327 build 0.002s total 0.007s iter 13 Solved
+LP tr 0.03 pieces 52 pairs 77 rows 840 vars 313 build 0.002s total 0.007s iter 12 Solved
+REPAIR 29.01 -> 20.5616 in 8 steps, longer by -18.01
+LP tr 8.00 pieces 55 pairs 925 rows 9012 vars 2018 build 0.020s total 0.170s iter 22 Solved
+LP tr 8.00 pieces 52 pairs 793 rows 8117 vars 1745 build 0.018s total 0.161s iter 24 Solved
+LP tr 3.20 pieces 52 pairs 315 rows 3085 vars 789 build 0.006s total 0.050s iter 21 Solved
+LP tr 1.28 pieces 52 pairs 166 rows 1635 vars 491 build 0.003s total 0.024s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 52 rows 681 vars 263 build 0.002s total 0.009s iter 20 Solved
+REPAIR 0.02 -> 0.0000 in 4 steps, longer by -0.93
+LP tr 3.00 pieces 52 pairs 306 rows 2976 vars 771 build 0.006s total 0.045s iter 20 Solved
+LP tr 0.06 pieces 52 pairs 65 rows 773 vars 289 build 0.002s total 0.009s iter 18 Solved
+LP tr 3.00 pieces 52 pairs 302 rows 2943 vars 763 build 0.006s total 0.045s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 64 rows 757 vars 287 build 0.002s total 0.010s iter 19 Solved
+LP tr 8.00 pieces 55 pairs 921 rows 8992 vars 2010 build 0.022s total 0.238s iter 28 Solved
+LP tr 0.74 pieces 55 pairs 128 rows 1266 vars 424 build 0.003s total 0.024s iter 24 Solved
+REPAIR 13.65 -> 0.0058 in 3 steps, longer by 10.40
+REPAIR 0.00 -> 0.0016 in 0 steps, longer by 0.00
+LP tr 3.00 pieces 52 pairs 309 rows 2988 vars 777 build 0.007s total 0.046s iter 19 Solved
+LP tr 0.09 pieces 52 pairs 71 rows 818 vars 301 build 0.003s total 0.013s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 345 rows 3233 vars 858 build 0.008s total 0.057s iter 20 Solved
+LP tr 3.00 pieces 52 pairs 312 rows 3007 vars 783 build 0.008s total 0.046s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 66 rows 773 vars 291 build 0.002s total 0.011s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 332 rows 3151 vars 832 build 0.005s total 0.057s iter 24 Solved
+LP tr 3.00 pieces 52 pairs 309 rows 2979 vars 777 build 0.005s total 0.043s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 72 rows 818 vars 303 build 0.002s total 0.012s iter 21 Solved
+LP tr 0.05 pieces 55 pairs 93 rows 960 vars 354 build 0.002s total 0.014s iter 23 Solved
+LP tr 3.00 pieces 52 pairs 321 rows 3065 vars 801 build 0.006s total 0.044s iter 19 Solved
+LP tr 3.00 pieces 55 pairs 357 rows 3324 vars 882 build 0.006s total 0.058s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 94 rows 969 vars 356 build 0.004s total 0.017s iter 24 Solved
+LP tr 3.00 pieces 52 pairs 319 rows 3050 vars 797 build 0.006s total 0.043s iter 19 Solved
+LP tr 1.50 pieces 55 pairs 222 rows 2004 vars 612 build 0.005s total 0.036s iter 23 Solved
+LP tr 0.14 pieces 55 pairs 113 rows 1102 vars 394 build 0.002s total 0.019s iter 24 Solved
+LP tr 3.00 pieces 52 pairs 326 rows 3140 vars 811 build 0.006s total 0.051s iter 22 Solved
+LP tr 0.03 pieces 52 pairs 83 rows 902 vars 325 build 0.002s total 0.011s iter 18 Solved
+LP tr 0.75 pieces 55 pairs 161 rows 1488 vars 490 build 0.003s total 0.024s iter 21 Solved
+LP tr 0.02 pieces 55 pairs 95 rows 978 vars 358 build 0.002s total 0.017s iter 22 Solved
+LP tr 0.38 pieces 55 pairs 130 rows 1236 vars 428 build 0.002s total 0.019s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 329 rows 3177 vars 817 build 0.006s total 0.054s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 95 rows 978 vars 358 build 0.002s total 0.017s iter 21 Solved
+LP tr 0.19 pieces 55 pairs 116 rows 1128 vars 400 build 0.003s total 0.019s iter 22 Solved
+LP tr 1.50 pieces 52 pairs 183 rows 1773 vars 525 build 0.004s total 0.026s iter 20 Solved
+LP tr 0.09 pieces 55 pairs 112 rows 1073 vars 392 build 0.002s total 0.018s iter 23 Solved
+SHORTEN pieces 55 by 4.29 in 8 steps 0.39s
+LP tr 0.75 pieces 52 pairs 149 rows 1429 vars 457 build 0.003s total 0.020s iter 19 Solved
+LP tr 0.38 pieces 52 pairs 112 rows 1156 vars 383 build 0.003s total 0.018s iter 20 Solved
+SHORTEN pieces 52 by 6.78 in 12 steps 0.57s
+HOPS 7 separated 2 better 1 in 4.8s
+  24.1s k2 497.9 cut 6115.5 side 1 run 4 kind 1: -2.4 -> over 55.1
+LP tr 8.00 pieces 52 pairs 928 rows 9070 vars 2015 build 0.021s total 0.134s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 911 rows 9104 vars 1990 build 0.019s total 0.244s iter 31 Solved
+REPAIR 0.01 -> 0.0057 in 1 steps, longer by 0.00
+HOPS 10 separated 1 better 1 in 5.0s
+  24.4s k2 497.9 cut 6115.5 side 0 run 4 kind 1: -0.1 -> over 55.1
+LP tr 8.00 pieces 52 pairs 978 rows 9387 vars 2115 build 0.019s total 0.131s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 988 rows 9587 vars 2135 build 0.021s total 0.150s iter 19 Solved
+LP tr 8.00 pieces 55 pairs 912 rows 8859 vars 1992 build 0.017s total 0.239s iter 30 Solved
+LP tr 3.20 pieces 55 pairs 390 rows 3618 vars 948 build 0.007s total 0.076s iter 24 Solved
+REPAIR 0.01 -> 0.0015 in 2 steps, longer by -3.20
+LP tr 8.00 pieces 52 pairs 982 rows 9585 vars 2123 build 0.020s total 0.148s iter 18 Solved
+LP tr 3.00 pieces 55 pairs 347 rows 3271 vars 862 build 0.009s total 0.060s iter 20 Solved
+LP tr 0.05 pieces 55 pairs 85 rows 892 vars 338 build 0.002s total 0.013s iter 21 Solved
+LP tr 3.00 pieces 55 pairs 389 rows 3598 vars 946 build 0.007s total 0.073s iter 25 Solved
+LP tr 0.02 pieces 55 pairs 82 rows 870 vars 332 build 0.002s total 0.012s iter 20 Solved
+LP tr 8.00 pieces 52 pairs 942 rows 9183 vars 2043 build 0.017s total 0.126s iter 17 Solved
+LP tr 1.50 pieces 55 pairs 219 rows 1937 vars 606 build 0.004s total 0.033s iter 21 Solved
+LP tr 0.02 pieces 55 pairs 75 rows 822 vars 318 build 0.002s total 0.013s iter 22 Solved
+LP tr 0.75 pieces 55 pairs 165 rows 1512 vars 498 build 0.003s total 0.023s iter 19 Solved
+LP tr 0.02 pieces 55 pairs 75 rows 822 vars 318 build 0.002s total 0.012s iter 20 Solved
+LP tr 0.38 pieces 55 pairs 125 rows 1180 vars 418 build 0.003s total 0.019s iter 19 Solved
+LP tr 0.19 pieces 55 pairs 111 rows 1082 vars 390 build 0.002s total 0.014s iter 19 Solved
+LP tr 0.09 pieces 55 pairs 94 rows 940 vars 356 build 0.002s total 0.013s iter 19 Solved
+SHORTEN pieces 55 by 2.21 in 7 steps 0.30s
+LP tr 8.00 pieces 52 pairs 895 rows 8861 vars 1949 build 0.016s total 0.122s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 872 rows 8721 vars 1903 build 0.016s total 0.141s iter 21 Solved
+LP tr 3.20 pieces 52 pairs 313 rows 2957 vars 785 build 0.009s total 0.047s iter 17 Solved
+LP tr 3.20 pieces 52 pairs 312 rows 2983 vars 783 build 0.006s total 0.051s iter 22 Solved
+LP tr 3.20 pieces 52 pairs 352 rows 3146 vars 863 build 0.006s total 0.041s iter 17 Solved
+REPAIR 23.81 -> 1.2945 in 10 steps, longer by 16.27
+LP tr 8.00 pieces 55 pairs 943 rows 9176 vars 2054 build 0.020s total 0.232s iter 27 Solved
+LP tr 0.48 pieces 55 pairs 137 rows 1278 vars 442 build 0.003s total 0.019s iter 19 Solved
+REPAIR 2.45 -> 0.0025 in 2 steps, longer by -1.95
+LP tr 8.00 pieces 52 pairs 821 rows 8154 vars 1801 build 0.019s total 0.153s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 963 rows 9382 vars 2094 build 0.020s total 0.340s iter 31 Solved
+LP tr 0.07 pieces 55 pairs 93 rows 935 vars 354 build 0.002s total 0.014s iter 20 Solved
+REPAIR 2.58 -> 0.0015 in 2 steps, longer by -1.49
+LP tr 8.00 pieces 52 pairs 881 rows 8569 vars 1921 build 0.023s total 0.156s iter 15 Solved
+LP tr 3.20 pieces 52 pairs 320 rows 3077 vars 799 build 0.006s total 0.042s iter 14 Solved
+LP tr 3.00 pieces 55 pairs 366 rows 3399 vars 900 build 0.008s total 0.082s iter 22 Solved
+LP tr 1.28 pieces 52 pairs 158 rows 1631 vars 475 build 0.006s total 0.021s iter 13 Solved
+LP tr 0.51 pieces 52 pairs 102 rows 1121 vars 363 build 0.003s total 0.011s iter 12 Solved
+LP tr 0.05 pieces 55 pairs 77 rows 837 vars 322 build 0.004s total 0.015s iter 21 Solved
+LP tr 0.20 pieces 52 pairs 81 rows 936 vars 321 build 0.003s total 0.010s iter 13 Solved
+LP tr 0.08 pieces 52 pairs 71 rows 866 vars 301 build 0.003s total 0.010s iter 13 Solved
+LP tr 0.03 pieces 52 pairs 68 rows 845 vars 295 build 0.002s total 0.010s iter 13 Solved
+REPAIR 37.23 -> 30.2614 in 8 steps, longer by -22.97
+LP tr 1.50 pieces 55 pairs 229 rows 2037 vars 626 build 0.005s total 0.040s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 74 rows 811 vars 316 build 0.002s total 0.014s iter 21 Solved
+LP tr 0.75 pieces 55 pairs 171 rows 1548 vars 510 build 0.003s total 0.026s iter 21 Solved
+LP tr 0.38 pieces 55 pairs 122 rows 1168 vars 412 build 0.003s total 0.018s iter 19 Solved
+LP tr 0.19 pieces 55 pairs 102 rows 1017 vars 372 build 0.002s total 0.015s iter 19 Solved
+LP tr 0.09 pieces 55 pairs 85 rows 893 vars 338 build 0.002s total 0.015s iter 19 Solved
+SHORTEN pieces 55 by 0.21 in 6 steps 0.23s
+LP tr 8.00 pieces 52 pairs 744 rows 7716 vars 1647 build 0.017s total 0.117s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 790 rows 8097 vars 1739 build 0.017s total 0.112s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 800 rows 8154 vars 1759 build 0.017s total 0.114s iter 16 Solved
+LP tr 3.20 pieces 52 pairs 319 rows 3000 vars 797 build 0.007s total 0.037s iter 14 Solved
+LP tr 1.28 pieces 52 pairs 177 rows 1655 vars 513 build 0.002s total 0.015s iter 12 Solved
+LP tr 0.51 pieces 52 pairs 131 rows 1231 vars 421 build 0.003s total 0.011s iter 12 Solved
+LP tr 0.20 pieces 52 pairs 92 rows 959 vars 343 build 0.002s total 0.008s iter 11 Solved
+LP tr 0.08 pieces 52 pairs 86 rows 909 vars 331 build 0.002s total 0.006s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 925 rows 9125 vars 2018 build 0.023s total 0.235s iter 27 Solved
+LP tr 0.03 pieces 52 pairs 84 rows 892 vars 327 build 0.004s total 0.010s iter 12 Solved
+REPAIR 19.29 -> 8.9617 in 9 steps, longer by -15.82
+LP tr 3.20 pieces 55 pairs 365 rows 3444 vars 898 build 0.008s total 0.089s iter 24 Solved
+LP tr 1.28 pieces 55 pairs 195 rows 1790 vars 558 build 0.005s total 0.037s iter 18 Solved
+REPAIR 0.01 -> 0.0015 in 3 steps, longer by -1.28
+LP tr 3.00 pieces 55 pairs 348 rows 3315 vars 864 build 0.007s total 0.081s iter 23 Solved
+LP tr 0.11 pieces 55 pairs 78 rows 869 vars 324 build 0.002s total 0.016s iter 24 Solved
+LP tr 3.00 pieces 55 pairs 363 rows 3421 vars 894 build 0.007s total 0.091s iter 25 Solved
+LP tr 0.09 pieces 55 pairs 96 rows 951 vars 360 build 0.002s total 0.018s iter 24 Solved
+LP tr 3.00 pieces 55 pairs 369 rows 3505 vars 906 build 0.007s total 0.096s iter 23 Solved
+LP tr 0.03 pieces 55 pairs 79 rows 855 vars 326 build 0.002s total 0.014s iter 19 Solved
+LP tr 3.00 pieces 55 pairs 378 rows 3583 vars 924 build 0.009s total 0.110s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 923 vars 352 build 0.002s total 0.017s iter 20 Solved
+LP tr 8.00 pieces 52 pairs 819 rows 8387 vars 1797 build 0.027s total 0.183s iter 15 Solved
+LP tr 3.00 pieces 55 pairs 382 rows 3618 vars 932 build 0.010s total 0.181s iter 25 Solved
+LP tr 0.06 pieces 55 pairs 100 rows 962 vars 368 build 0.002s total 0.020s iter 24 Solved
+LP tr 1.50 pieces 55 pairs 253 rows 2266 vars 674 build 0.006s total 0.065s iter 24 Solved
+LP tr 8.00 pieces 52 pairs 815 rows 8367 vars 1789 build 0.028s total 0.279s iter 20 Solved
+REPAIR 29.39 -> 0.5427 in 2 steps, longer by 31.09
+LP tr 0.02 pieces 55 pairs 91 rows 910 vars 350 build 0.003s total 0.018s iter 25 Solved
+LP tr 0.75 pieces 55 pairs 177 rows 1594 vars 522 build 0.003s total 0.031s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 916 vars 352 build 0.002s total 0.015s iter 22 Solved
+LP tr 0.38 pieces 55 pairs 122 rows 1162 vars 412 build 0.003s total 0.024s iter 21 Solved
+LP tr 0.12 pieces 55 pairs 102 rows 986 vars 372 build 0.002s total 0.015s iter 21 Solved
+SHORTEN pieces 55 by 3.77 in 9 steps 0.83s
+LP tr 8.00 pieces 52 pairs 841 rows 8435 vars 1841 build 0.012s total 0.120s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 868 rows 8871 vars 1895 build 0.020s total 0.126s iter 16 Solved
+LP tr 8.00 pieces 55 pairs 941 rows 8941 vars 2050 build 0.018s total 0.249s iter 29 Solved
+LP tr 3.20 pieces 55 pairs 375 rows 3544 vars 918 build 0.008s total 0.089s iter 23 Solved
+REPAIR 0.01 -> 0.0018 in 2 steps, longer by -3.19
+LP tr 8.00 pieces 52 pairs 868 rows 8758 vars 1895 build 0.026s total 0.169s iter 17 Solved
+LP tr 3.00 pieces 55 pairs 374 rows 3489 vars 916 build 0.010s total 0.085s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 88 rows 889 vars 344 build 0.002s total 0.016s iter 25 Solved
+LP tr 1.50 pieces 55 pairs 229 rows 2001 vars 626 build 0.005s total 0.044s iter 24 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 908 vars 352 build 0.002s total 0.017s iter 24 Solved
+LP tr 8.00 pieces 52 pairs 868 rows 8584 vars 1895 build 0.021s total 0.141s iter 17 Solved
+LP tr 0.75 pieces 55 pairs 175 rows 1561 vars 518 build 0.003s total 0.025s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 91 rows 903 vars 350 build 0.002s total 0.015s iter 22 Solved
+LP tr 0.38 pieces 55 pairs 126 rows 1162 vars 420 build 0.003s total 0.017s iter 18 Solved
+LP tr 0.12 pieces 55 pairs 102 rows 979 vars 372 build 0.003s total 0.021s iter 18 Solved
+SHORTEN pieces 55 by 0.32 in 5 steps 0.25s
+LP tr 8.00 pieces 52 pairs 843 rows 8410 vars 1845 build 0.020s total 0.148s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 828 rows 8329 vars 1815 build 0.019s total 0.133s iter 16 Solved
+REPAIR 53.13 -> 2.6552 in 6 steps, longer by 37.72
+LP tr 8.00 pieces 55 pairs 946 rows 8945 vars 2060 build 0.022s total 0.130s iter 14 Solved
+LP tr 8.00 pieces 55 pairs 953 rows 9039 vars 2074 build 0.022s total 0.132s iter 18 Solved
+REPAIR 36.90 -> 2.0943 in 2 steps, longer by 26.12
+LP tr 8.00 pieces 52 pairs 843 rows 8575 vars 1845 build 0.019s total 0.107s iter 14 Solved
+LP tr 8.00 pieces 52 pairs 873 rows 8936 vars 1905 build 0.018s total 0.106s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 894 rows 8623 vars 1956 build 0.015s total 0.228s iter 30 Solved
+LP tr 3.20 pieces 52 pairs 380 rows 3562 vars 919 build 0.005s total 0.043s iter 16 Solved
+LP tr 1.28 pieces 52 pairs 234 rows 2122 vars 627 build 0.005s total 0.025s iter 14 Solved
+LP tr 0.51 pieces 52 pairs 184 rows 1653 vars 527 build 0.003s total 0.016s iter 12 Solved
+REPAIR 74.39 -> 55.5177 in 5 steps, longer by -32.00
+HOPS 6 separated 0 better 0 in 4.8s
+  28.9s k2 497.9 cut 6115.5 side 1 run 5 kind 1: -0.0 -> over 55.1
+LP tr 3.20 pieces 55 pairs 362 rows 3430 vars 892 build 0.007s total 0.087s iter 27 Solved
+REPAIR 0.01 -> 0.0016 in 2 steps, longer by -3.20
+LP tr 3.00 pieces 55 pairs 347 rows 3213 vars 862 build 0.006s total 0.059s iter 25 Solved
+LP tr 0.08 pieces 55 pairs 75 rows 811 vars 318 build 0.002s total 0.011s iter 21 Solved
+LP tr 3.00 pieces 55 pairs 349 rows 3214 vars 866 build 0.007s total 0.085s iter 25 Solved
+LP tr 0.02 pieces 55 pairs 87 rows 889 vars 342 build 0.002s total 0.015s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 749 rows 7726 vars 1657 build 0.016s total 0.143s iter 18 Solved
+LP tr 3.00 pieces 55 pairs 355 rows 3280 vars 878 build 0.007s total 0.094s iter 28 Solved
+LP tr 0.07 pieces 55 pairs 96 rows 937 vars 360 build 0.004s total 0.022s iter 24 Solved
+SHORTEN pieces 55 by 1.53 in 3 steps 0.30s
+HOPS 7 separated 5 better 3 in 4.8s
+  29.2s k2 497.9 cut 6115.5 side 0 run 5 kind 1: -1.3 -> over 53.7
+LP tr 8.00 pieces 52 pairs 746 rows 7789 vars 1651 build 0.024s total 0.203s iter 25 Solved
+LP tr 1.27 pieces 52 pairs 129 rows 1318 vars 417 build 0.003s total 0.020s iter 19 Solved
+REPAIR 15.48 -> 0.0099 in 3 steps, longer by -0.15
+REPAIR 0.00 -> 0.0001 in 0 steps, longer by 0.00
+LP tr 3.00 pieces 52 pairs 312 rows 3019 vars 783 build 0.007s total 0.064s iter 20 Solved
+LP tr 3.00 pieces 52 pairs 322 rows 3099 vars 803 build 0.006s total 0.056s iter 21 Solved
+LP tr 1.50 pieces 52 pairs 180 rows 1753 vars 519 build 0.003s total 0.027s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 930 rows 9260 vars 2028 build 0.024s total 0.301s iter 28 Solved
+LP tr 0.75 pieces 52 pairs 146 rows 1405 vars 451 build 0.003s total 0.021s iter 20 Solved
+LP tr 0.38 pieces 52 pairs 108 rows 1123 vars 375 build 0.003s total 0.015s iter 20 Solved
+LP tr 0.19 pieces 52 pairs 90 rows 979 vars 339 build 0.002s total 0.014s iter 18 Solved
+LP tr 0.06 pieces 52 pairs 84 rows 915 vars 327 build 0.004s total 0.016s iter 19 Solved
+SHORTEN pieces 52 by 1.43 in 7 steps 0.22s
+LP tr 3.20 pieces 55 pairs 383 rows 3649 vars 934 build 0.009s total 0.082s iter 26 Solved
+LP tr 1.28 pieces 55 pairs 227 rows 2032 vars 622 build 0.006s total 0.038s iter 21 Solved
+REPAIR 0.01 -> 0.0015 in 3 steps, longer by -1.28
+LP tr 3.00 pieces 55 pairs 367 rows 3499 vars 902 build 0.009s total 0.079s iter 27 Solved
+LP tr 0.05 pieces 55 pairs 91 rows 908 vars 350 build 0.002s total 0.009s iter 22 Solved
+LP tr 3.00 pieces 55 pairs 379 rows 3604 vars 926 build 0.005s total 0.046s iter 24 Solved
+LP tr 0.02 pieces 55 pairs 93 rows 920 vars 354 build 0.002s total 0.014s iter 25 Solved
+LP tr 8.00 pieces 52 pairs 799 rows 8245 vars 1757 build 0.017s total 0.096s iter 15 Solved
+LP tr 3.00 pieces 55 pairs 380 rows 3624 vars 928 build 0.007s total 0.066s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 93 rows 917 vars 354 build 0.002s total 0.012s iter 19 Solved
+LP tr 1.50 pieces 55 pairs 235 rows 2085 vars 638 build 0.004s total 0.040s iter 26 Solved
+LP tr 0.02 pieces 55 pairs 97 rows 938 vars 362 build 0.002s total 0.015s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 849 rows 8665 vars 1857 build 0.016s total 0.097s iter 15 Solved
+LP tr 0.75 pieces 55 pairs 163 rows 1472 vars 494 build 0.003s total 0.022s iter 21 Solved
+LP tr 0.25 pieces 55 pairs 116 rows 1085 vars 400 build 0.003s total 0.016s iter 22 Solved
+LP tr 0.08 pieces 55 pairs 103 rows 975 vars 374 build 0.002s total 0.012s iter 20 Solved
+SHORTEN pieces 55 by 1.84 in 7 steps 0.34s
+LP tr 8.00 pieces 52 pairs 865 rows 8863 vars 1889 build 0.016s total 0.109s iter 18 Solved
+LP tr 3.20 pieces 52 pairs 329 rows 3251 vars 817 build 0.006s total 0.031s iter 14 Solved
+LP tr 1.28 pieces 52 pairs 163 rows 1588 vars 485 build 0.003s total 0.014s iter 12 Solved
+LP tr 0.51 pieces 52 pairs 116 rows 1148 vars 391 build 0.002s total 0.009s iter 11 Solved
+LP tr 0.20 pieces 52 pairs 99 rows 1023 vars 357 build 0.002s total 0.009s iter 14 Solved
+LP tr 0.08 pieces 52 pairs 85 rows 923 vars 329 build 0.002s total 0.008s iter 14 Solved
+LP tr 0.03 pieces 52 pairs 81 rows 895 vars 321 build 0.002s total 0.008s iter 13 Solved
+REPAIR 38.11 -> 17.7292 in 9 steps, longer by -24.69
+LP tr 8.00 pieces 55 pairs 950 rows 9421 vars 2068 build 0.017s total 0.104s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 961 rows 9807 vars 2090 build 0.013s total 0.094s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 991 rows 10177 vars 2150 build 0.018s total 0.127s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 757 rows 7907 vars 1673 build 0.014s total 0.143s iter 22 Solved
+LP tr 0.42 pieces 52 pairs 86 rows 961 vars 331 build 0.002s total 0.013s iter 20 Solved
+REPAIR 8.17 -> 0.0001 in 2 steps, longer by -0.75
+LP tr 8.00 pieces 55 pairs 1023 rows 10496 vars 2214 build 0.015s total 0.103s iter 17 Solved
+LP tr 3.00 pieces 52 pairs 305 rows 2970 vars 769 build 0.005s total 0.058s iter 21 Solved
+LP tr 3.20 pieces 55 pairs 440 rows 4078 vars 1048 build 0.008s total 0.049s iter 13 Solved
+LP tr 1.50 pieces 52 pairs 168 rows 1626 vars 495 build 0.004s total 0.017s iter 19 Solved
+LP tr 1.28 pieces 55 pairs 271 rows 2293 vars 710 build 0.004s total 0.019s iter 13 Solved
+LP tr 0.75 pieces 52 pairs 114 rows 1174 vars 387 build 0.003s total 0.016s iter 18 Solved
+LP tr 0.51 pieces 55 pairs 183 rows 1541 vars 534 build 0.002s total 0.010s iter 12 Solved
+LP tr 0.38 pieces 52 pairs 83 rows 939 vars 325 build 0.002s total 0.012s iter 17 Solved
+LP tr 0.20 pieces 55 pairs 150 rows 1312 vars 468 build 0.002s total 0.007s iter 11 Solved
+LP tr 0.08 pieces 55 pairs 142 rows 1246 vars 452 build 0.002s total 0.007s iter 11 Solved
+LP tr 0.19 pieces 52 pairs 74 rows 870 vars 307 build 0.003s total 0.011s iter 17 Solved
+LP tr 0.03 pieces 55 pairs 142 rows 1227 vars 452 build 0.002s total 0.008s iter 11 Solved
+REPAIR 56.18 -> 15.8192 in 10 steps, longer by -31.91
+LP tr 0.09 pieces 52 pairs 69 rows 814 vars 297 build 0.002s total 0.010s iter 16 Solved
+SHORTEN pieces 52 by 0.39 in 6 steps 0.13s
+LP tr 8.00 pieces 55 pairs 897 rows 8602 vars 1962 build 0.019s total 0.097s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 942 rows 9132 vars 2052 build 0.019s total 0.145s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 797 rows 8343 vars 1753 build 0.018s total 0.179s iter 25 Solved
+LP tr 0.67 pieces 52 pairs 117 rows 1189 vars 393 build 0.002s total 0.016s iter 21 Solved
+REPAIR 8.33 -> 0.0004 in 2 steps, longer by -0.14
+LP tr 3.00 pieces 52 pairs 307 rows 2999 vars 773 build 0.006s total 0.046s iter 20 Solved
+LP tr 1.50 pieces 52 pairs 168 rows 1632 vars 495 build 0.004s total 0.028s iter 22 Solved
+LP tr 8.00 pieces 55 pairs 929 rows 9203 vars 2026 build 0.018s total 0.138s iter 18 Solved
+LP tr 0.75 pieces 52 pairs 125 rows 1222 vars 409 build 0.004s total 0.020s iter 21 Solved
+LP tr 0.38 pieces 52 pairs 93 rows 984 vars 345 build 0.002s total 0.014s iter 20 Solved
+LP tr 0.19 pieces 52 pairs 80 rows 876 vars 319 build 0.002s total 0.014s iter 22 Solved
+LP tr 0.09 pieces 52 pairs 75 rows 819 vars 309 build 0.002s total 0.011s iter 19 Solved
+SHORTEN pieces 52 by 0.35 in 6 steps 0.14s
+LP tr 8.00 pieces 55 pairs 928 rows 9215 vars 2024 build 0.020s total 0.165s iter 20 Solved
+LP tr 8.00 pieces 52 pairs 797 rows 8344 vars 1753 build 0.016s total 0.173s iter 24 Solved
+LP tr 3.20 pieces 52 pairs 340 rows 3351 vars 839 build 0.005s total 0.031s iter 20 Solved
+REPAIR 0.01 -> 0.0000 in 2 steps, longer by -3.20
+LP tr 8.00 pieces 55 pairs 934 rows 9010 vars 2036 build 0.020s total 0.149s iter 20 Solved
+REPAIR 27.24 -> 1.6453 in 5 steps, longer by 19.38
+LP tr 3.00 pieces 52 pairs 330 rows 3172 vars 819 build 0.007s total 0.044s iter 20 Solved
+LP tr 0.06 pieces 52 pairs 73 rows 811 vars 305 build 0.002s total 0.010s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 329 rows 3162 vars 817 build 0.007s total 0.044s iter 22 Solved
+LP tr 0.12 pieces 52 pairs 75 rows 830 vars 309 build 0.002s total 0.012s iter 21 Solved
+LP tr 1.50 pieces 52 pairs 164 rows 1605 vars 487 build 0.003s total 0.018s iter 20 Solved
+LP tr 0.03 pieces 52 pairs 73 rows 813 vars 305 build 0.001s total 0.008s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 128 rows 1223 vars 415 build 0.003s total 0.019s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 71 rows 799 vars 301 build 0.002s total 0.009s iter 20 Solved
+LP tr 0.38 pieces 52 pairs 92 rows 981 vars 343 build 0.002s total 0.009s iter 20 Solved
+LP tr 0.12 pieces 52 pairs 77 rows 846 vars 313 build 0.001s total 0.011s iter 20 Solved
+SHORTEN pieces 52 by 1.89 in 6 steps 0.20s
+REPAIR 0.00 -> 0.0001 in 0 steps, longer by 0.00
+LP tr 8.00 pieces 55 pairs 907 rows 8841 vars 1982 build 0.017s total 0.090s iter 14 Solved
+LP tr 3.00 pieces 52 pairs 303 rows 3005 vars 765 build 0.006s total 0.032s iter 18 Solved
+LP tr 3.00 pieces 52 pairs 297 rows 2947 vars 753 build 0.005s total 0.035s iter 17 Solved
+LP tr 3.00 pieces 52 pairs 308 rows 3044 vars 775 build 0.006s total 0.032s iter 21 Solved
+LP tr 0.09 pieces 52 pairs 72 rows 808 vars 303 build 0.001s total 0.008s iter 21 Solved
+LP tr 8.00 pieces 55 pairs 996 rows 9481 vars 2160 build 0.017s total 0.097s iter 14 Solved
+LP tr 3.00 pieces 52 pairs 318 rows 3125 vars 795 build 0.004s total 0.043s iter 21 Solved
+LP tr 0.12 pieces 52 pairs 73 rows 820 vars 305 build 0.002s total 0.010s iter 19 Solved
+LP tr 1.50 pieces 52 pairs 172 rows 1691 vars 503 build 0.003s total 0.026s iter 21 Solved
+LP tr 0.03 pieces 52 pairs 70 rows 794 vars 299 build 0.002s total 0.010s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 966 rows 9228 vars 2100 build 0.017s total 0.090s iter 13 Solved
+REPAIR 82.92 -> 7.8473 in 3 steps, longer by 21.25
+LP tr 0.75 pieces 52 pairs 126 rows 1214 vars 411 build 0.003s total 0.019s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 74 rows 826 vars 307 build 0.002s total 0.010s iter 19 Solved
+LP tr 0.38 pieces 52 pairs 92 rows 982 vars 343 build 0.002s total 0.014s iter 20 Solved
+LP tr 0.12 pieces 52 pairs 77 rows 853 vars 313 build 0.004s total 0.014s iter 19 Solved
+SHORTEN pieces 52 by 7.59 in 8 steps 0.27s
+LP tr 8.00 pieces 55 pairs 938 rows 9165 vars 2044 build 0.018s total 0.109s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 820 rows 8681 vars 1799 build 0.019s total 0.114s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 972 rows 9588 vars 2112 build 0.018s total 0.121s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 863 rows 9001 vars 1885 build 0.018s total 0.096s iter 15 Solved
+LP tr 3.20 pieces 55 pairs 345 rows 3369 vars 858 build 0.006s total 0.033s iter 14 Solved
+LP tr 1.28 pieces 55 pairs 143 rows 1485 vars 454 build 0.003s total 0.012s iter 12 Solved
+LP tr 0.51 pieces 55 pairs 89 rows 978 vars 346 build 0.002s total 0.009s iter 13 Solved
+LP tr 0.20 pieces 55 pairs 71 rows 827 vars 310 build 0.002s total 0.007s iter 13 Solved
+LP tr 0.08 pieces 55 pairs 65 rows 780 vars 298 build 0.002s total 0.007s iter 12 Solved
+LP tr 0.03 pieces 55 pairs 62 rows 757 vars 292 build 0.002s total 0.006s iter 12 Solved
+REPAIR 13.16 -> 10.5765 in 8 steps, longer by -13.24
+LP tr 8.00 pieces 52 pairs 863 rows 8955 vars 1885 build 0.011s total 0.090s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 856 rows 8908 vars 1871 build 0.017s total 0.098s iter 17 Solved
+LP tr 3.20 pieces 52 pairs 305 rows 2907 vars 769 build 0.006s total 0.028s iter 17 Solved
+LP tr 1.28 pieces 52 pairs 157 rows 1463 vars 473 build 0.002s total 0.012s iter 12 Solved
+LP tr 0.51 pieces 52 pairs 94 rows 963 vars 347 build 0.002s total 0.008s iter 13 Solved
+LP tr 0.20 pieces 52 pairs 73 rows 814 vars 305 build 0.001s total 0.004s iter 12 Solved
+LP tr 0.08 pieces 52 pairs 70 rows 781 vars 299 build 0.001s total 0.004s iter 12 Solved
+LP tr 0.03 pieces 52 pairs 70 rows 778 vars 299 build 0.001s total 0.007s iter 12 Solved
+REPAIR 20.10 -> 8.5095 in 10 steps, longer by -12.24
+LP tr 8.00 pieces 55 pairs 965 rows 9419 vars 2098 build 0.019s total 0.138s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 971 rows 9697 vars 2110 build 0.018s total 0.120s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 796 rows 8415 vars 1751 build 0.012s total 0.073s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 1010 rows 9965 vars 2188 build 0.017s total 0.144s iter 20 Solved
+LP tr 8.00 pieces 52 pairs 857 rows 9128 vars 1873 build 0.013s total 0.092s iter 12 Solved
+LP tr 8.00 pieces 55 pairs 1026 rows 10188 vars 2220 build 0.015s total 0.152s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 883 rows 9295 vars 1925 build 0.019s total 0.115s iter 16 Solved
+REPAIR 94.17 -> 23.3756 in 3 steps, longer by 30.35
+LP tr 8.00 pieces 55 pairs 1026 rows 10203 vars 2220 build 0.021s total 0.125s iter 18 Solved
+LP tr 8.00 pieces 55 pairs 999 rows 9888 vars 2166 build 0.023s total 0.154s iter 19 Solved
+LP tr 8.00 pieces 52 pairs 840 rows 8985 vars 1839 build 0.015s total 0.092s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 911 rows 9527 vars 1981 build 0.012s total 0.109s iter 18 Solved
+LP tr 8.00 pieces 55 pairs 966 rows 9587 vars 2100 build 0.017s total 0.177s iter 25 Solved
+LP tr 3.20 pieces 55 pairs 347 rows 3374 vars 862 build 0.006s total 0.039s iter 20 Solved
+LP tr 3.20 pieces 55 pairs 367 rows 3614 vars 902 build 0.005s total 0.051s iter 21 Solved
+LP tr 8.00 pieces 52 pairs 920 rows 9423 vars 1999 build 0.017s total 0.118s iter 20 Solved
+LP tr 1.28 pieces 55 pairs 165 rows 1600 vars 498 build 0.003s total 0.019s iter 20 Solved
+REPAIR 27.24 -> 2.6358 in 10 steps, longer by 13.95
+LP tr 8.00 pieces 52 pairs 904 rows 9181 vars 1967 build 0.010s total 0.108s iter 18 Solved
+REPAIR 29.09 -> 3.5961 in 4 steps, longer by 22.59
+LP tr 8.00 pieces 55 pairs 971 rows 8953 vars 2110 build 0.010s total 0.060s iter 10 Solved
+LP tr 3.20 pieces 55 pairs 374 rows 3293 vars 916 build 0.004s total 0.015s iter 9 Solved
+LP tr 1.28 pieces 55 pairs 234 rows 1936 vars 636 build 0.002s total 0.008s iter 8 Solved
+LP tr 0.51 pieces 55 pairs 167 rows 1398 vars 502 build 0.002s total 0.007s iter 10 Solved
+LP tr 0.20 pieces 55 pairs 147 rows 1203 vars 462 build 0.002s total 0.006s iter 12 Solved
+LP tr 0.08 pieces 55 pairs 140 rows 1147 vars 448 build 0.002s total 0.006s iter 11 Solved
+LP tr 0.03 pieces 55 pairs 124 rows 1053 vars 416 build 0.001s total 0.005s iter 11 Solved
+REPAIR 59.35 -> 59.3478 in 7 steps, longer by 0.00
+LP tr 8.00 pieces 52 pairs 862 rows 9243 vars 1883 build 0.017s total 0.089s iter 13 Solved
+REPAIR 24.04 -> 18.2165 in 1 steps, longer by 5.39
+HOPS 11 separated 5 better 3 in 4.8s
+  33.7s k2 497.9 cut 6115.5 side 1 run 6 kind 1: -0.4 -> over 53.3
+LP tr 8.00 pieces 55 pairs 911 rows 9129 vars 1990 build 0.016s total 0.159s iter 26 Solved
+LP tr 3.20 pieces 55 pairs 386 rows 3634 vars 940 build 0.004s total 0.043s iter 21 Solved
+LP tr 8.00 pieces 52 pairs 872 rows 8949 vars 1903 build 0.017s total 0.136s iter 21 Solved
+LP tr 1.28 pieces 55 pairs 214 rows 1931 vars 596 build 0.004s total 0.024s iter 22 Solved
+REPAIR 0.01 -> 0.0015 in 3 steps, longer by -1.28
+SHORTEN pieces 55 by 0.00 in 0 steps 0.00s
+HOPS 8 separated 2 better 1 in 4.8s
+  34.0s k2 497.9 cut 6115.5 side 0 run 6 kind 1: -0.0 -> over 53.3
+LP tr 3.85 pieces 52 pairs 388 rows 3702 vars 935 build 0.006s total 0.047s iter 20 Solved
+LP tr 1.58 pieces 52 pairs 177 rows 1670 vars 513 build 0.002s total 0.012s iter 16 Solved
+LP tr 0.75 pieces 52 pairs 120 rows 1172 vars 399 build 0.002s total 0.011s iter 15 Solved
+LP tr 0.75 pieces 52 pairs 121 rows 1170 vars 401 build 0.002s total 0.012s iter 16 Solved
+LP tr 0.24 pieces 52 pairs 85 rows 877 vars 329 build 0.002s total 0.009s iter 16 Solved
+LP tr 0.24 pieces 52 pairs 83 rows 850 vars 325 build 0.002s total 0.009s iter 15 Solved
+LP tr 0.09 pieces 52 pairs 74 rows 783 vars 307 build 0.001s total 0.005s iter 16 Solved
+LP tr 0.09 pieces 52 pairs 74 rows 807 vars 307 build 0.001s total 0.005s iter 16 Solved
+LP tr 0.04 pieces 52 pairs 69 rows 778 vars 297 build 0.001s total 0.006s iter 18 Solved
+REPAIR 9.32 -> 0.0131 in 10 steps, longer by 4.90
+REPAIR 0.00 -> 0.0001 in 0 steps, longer by 0.00
+LP tr 3.00 pieces 52 pairs 309 rows 3045 vars 777 build 0.004s total 0.019s iter 14 Solved
+LP tr 3.00 pieces 52 pairs 310 rows 3027 vars 779 build 0.004s total 0.023s iter 16 Solved
+LP tr 3.00 pieces 52 pairs 322 rows 3113 vars 803 build 0.004s total 0.038s iter 20 Solved
+LP tr 0.07 pieces 52 pairs 68 rows 779 vars 295 build 0.002s total 0.007s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 325 rows 3176 vars 809 build 0.004s total 0.045s iter 21 Solved
+LP tr 0.12 pieces 52 pairs 69 rows 791 vars 297 build 0.002s total 0.010s iter 19 Solved
+LP tr 8.00 pieces 55 pairs 985 rows 9907 vars 2138 build 0.018s total 0.147s iter 23 Solved
+LP tr 1.50 pieces 52 pairs 168 rows 1636 vars 495 build 0.003s total 0.026s iter 21 Solved
+LP tr 0.03 pieces 52 pairs 70 rows 793 vars 299 build 0.002s total 0.011s iter 21 Solved
+LP tr 0.75 pieces 52 pairs 120 rows 1159 vars 399 build 0.003s total 0.017s iter 19 Solved
+LP tr 0.02 pieces 52 pairs 68 rows 779 vars 295 build 0.002s total 0.009s iter 20 Solved
+LP tr 0.38 pieces 52 pairs 88 rows 951 vars 335 build 0.002s total 0.009s iter 19 Solved
+LP tr 0.12 pieces 52 pairs 71 rows 807 vars 301 build 0.002s total 0.011s iter 20 Solved
+SHORTEN pieces 52 by 9.08 in 8 steps 0.24s
+LP tr 8.00 pieces 55 pairs 959 rows 9686 vars 2086 build 0.012s total 0.089s iter 17 Solved
+LP tr 3.38 pieces 55 pairs 385 rows 3638 vars 938 build 0.004s total 0.026s iter 16 Solved
+LP tr 3.38 pieces 55 pairs 383 rows 3650 vars 934 build 0.004s total 0.026s iter 14 Solved
+LP tr 1.52 pieces 55 pairs 179 rows 1656 vars 526 build 0.003s total 0.017s iter 15 Solved
+LP tr 1.52 pieces 55 pairs 187 rows 1719 vars 542 build 0.003s total 0.019s iter 17 Solved
+REPAIR 20.79 -> 0.4715 in 6 steps, longer by 26.04
+LP tr 8.00 pieces 52 pairs 832 rows 8710 vars 1823 build 0.010s total 0.078s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 892 rows 9214 vars 1943 build 0.015s total 0.077s iter 12 Solved
+LP tr 3.20 pieces 52 pairs 358 rows 3463 vars 875 build 0.004s total 0.026s iter 12 Solved
+LP tr 1.28 pieces 52 pairs 188 rows 1744 vars 535 build 0.003s total 0.015s iter 13 Solved
+LP tr 0.51 pieces 52 pairs 119 rows 1149 vars 397 build 0.002s total 0.009s iter 12 Solved
+LP tr 0.20 pieces 52 pairs 101 rows 1010 vars 361 build 0.002s total 0.008s iter 12 Solved
+LP tr 0.08 pieces 52 pairs 97 rows 976 vars 353 build 0.002s total 0.009s iter 14 Solved
+LP tr 0.03 pieces 52 pairs 96 rows 966 vars 351 build 0.002s total 0.009s iter 15 Solved
+REPAIR 41.04 -> 36.3474 in 8 steps, longer by -26.19
+LP tr 8.00 pieces 55 pairs 981 rows 9503 vars 2130 build 0.018s total 0.203s iter 34 Solved
+LP tr 0.89 pieces 55 pairs 160 rows 1527 vars 488 build 0.002s total 0.021s iter 20 Solved
+LP tr 0.08 pieces 55 pairs 92 rows 967 vars 352 build 0.002s total 0.012s iter 19 Solved
+REPAIR 4.59 -> 0.0016 in 3 steps, longer by -0.88
+LP tr 3.00 pieces 55 pairs 332 rows 3199 vars 832 build 0.005s total 0.047s iter 25 Solved
+LP tr 0.36 pieces 55 pairs 113 rows 1163 vars 394 build 0.002s total 0.012s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 91 rows 956 vars 350 build 0.001s total 0.009s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 815 rows 8644 vars 1789 build 0.010s total 0.080s iter 14 Solved
+LP tr 3.00 pieces 55 pairs 345 rows 3321 vars 858 build 0.005s total 0.040s iter 23 Solved
+LP tr 0.33 pieces 55 pairs 112 rows 1156 vars 392 build 0.002s total 0.017s iter 22 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 967 vars 352 build 0.002s total 0.013s iter 21 Solved
+LP tr 8.00 pieces 52 pairs 856 rows 9088 vars 1871 build 0.010s total 0.075s iter 15 Solved
+LP tr 3.00 pieces 55 pairs 348 rows 3356 vars 864 build 0.006s total 0.041s iter 23 Solved
+LP tr 0.28 pieces 55 pairs 111 rows 1143 vars 390 build 0.003s total 0.018s iter 25 Solved
+LP tr 0.02 pieces 55 pairs 95 rows 988 vars 358 build 0.002s total 0.015s iter 28 Solved
+LP tr 3.00 pieces 55 pairs 358 rows 3450 vars 884 build 0.005s total 0.048s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 893 rows 9422 vars 1945 build 0.014s total 0.104s iter 16 Solved
+LP tr 0.06 pieces 55 pairs 100 rows 1024 vars 368 build 0.002s total 0.011s iter 22 Solved
+LP tr 3.20 pieces 52 pairs 325 rows 3213 vars 809 build 0.005s total 0.028s iter 13 Solved
+LP tr 1.28 pieces 52 pairs 154 rows 1484 vars 467 build 0.002s total 0.009s iter 13 Solved
+LP tr 0.51 pieces 52 pairs 78 rows 894 vars 315 build 0.001s total 0.005s iter 12 Solved
+LP tr 0.20 pieces 52 pairs 63 rows 770 vars 285 build 0.002s total 0.004s iter 11 Solved
+LP tr 0.08 pieces 52 pairs 59 rows 732 vars 277 build 0.001s total 0.004s iter 11 Solved
+LP tr 0.03 pieces 52 pairs 59 rows 728 vars 277 build 0.001s total 0.004s iter 11 Solved
+REPAIR 34.44 -> 11.6750 in 9 steps, longer by -21.83
+LP tr 3.00 pieces 55 pairs 353 rows 3424 vars 874 build 0.005s total 0.060s iter 25 Solved
+LP tr 0.08 pieces 55 pairs 94 rows 981 vars 356 build 0.002s total 0.013s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 360 rows 3500 vars 888 build 0.006s total 0.049s iter 23 Solved
+LP tr 0.15 pieces 55 pairs 101 rows 1050 vars 370 build 0.002s total 0.016s iter 23 Solved
+LP tr 0.02 pieces 55 pairs 92 rows 960 vars 352 build 0.002s total 0.011s iter 24 Solved
+LP tr 3.00 pieces 55 pairs 354 rows 3421 vars 876 build 0.004s total 0.050s iter 27 Solved
+LP tr 0.15 pieces 55 pairs 104 rows 1074 vars 376 build 0.002s total 0.014s iter 22 Solved
+LP tr 1.50 pieces 55 pairs 220 rows 2026 vars 608 build 0.004s total 0.037s iter 24 Solved
+LP tr 0.11 pieces 55 pairs 101 rows 1038 vars 370 build 0.002s total 0.016s iter 23 Solved
+LP tr 0.75 pieces 55 pairs 142 rows 1435 vars 452 build 0.003s total 0.020s iter 21 Solved
+LP tr 0.03 pieces 55 pairs 95 rows 985 vars 358 build 0.002s total 0.014s iter 25 Solved
+LP tr 8.00 pieces 52 pairs 798 rows 8339 vars 1755 build 0.010s total 0.153s iter 26 Solved
+LP tr 0.66 pieces 52 pairs 70 rows 829 vars 299 build 0.002s total 0.006s iter 17 Solved
+REPAIR 8.16 -> 0.0042 in 2 steps, longer by 5.47
+LP tr 0.38 pieces 55 pairs 120 rows 1221 vars 408 build 0.002s total 0.015s iter 20 Solved
+LP tr 0.02 pieces 55 pairs 95 rows 985 vars 358 build 0.002s total 0.013s iter 21 Solved
+LP tr 0.19 pieces 55 pairs 107 rows 1095 vars 382 build 0.002s total 0.012s iter 19 Solved
+LP tr 0.02 pieces 55 pairs 96 rows 993 vars 360 build 0.002s total 0.015s iter 22 Solved
+LP tr 0.09 pieces 55 pairs 101 rows 1029 vars 370 build 0.002s total 0.013s iter 19 Solved
+SHORTEN pieces 55 by 5.86 in 12 steps 0.67s
+LP tr 8.00 pieces 52 pairs 817 rows 8732 vars 1793 build 0.015s total 0.099s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 902 rows 9015 vars 1972 build 0.016s total 0.131s iter 21 Solved
+LP tr 8.00 pieces 52 pairs 801 rows 8553 vars 1761 build 0.014s total 0.076s iter 16 Solved
+LP tr 8.00 pieces 52 pairs 773 rows 8243 vars 1705 build 0.010s total 0.147s iter 27 Solved
+LP tr 0.54 pieces 52 pairs 66 rows 795 vars 291 build 0.001s total 0.007s iter 19 Solved
+LP tr 0.03 pieces 52 pairs 36 rows 576 vars 231 build 0.001s total 0.006s iter 16 Solved
+REPAIR 25.57 -> 0.0001 in 5 steps, longer by 7.80
+LP tr 8.00 pieces 55 pairs 868 rows 8747 vars 1904 build 0.015s total 0.205s iter 32 Solved
+LP tr 0.44 pieces 55 pairs 96 rows 1027 vars 360 build 0.002s total 0.008s iter 17 Solved
+REPAIR 24.50 -> 0.0016 in 3 steps, longer by 11.89
+LP tr 3.00 pieces 52 pairs 287 rows 2775 vars 733 build 0.005s total 0.033s iter 21 Solved
+LP tr 0.10 pieces 52 pairs 44 rows 633 vars 247 build 0.001s total 0.005s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 290 rows 2821 vars 748 build 0.005s total 0.038s iter 20 Solved
+LP tr 0.12 pieces 55 pairs 65 rows 772 vars 298 build 0.001s total 0.008s iter 23 Solved
+LP tr 3.00 pieces 52 pairs 311 rows 3067 vars 781 build 0.004s total 0.033s iter 21 Solved
+LP tr 0.12 pieces 52 pairs 58 rows 715 vars 275 build 0.001s total 0.006s iter 21 Solved
+LP tr 3.00 pieces 55 pairs 300 rows 2952 vars 768 build 0.005s total 0.038s iter 21 Solved
+LP tr 0.11 pieces 55 pairs 67 rows 787 vars 302 build 0.002s total 0.012s iter 24 Solved
+LP tr 3.00 pieces 52 pairs 346 rows 3316 vars 851 build 0.005s total 0.052s iter 25 Solved
+LP tr 0.14 pieces 52 pairs 68 rows 788 vars 295 build 0.002s total 0.007s iter 22 Solved
+LP tr 3.00 pieces 55 pairs 320 rows 3189 vars 808 build 0.006s total 0.047s iter 22 Solved
+LP tr 0.11 pieces 55 pairs 75 rows 849 vars 318 build 0.001s total 0.009s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 363 rows 3478 vars 885 build 0.007s total 0.063s iter 26 Solved
+LP tr 0.13 pieces 52 pairs 89 rows 924 vars 337 build 0.003s total 0.012s iter 21 Solved
+LP tr 3.00 pieces 55 pairs 327 rows 3258 vars 822 build 0.006s total 0.051s iter 22 Solved
+LP tr 0.11 pieces 55 pairs 79 rows 880 vars 326 build 0.002s total 0.011s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 379 rows 3634 vars 917 build 0.006s total 0.062s iter 24 Solved
+LP tr 0.10 pieces 52 pairs 85 rows 892 vars 329 build 0.002s total 0.011s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 352 rows 3451 vars 872 build 0.006s total 0.059s iter 23 Solved
+LP tr 0.06 pieces 55 pairs 92 rows 928 vars 352 build 0.002s total 0.013s iter 21 Solved
+LP tr 3.00 pieces 52 pairs 377 rows 3634 vars 913 build 0.006s total 0.059s iter 22 Solved
+LP tr 0.02 pieces 52 pairs 84 rows 879 vars 327 build 0.002s total 0.008s iter 19 Solved
+LP tr 1.50 pieces 52 pairs 210 rows 1944 vars 579 build 0.002s total 0.020s iter 23 Solved
+LP tr 3.00 pieces 55 pairs 362 rows 3619 vars 892 build 0.007s total 0.073s iter 27 Solved
+LP tr 0.02 pieces 52 pairs 84 rows 872 vars 327 build 0.001s total 0.011s iter 24 Solved
+LP tr 0.12 pieces 55 pairs 105 rows 1040 vars 378 build 0.003s total 0.014s iter 21 Solved
+LP tr 1.50 pieces 52 pairs 215 rows 2013 vars 589 build 0.004s total 0.023s iter 22 Solved
+LP tr 0.03 pieces 52 pairs 86 rows 883 vars 331 build 0.001s total 0.008s iter 22 Solved
+LP tr 0.75 pieces 52 pairs 144 rows 1341 vars 447 build 0.002s total 0.013s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 85 rows 874 vars 329 build 0.001s total 0.009s iter 20 Solved
+LP tr 0.38 pieces 52 pairs 111 rows 1084 vars 381 build 0.003s total 0.014s iter 18 Solved
+LP tr 3.00 pieces 55 pairs 371 rows 3638 vars 910 build 0.007s total 0.068s iter 27 Solved
+LP tr 0.19 pieces 52 pairs 96 rows 972 vars 351 build 0.002s total 0.008s iter 19 Solved
+LP tr 0.04 pieces 55 pairs 85 rows 917 vars 338 build 0.002s total 0.010s iter 21 Solved
+LP tr 0.09 pieces 52 pairs 92 rows 937 vars 343 build 0.002s total 0.011s iter 18 Solved
+SHORTEN pieces 52 by 10.16 in 12 steps 0.49s
+LP tr 3.00 pieces 55 pairs 373 rows 3714 vars 914 build 0.008s total 0.063s iter 26 Solved
+LP tr 0.14 pieces 55 pairs 92 rows 993 vars 352 build 0.002s total 0.011s iter 24 Solved
+LP tr 3.00 pieces 55 pairs 377 rows 3744 vars 922 build 0.005s total 0.076s iter 27 Solved
+LP tr 0.07 pieces 55 pairs 104 rows 1044 vars 376 build 0.002s total 0.010s iter 23 Solved
+LP tr 8.00 pieces 52 pairs 831 rows 8691 vars 1821 build 0.013s total 0.152s iter 25 Solved
+LP tr 0.36 pieces 52 pairs 84 rows 924 vars 327 build 0.002s total 0.013s iter 20 Solved
+REPAIR 7.69 -> 0.0004 in 2 steps, longer by -0.91
+LP tr 3.00 pieces 55 pairs 379 rows 3733 vars 926 build 0.005s total 0.074s iter 25 Solved
+LP tr 0.04 pieces 55 pairs 103 rows 1037 vars 374 build 0.002s total 0.016s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 312 rows 3040 vars 783 build 0.006s total 0.044s iter 22 Solved
+LP tr 0.05 pieces 52 pairs 70 rows 802 vars 299 build 0.002s total 0.010s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 326 rows 3136 vars 811 build 0.006s total 0.046s iter 23 Solved
+LP tr 3.00 pieces 55 pairs 389 rows 3832 vars 946 build 0.007s total 0.062s iter 24 Solved
+LP tr 0.08 pieces 52 pairs 73 rows 830 vars 305 build 0.002s total 0.008s iter 22 Solved
+LP tr 0.04 pieces 55 pairs 104 rows 1036 vars 376 build 0.003s total 0.016s iter 23 Solved
+LP tr 1.50 pieces 52 pairs 166 rows 1591 vars 491 build 0.003s total 0.021s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 70 rows 797 vars 299 build 0.003s total 0.011s iter 19 Solved
+LP tr 0.75 pieces 52 pairs 121 rows 1190 vars 401 build 0.003s total 0.017s iter 19 Solved
+LP tr 0.02 pieces 52 pairs 73 rows 832 vars 305 build 0.002s total 0.012s iter 21 Solved
+LP tr 0.25 pieces 52 pairs 81 rows 905 vars 321 build 0.002s total 0.010s iter 20 Solved
+LP tr 3.00 pieces 55 pairs 397 rows 3858 vars 962 build 0.005s total 0.068s iter 25 Solved
+LP tr 0.08 pieces 52 pairs 73 rows 822 vars 305 build 0.001s total 0.008s iter 21 Solved
+SHORTEN pieces 52 by 0.87 in 6 steps 0.20s
+LP tr 0.10 pieces 55 pairs 112 rows 1089 vars 392 build 0.003s total 0.019s iter 27 Solved
+LP tr 3.00 pieces 55 pairs 405 rows 3915 vars 978 build 0.007s total 0.062s iter 22 Solved
+LP tr 0.09 pieces 55 pairs 94 rows 957 vars 356 build 0.002s total 0.014s iter 22 Solved
+LP tr 3.00 pieces 55 pairs 392 rows 3832 vars 952 build 0.007s total 0.067s iter 26 Solved
+LP tr 0.02 pieces 55 pairs 106 rows 983 vars 380 build 0.002s total 0.011s iter 27 Solved
+SHORTEN pieces 55 by 17.09 in 14 steps 1.05s
+LP tr 8.00 pieces 52 pairs 819 rows 8512 vars 1797 build 0.012s total 0.095s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 773 rows 8048 vars 1705 build 0.009s total 0.092s iter 20 Solved
+LP tr 3.20 pieces 52 pairs 271 rows 2582 vars 701 build 0.005s total 0.036s iter 22 Solved
+LP tr 8.00 pieces 55 pairs 872 rows 8884 vars 1912 build 0.018s total 0.096s iter 14 Solved
+LP tr 3.20 pieces 52 pairs 314 rows 3000 vars 787 build 0.004s total 0.035s iter 19 Solved
+LP tr 3.20 pieces 52 pairs 296 rows 2852 vars 751 build 0.005s total 0.031s iter 20 Solved
+LP tr 3.20 pieces 52 pairs 281 rows 2658 vars 721 build 0.004s total 0.031s iter 19 Solved
+REPAIR 17.08 -> 1.0166 in 6 steps, longer by 16.04
+LP tr 8.00 pieces 55 pairs 928 rows 9510 vars 2024 build 0.017s total 0.113s iter 17 Solved
+LP tr 8.00 pieces 55 pairs 935 rows 9453 vars 2038 build 0.016s total 0.091s iter 16 Solved
+REPAIR 82.92 -> 9.9436 in 3 steps, longer by 21.84
+LP tr 8.00 pieces 55 pairs 1059 rows 10200 vars 2286 build 0.020s total 0.139s iter 18 Solved
+LP tr 8.00 pieces 52 pairs 778 rows 8216 vars 1715 build 0.019s total 0.166s iter 24 Solved
+LP tr 0.35 pieces 52 pairs 70 rows 817 vars 299 build 0.002s total 0.008s iter 14 Solved
+REPAIR 2.25 -> 0.0000 in 2 steps, longer by -6.72
+LP tr 8.00 pieces 55 pairs 1073 rows 10535 vars 2314 build 0.015s total 0.115s iter 17 Solved
+LP tr 3.00 pieces 52 pairs 306 rows 2937 vars 771 build 0.005s total 0.053s iter 23 Solved
+LP tr 0.18 pieces 52 pairs 73 rows 828 vars 305 build 0.002s total 0.010s iter 18 Solved
+LP tr 3.00 pieces 52 pairs 322 rows 3077 vars 803 build 0.006s total 0.056s iter 22 Solved
+LP tr 0.07 pieces 52 pairs 68 rows 782 vars 295 build 0.001s total 0.007s iter 22 Solved
+LP tr 1.50 pieces 52 pairs 158 rows 1545 vars 475 build 0.003s total 0.022s iter 21 Solved
+LP tr 0.02 pieces 52 pairs 65 rows 764 vars 289 build 0.001s total 0.007s iter 21 Solved
+LP tr 8.00 pieces 55 pairs 1078 rows 10629 vars 2324 build 0.022s total 0.142s iter 18 Solved
+LP tr 0.75 pieces 52 pairs 122 rows 1180 vars 403 build 0.003s total 0.017s iter 21 Solved
+LP tr 0.38 pieces 52 pairs 91 rows 973 vars 341 build 0.003s total 0.015s iter 22 Solved
+LP tr 0.19 pieces 52 pairs 72 rows 824 vars 303 build 0.002s total 0.013s iter 21 Solved
+LP tr 3.20 pieces 55 pairs 406 rows 3876 vars 980 build 0.008s total 0.040s iter 15 Solved
+LP tr 0.09 pieces 52 pairs 68 rows 786 vars 295 build 0.002s total 0.011s iter 20 Solved
+SHORTEN pieces 52 by 2.42 in 7 steps 0.22s
+LP tr 1.28 pieces 55 pairs 179 rows 1715 vars 526 build 0.002s total 0.010s iter 13 Solved
+LP tr 0.51 pieces 55 pairs 122 rows 1175 vars 412 build 0.002s total 0.007s iter 13 Solved
+LP tr 0.20 pieces 55 pairs 98 rows 1009 vars 364 build 0.001s total 0.006s iter 14 Solved
+LP tr 0.08 pieces 55 pairs 96 rows 982 vars 360 build 0.002s total 0.007s iter 13 Solved
+LP tr 0.03 pieces 55 pairs 95 rows 973 vars 358 build 0.001s total 0.005s iter 13 Solved
+REPAIR 24.88 -> 12.2855 in 9 steps, longer by -22.15
+LP tr 8.00 pieces 55 pairs 927 rows 8884 vars 2022 build 0.015s total 0.194s iter 27 Solved
+LP tr 8.00 pieces 52 pairs 839 rows 8574 vars 1837 build 0.018s total 0.098s iter 13 Solved
+LP tr 0.65 pieces 55 pairs 151 rows 1371 vars 470 build 0.005s total 0.025s iter 22 Solved
+REPAIR 5.97 -> 0.0058 in 2 steps, longer by -4.27
+LP tr 3.20 pieces 52 pairs 331 rows 3175 vars 821 build 0.007s total 0.028s iter 10 Solved
+LP tr 1.28 pieces 52 pairs 155 rows 1435 vars 469 build 0.003s total 0.011s iter 9 Solved
+LP tr 0.51 pieces 52 pairs 103 rows 1038 vars 365 build 0.003s total 0.007s iter 8 Solved
+LP tr 0.20 pieces 52 pairs 72 rows 822 vars 303 build 0.002s total 0.007s iter 11 Solved
+LP tr 0.08 pieces 52 pairs 66 rows 771 vars 291 build 0.001s total 0.004s iter 10 Solved
+LP tr 0.03 pieces 52 pairs 64 rows 755 vars 287 build 0.001s total 0.003s iter 10 Solved
+REPAIR 61.75 -> 61.7527 in 7 steps, longer by 0.00
+REPAIR 0.00 -> 0.0001 in 0 steps, longer by 0.00
+LP tr 3.00 pieces 52 pairs 327 rows 3231 vars 813 build 0.005s total 0.033s iter 18 Solved
+LP tr 3.00 pieces 52 pairs 336 rows 3301 vars 831 build 0.006s total 0.048s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 67 rows 772 vars 293 build 0.001s total 0.007s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 994 rows 9703 vars 2156 build 0.016s total 0.076s iter 12 Solved
+LP tr 3.00 pieces 52 pairs 341 rows 3336 vars 841 build 0.004s total 0.042s iter 21 Solved
+LP tr 3.20 pieces 55 pairs 438 rows 4068 vars 1044 build 0.007s total 0.031s iter 11 Solved
+LP tr 1.50 pieces 52 pairs 155 rows 1499 vars 469 build 0.003s total 0.025s iter 22 Solved
+LP tr 1.28 pieces 55 pairs 274 rows 2259 vars 716 build 0.003s total 0.013s iter 11 Solved
+LP tr 0.51 pieces 55 pairs 154 rows 1354 vars 476 build 0.002s total 0.007s iter 10 Solved
+LP tr 0.75 pieces 52 pairs 125 rows 1200 vars 409 build 0.003s total 0.016s iter 20 Solved
+LP tr 0.20 pieces 55 pairs 125 rows 1087 vars 418 build 0.002s total 0.009s iter 12 Solved
+LP tr 0.25 pieces 52 pairs 77 rows 858 vars 313 build 0.002s total 0.008s iter 20 Solved
+LP tr 0.08 pieces 55 pairs 118 rows 1029 vars 404 build 0.002s total 0.009s iter 14 Solved
+LP tr 0.08 pieces 52 pairs 71 rows 798 vars 301 build 0.001s total 0.009s iter 19 Solved
+SHORTEN pieces 52 by 3.54 in 7 steps 0.20s
+LP tr 0.03 pieces 55 pairs 112 rows 990 vars 392 build 0.002s total 0.008s iter 13 Solved
+REPAIR 65.18 -> 65.1760 in 7 steps, longer by 0.00
+HOPS 12 separated 5 better 3 in 4.8s
+  38.5s k2 497.9 cut 6115.5 side 1 run 7 kind 1: -0.1 -> over 53.2
+LP tr 8.00 pieces 55 pairs 967 rows 9411 vars 2102 build 0.016s total 0.091s iter 14 Solved
+LP tr 8.00 pieces 52 pairs 920 rows 9655 vars 1999 build 0.021s total 0.103s iter 13 Solved
+LP tr 8.00 pieces 55 pairs 975 rows 9405 vars 2118 build 0.021s total 0.134s iter 19 Solved
+REPAIR 47.05 -> 1.8301 in 2 steps, longer by 30.42
+REPAIR 0.00 -> 0.0016 in 0 steps, longer by 0.00
+LP tr 8.00 pieces 52 pairs 991 rows 10475 vars 2141 build 0.017s total 0.107s iter 13 Solved
+LP tr 3.00 pieces 55 pairs 347 rows 3408 vars 862 build 0.004s total 0.062s iter 21 Solved
+SHORTEN pieces 55 by 3.00 in 1 steps 0.06s
+HOPS 9 separated 3 better 0 in 4.8s
+  38.8s k2 497.9 cut 6115.5 side 0 run 7 kind 1: -0.0 -> over 53.2
+LP tr 3.20 pieces 52 pairs 520 rows 4657 vars 1199 build 0.011s total 0.059s iter 14 Solved
+LP tr 1.28 pieces 52 pairs 283 rows 2452 vars 725 build 0.003s total 0.019s iter 13 Solved
+LP tr 0.51 pieces 52 pairs 209 rows 1743 vars 577 build 0.003s total 0.014s iter 11 Solved
+LP tr 0.20 pieces 52 pairs 185 rows 1558 vars 529 build 0.003s total 0.015s iter 15 Solved
+LP tr 0.08 pieces 52 pairs 177 rows 1486 vars 513 build 0.003s total 0.014s iter 13 Solved
+LP tr 0.03 pieces 52 pairs 171 rows 1447 vars 501 build 0.003s total 0.012s iter 12 Solved
+REPAIR 62.18 -> 51.3106 in 8 steps, longer by -32.00
+LP tr 8.00 pieces 55 pairs 908 rows 8704 vars 1984 build 0.017s total 0.081s iter 11 Solved
+LP tr 8.00 pieces 55 pairs 933 rows 9151 vars 2034 build 0.017s total 0.121s iter 18 Solved
+LP tr 8.00 pieces 55 pairs 943 rows 9419 vars 2054 build 0.016s total 0.109s iter 15 Solved
+LP tr 8.00 pieces 52 pairs 845 rows 8953 vars 1849 build 0.019s total 0.173s iter 24 Solved
+LP tr 0.52 pieces 52 pairs 130 rows 1227 vars 419 build 0.002s total 0.014s iter 18 Solved
+REPAIR 7.62 -> 0.0005 in 2 steps, longer by -4.93
+LP tr 8.00 pieces 55 pairs 983 rows 9935 vars 2134 build 0.020s total 0.151s iter 22 Solved
+LP tr 3.00 pieces 52 pairs 356 rows 3471 vars 871 build 0.006s total 0.056s iter 22 Solved
+LP tr 0.04 pieces 52 pairs 80 rows 834 vars 319 build 0.002s total 0.013s iter 24 Solved
+LP tr 8.00 pieces 55 pairs 978 rows 9851 vars 2124 build 0.014s total 0.093s iter 15 Solved
+LP tr 3.00 pieces 52 pairs 393 rows 3753 vars 945 build 0.006s total 0.044s iter 20 Solved
+LP tr 0.02 pieces 52 pairs 80 rows 839 vars 319 build 0.002s total 0.011s iter 19 Solved
+LP tr 3.00 pieces 52 pairs 397 rows 3795 vars 953 build 0.006s total 0.059s iter 20 Solved
+LP tr 8.00 pieces 55 pairs 940 rows 9584 vars 2048 build 0.017s total 0.107s iter 15 Solved
+LP tr 1.50 pieces 52 pairs 218 rows 2008 vars 595 build 0.004s total 0.032s iter 21 Solved
+LP tr 0.50 pieces 52 pairs 133 rows 1234 vars 425 build 0.003s total 0.018s iter 20 Solved
+LP tr 0.17 pieces 52 pairs 99 rows 966 vars 357 build 0.002s total 0.014s iter 20 Solved
+LP tr 0.06 pieces 52 pairs 80 rows 844 vars 319 build 0.002s total 0.011s iter 18 Solved
+SHORTEN pieces 52 by 1.85 in 7 steps 0.27s
+LP tr 8.00 pieces 55 pairs 948 rows 9680 vars 2064 build 0.020s total 0.108s iter 15 Solved
+LP tr 8.00 pieces 55 pairs 899 rows 9234 vars 1966 build 0.018s total 0.130s iter 17 Solved
+LP tr 8.00 pieces 52 pairs 876 rows 9343 vars 1911 build 0.018s total 0.125s iter 16 Solved
+LP tr 8.00 pieces 55 pairs 883 rows 9072 vars 1934 build 0.015s total 0.135s iter 19 Solved
+REPAIR 93.09 -> 7.1617 in 9 steps, longer by 22.86
+LP tr 8.00 pieces 52 pairs 948 rows 9857 vars 2055 build 0.019s total 0.126s iter 18 Solved
+HOPS 2 separated 0 better 0 in 1.2s
+  40.0s k2 497.9 cut 6115.5 side 0 run 8 kind 1: -0.0 -> over 53.2
+LP tr 8.00 pieces 52 pairs 949 rows 9951 vars 2057 build 0.019s total 0.108s iter 16 Solved
+REPAIR 20.89 -> 8.8575 in 3 steps, longer by -9.74
+HOPS 3 separated 1 better 1 in 1.6s
+  40.1s k2 497.9 cut 6115.5 side 1 run 8 kind 1: -2.0 -> over 51.1
+  COST 52.3

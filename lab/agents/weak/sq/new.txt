@@ -1,0 +1,6 @@
+SQ 438-1.json v [0.1, 8.0, 0.1, 0.0, 2.0, 0.0, 0.02] pieces 299 over 24.9 gain 16.62 in 5.33s (13 programmes); pushes 0 better, gain 16.62 after 5.4s  -> over 8.24 sets 12/13
+SQ 532-1.json v [0.1, 8.0, 0.1, 0.0, 2.0, 0.0, 0.02] pieces 391 over 18.2 gain 16.49 in 6.74s (19 programmes); pushes 0 better, gain 16.49 after 6.8s  -> over 1.68 sets 21/23
+SQ 532-2.json v [0.1, 8.0, 0.1, 0.0, 2.0, 0.0, 0.02] pieces 391 over 24.4 gain 17.06 in 5.39s (14 programmes); pushes 0 better, gain 17.06 after 5.5s  -> over 7.34 sets 21/23
+SQ 810-1.json v [0.1, 8.0, 0.1, 0.0, 2.0, 0.0, 0.02] pieces 475 over 26.9 gain 14.57 in 5.11s (16 programmes); pushes 0 better, gain 14.57 after 5.2s  -> over 12.38 sets 23/25
+SQ 335-1.json v [0.1, 8.0, 0.1, 0.0, 2.0, 0.0, 0.02] pieces 910 over 29.2 gain 22.43 in 14.23s (17 programmes); pushes 0 better, gain 22.43 after 14.4s  -> over 6.77 sets 34/35
+SQ 335-2.json v [0.1, 8.0, 0.1, 0.0, 2.0, 0.0, 0.02] pieces 910 over 30.9 gain 23.44 in 11.81s (17 programmes); pushes 0 better, gain 23.44 after 12.0s  -> over 7.41 sets 34/35

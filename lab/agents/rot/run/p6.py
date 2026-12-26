@@ -1,0 +1,16 @@
+p='vendor/sparrow/src/sample/field.rs'; s=open(p,encoding='utf8').read()
+s=s.replace("pub k: usize, types","pub k: usize, /** rotations searched per move (random subset); 0 = all */ pub nr: usize, types")
+s=s.replace("pub fn install(items: &[Arc<Item>], h: f32, k: usize)","pub fn install(items: &[Arc<Item>], h: f32, k: usize, nr: usize)").replace("Field { h, k, types","Field { h, k, nr, types")
+s=s.replace("ct: &CollisionTracker, buf: &mut Vec<f32>)","ct: &CollisionTracker, buf: &mut Vec<f32>, rnd: usize)")
+s=s.replace("        for (r, p) in self.types[me].poses.iter().enumerate() {\n            let (xl","        let np = self.types[me].poses.len();\n        let nr = if self.nr == 0 { np } else { self.nr.min(np) };\n        for q in 0..nr {\n            let r = (rnd + q * (np / nr)) % np; // evenly spread: 0 and 180 or 90 and 270 for two out of four\n            let p = &self.types[me].poses[r];\n            let (xl")
+open(p,'w',encoding='utf8').write(s)
+p='vendor/sparrow/src/sample/search.rs'; s=open(p,encoding='utf8').read()
+s=s.replace("let cand = BUF.with_borrow_mut(|b| f.best(l, pk, ct, b));","let rnd = rand::RngExt::random_range(rng, 0..1024usize);\n    let cand = BUF.with_borrow_mut(|b| f.best(l, pk, ct, b, rnd));")
+open(p,'w',encoding='utf8').write(s)
+p='src/main.rs'; s=open(p,encoding='utf8').read()
+s=s.replace("Field::install(&i.items, v[0], v[1] as usize)","Field::install(&i.items, v[0], v[1] as usize, v.get(2).map_or(0, |x| *x as usize))")
+s=s.replace("            if i >= th - fresh {","""            if has("--restart") && !inst.rots.is_empty() { // refining hardly gains anything with fixed rotations: more independent starts instead
+                let k = kmin + (i + round as usize) % 2; let k = if sym { 2 * ((k + 1) / 2).max(1) } else { k };
+                with_cmp(t2, &|dl| solve_block_sym(inst, k, seed * 3000 + sd, dl, 0.0, None, 0.85, sym))
+            } else if i >= th - fresh {""",1)
+open(p,'w',encoding='utf8').write(s)

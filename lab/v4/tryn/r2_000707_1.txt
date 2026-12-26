@@ -1,0 +1,1 @@
+{"file":"set_000707.json","log":"0.1s shelves n=28; 0.2s rows of [0]: width 1227.3, at most 36 sets, gain 0.41; 33.0s stage1 k2 91.05%, k2 91.03%, k2 90.49%; 33.1s n=36 (exact tiling); ","mode":"periodic","n":36,"n_search":36,"sec":33.28818130493164,"seed":1,"ub":40.23577196921081,"util":0.8947262159539997}

@@ -1,0 +1,2 @@
+fast --sym --coarse 0,90,180,270 --compact --fast
+racef --sym --coarse 0,90,180,270 --compact --race --fast

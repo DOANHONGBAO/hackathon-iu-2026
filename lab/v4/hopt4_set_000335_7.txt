@@ -1,0 +1,10 @@
+set_000335 HOP k2 85.28 -> 85.84 tries [19, 4, 10] separated [11, 0, 10] better [8, 0, 8] secs separated 0.9 failed 2.9 compaction 8.1
+set_000335 HOP k2 86.61 -> 87.42 tries [17, 4, 9] separated [11, 1, 7] better [3, 1, 1] secs separated 1.4 failed 2.6 compaction 8.0
+set_000335 HOP k2 85.28 -> 85.80 tries [7, 2, 6] separated [2, 0, 6] better [1, 0, 6] secs separated 1.1 failed 7.8 compaction 3.1
+set_000335 HOP k2 86.61 -> 87.90 tries [11, 1, 8] separated [8, 0, 8] better [3, 0, 8] secs separated 3.6 failed 2.9 compaction 5.5
+set_000335 HOP k2 85.28 -> 87.25 tries [37, 2, 19] separated [9, 0, 13] better [7, 0, 5] secs separated 4.4 failed 0.0 compaction 7.7
+set_000335 HOP k2 86.61 -> 87.65 tries [23, 4, 18] separated [4, 0, 15] better [4, 0, 9] secs separated 4.5 failed 0.0 compaction 7.5
+set_000335 HOP k2 85.28 -> 85.92 tries [24, 6, 22] separated [7, 0, 19] better [6, 0, 11] secs separated 1.6 failed 0.0 compaction 10.4
+set_000335 HOPT 85.28 85.84 85.80 87.25 85.92
+set_000335 HOP k2 86.61 -> 87.79 tries [32, 4, 21] separated [11, 0, 16] better [4, 0, 5] secs separated 1.8 failed 0.0 compaction 10.2
+set_000335 HOPT 86.61 87.42 87.90 87.65 87.79

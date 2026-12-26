@@ -1,0 +1,12 @@
+  SHEET 2.5s step 1 tr 1.33 shorter by 0.00
+  SHEET 3.3s step 2 tr 1.33 shorter by 10.21
+  SHEET 4.0s step 3 tr 1.33 shorter by 12.44
+  SHEET 4.7s step 4 tr 1.33 shorter by 14.18
+  SHEET 5.4s step 5 tr 1.33 shorter by 15.66
+  SHEET 6.1s step 6 tr 0.67 shorter by 16.74
+  SHEET 6.7s step 7 tr 0.33 shorter by 17.06
+  SHEET 7.3s step 8 tr 0.17 shorter by 17.22
+  SHEET 7.6s step 9 tr 0.08 shorter by 17.29
+  SHEET 7.9s step 10 tr 0.04 shorter by 17.32
+  SHEET 8.2s step 11 tr 0.02 shorter by 17.33
+SHEET pieces 407 length 5985.84 -> 5968.50, shorter by 17.33 mm in 8.3 s, complete sets 37

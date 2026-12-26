@@ -1,0 +1,4 @@
+set_000257 halv n 17 best 87.05
+set_000257 base n 17 best 88.15
+set_000345 base n 24 best 87.18
+set_000345 halv n 24 best 87.4

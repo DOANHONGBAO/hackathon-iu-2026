@@ -1,0 +1,6 @@
+set_000236 w12 "n":31 best 87.78% "valid": true n=30 (exact tiling),155.5s ends n=31 spare 0.34%,19 mm too long,n=31 (ends),
+set_000810 w12 "n":24 best 89.68% "valid": true n=24 (exact tiling),201.3s ends n=25 spare 0.37%,22 mm too long,
+set_000532 w12 "n":22 best 88.92% "valid": true n=22 (exact tiling),178.5s ends n=23 spare 0.21%,30 mm too long,259.8s ends n=23 spare 0.46%,22 mm too long,
+set_000870 w12 "n":34 best 89.78% "valid": true n=33 (exact tiling),94.4s ends n=34 spare 2.11%,-11 mm too long,n=34 (ends),117.8s ends n=35 spare 0.23%,33 mm too long,199.1s ends n=35 spare 0.26%,24 mm too long,
+set_000335 w12 "n":34 best 89.36% "valid": true n=34 (exact tiling),203.3s ends n=35 spare 0.25%,20 mm too long,
+set_000438 w12 "n":12 best 87.79% "valid": true n=12 (exact tiling),227.2s ends n=13 spare 0.21%,29 mm too long,

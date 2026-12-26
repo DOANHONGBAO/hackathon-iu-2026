@@ -1,0 +1,31 @@
+  k4 w 734.6 dmax 413 copies left out 5, short fabric 2203.9 with 12 sets, crystal 2203.9, cuts [2280, 2292, 2307, 2315, 2332, 2341, 2390]
+  77000 cut 2280.7 goal 2203.9 f 68 pieces 204
+  77001 cut 2281.5 goal 2203.9 f 68 pieces 204
+  77000 0.9s over 68.7 step 8.0 separations 1
+  77000 1.7s over 58.3 step 10.4 separations 2
+SHORTEN pieces 83 by 0.00 in 0 steps 0.00s
+SHORTEN pieces 75 by 0.00 in 0 steps 0.00s
+  77000 50.0s over 58.3 compacted
+  thread 0: ends cost 58.3 mm, allowed -0.0
+SHORTEN pieces 82 by 7.80 in 2 steps 4.91s
+SHORTEN pieces 76 by 0.00 in 0 steps 0.00s
+  77001 50.5s over 69.8 compacted
+  thread 1: ends cost 69.7 mm, allowed -0.0
+{"dens":87.12901607961261,"file":"set_000568.json","k":4,"l":5877.18701171875,"margin":0.0,"method":"caps","n":32,"nv":null,"ok":false,"sec":50.56861877441406,"seed":1}
+  k2 w 497.9 dmax 418 copies left out 8, short fabric 1991.7 with 8 sets, crystal 1991.7, cuts [2132, 2157, 2173, 2239, 2277, 2322, 2361]
+  77000 cut 2132.1 goal 1991.7 f 40 pieces 160
+  77001 cut 2148.2 goal 1991.7 f 40 pieces 160
+  77000 1.1s over 132.4 step 8.0 separations 1
+  77001 1.3s over 148.5 step 8.0 separations 1
+  77000 2.0s over 122.0 step 10.4 separations 2
+  77001 2.4s over 138.1 step 10.4 separations 2
+  77000 4.0s over 110.0 step 12.0 separations 3
+  77001 19.0s over 126.1 step 12.0 separations 6
+  77001 41.2s over 118.9 step 7.2 separations 13
+  77001 44.3s over 109.6 step 9.4 separations 15
+  thread 1: ends cost 109.6 mm, allowed -0.0
+SHORTEN pieces 86 by 0.00 in 0 steps 0.00s
+SHORTEN pieces 73 by 0.00 in 0 steps 0.00s
+  77000 50.0s over 110.0 compacted
+  thread 0: ends cost 110.0 mm, allowed -0.0
+{"dens":83.17932376074242,"file":"set_000924.json","k":2,"l":5975.0921630859375,"margin":0.0,"method":"caps","n":24,"nv":null,"ok":false,"sec":50.025142669677734,"seed":1}

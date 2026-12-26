@@ -1,0 +1,18 @@
+  k2 633.1 cut 5782.8 same false over 39.1; pieces fixed+free 12+41 10+46
+  k2 635.2 cut 5795.2 same false over 51.5; pieces fixed+free 12+46 9+41
+  k2 633.1 cut 5800.5 same false over 56.7; pieces fixed+free 7+47 10+38
+  k2 635.2 cut 5805.3 same false over 61.6; pieces fixed+free 9+40 9+46
+  k2 633.1 cut 5809.7 same false over 66.0; pieces fixed+free 9+44 10+45
+  k2 633.1 cut 5812.9 same false over 69.2; pieces fixed+free 9+47 11+46
+  k2 633.1 cut 5815.5 same false over 71.8; pieces fixed+free 11+47 11+45
+  k2 636.9 cut 5816.3 same false over 72.6; pieces fixed+free 13+39 11+49
+  k2 633.1 cut 5816.9 same false over 73.2; pieces fixed+free 7+47 10+38
+  k2 633.1 cut 5818.6 same false over 74.8; pieces fixed+free 10+49 11+43
+  k2 633.1 cut 5819.5 same false over 75.8; pieces fixed+free 10+46 10+43
+  k2 635.2 cut 5821.5 same false over 77.8; pieces fixed+free 7+39 9+46
+  1.0s k2 633.1 cut 5782.8 side 1 run 1 kind 2: -12.6 -> over 26.5
+  1.3s k2 633.1 cut 5782.8 side 0 run 1 kind 2: -19.4 -> over 7.2
+  5.7s k2 633.1 cut 5782.8 side 1 run 2 kind 0: -0.0 -> over 7.1
+  6.1s k2 633.1 cut 5782.8 side 0 run 2 kind 0: -16.7 -> over -9.5
+  7.4s k2 635.2 cut 5795.2 side 0 run 1 kind 2: -15.7 -> over 35.8
+  COST 36.0

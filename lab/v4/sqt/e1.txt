@@ -1,0 +1,35 @@
+SHAPES 0.121 mm per set of 451.9
+COMPACT sym true k2 parts 864 start viol 2.6626 density 90.224 -> 90.219 in 0.22s
+  hole of type 9 at size 0.93: widened period +0.062, allowed 0.229
+  holes of k2 1001.7 (+0.06) after 0.68s: [(3, 1, 2), (7, 1, 2), (9, 2, 2), (12, 2, 2), (13, 4, 4)]
+  POOL k2 1001.8: 22 ends
+  22 ends, 32 pairs (0 with the same end twice), shortest over 119.4
+SHORTEN pieces 22 by 34.29 in 14 steps 0.35s
+  1.1s end 0 run 1 kind 2: -34.3 (kept 34.3) -> over 85.1
+SHORTEN pieces 32 by 5.58 in 10 steps 0.29s
+  1.3s end 1 run 1 kind 2: -5.6 (kept 5.6) -> over 79.5
+SHORTEN pieces 21 by 34.00 in 14 steps 0.47s
+  1.8s end 5 run 1 kind 2: -34.0 (kept 34.0) -> over 79.5
+SHORTEN pieces 33 by 5.59 in 10 steps 0.24s
+  2.1s end 9 run 1 kind 2: -5.6 (kept 5.6) -> over 79.5
+SHORTEN pieces 23 by 33.82 in 14 steps 0.41s
+  2.5s end 7 run 1 kind 2: -33.8 (kept 33.8) -> over 79.5
+SHORTEN pieces 31 by 5.58 in 10 steps 0.23s
+  2.7s end 11 run 1 kind 2: -5.6 (kept 5.6) -> over 79.5
+SHORTEN pieces 33 by 18.88 in 9 steps 0.22s
+  3.0s end 4 run 1 kind 2: -18.9 (kept 18.9) -> over 78.9
+SHORTEN pieces 25 by 7.93 in 13 steps 0.23s
+  3.2s end 2 run 1 kind 2: -7.9 (kept 7.9) -> over 78.9
+SHORTEN pieces 33 by 0.00 in 0 steps 0.00s
+  4.2s end 4 run 2 kind 0: -0.0 (kept 0.0) -> over 78.9
+SHORTEN pieces 22 by 0.05 in 5 steps 0.04s
+SHORTEN pieces 22 by 0.00 in 0 steps 0.00s
+  5.1s end 0 run 2 kind 0: -6.9 (kept 6.9) -> over 72.5
+SHORTEN pieces 21 by 0.00 in 0 steps 0.00s
+  6.1s end 5 run 2 kind 0: -13.8 (kept 13.8) -> over 65.1
+SHORTEN pieces 23 by 0.00 in 0 steps 0.00s
+  7.1s end 7 run 2 kind 0: -13.8 (kept 13.8) -> over 65.1
+SHORTEN pieces 33 by 0.00 in 0 steps 0.00s
+  8.0s end 9 run 2 kind 0: -0.0 (kept 0.0) -> over 65.1
+  COST 80.5 pair 4 5
+{"dens":90.22407174834038,"file":"set_000113.json","k":2,"l":5523.122769241333,"margin":0.25,"method":"pool","n":11,"nv":null,"ok":false,"sec":8.011730194091797,"seed":1}

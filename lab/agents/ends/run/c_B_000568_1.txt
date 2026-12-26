@@ -1,0 +1,61 @@
+  k4 734.6 cut 5953.9 same false over 75.6; pieces fixed+free 16+33 7+54
+  k4 734.6 cut 5954.7 same false over 76.4; pieces fixed+free 7+54 16+32
+  k4 734.6 cut 5957.1 same false over 78.7; pieces fixed+free 10+34 4+48
+  k4 734.6 cut 5960.5 same false over 82.2; pieces fixed+free 13+38 11+38
+  k4 734.6 cut 5962.2 same false over 83.8; pieces fixed+free 11+35 13+41
+SHORTEN pieces 49 by 9.85 in 14 steps 1.14s
+SHORTEN pieces 61 by 10.99 in 12 steps 1.49s
+  4.8s k4 734.6 cut 5954.7 side 0 run 1 kind 0: -17.0 -> over 59.4
+  4.8s k4 734.6 cut 5953.9 side 0 run 1 kind 0: -15.9 -> over 59.7
+SHORTEN pieces 48 by 11.13 in 13 steps 0.75s
+  9.6s k4 734.6 cut 5954.7 side 1 run 1 kind 0: -17.1 -> over 42.3
+SHORTEN pieces 61 by 0.00 in 0 steps 0.00s
+  9.6s k4 734.6 cut 5953.9 side 1 run 1 kind 0: -13.8 -> over 45.9
+SHORTEN pieces 48 by 6.76 in 8 steps 0.50s
+SHORTEN pieces 48 by 5.70 in 8 steps 0.43s
+SHORTEN pieces 61 by 5.93 in 10 steps 1.24s
+SHORTEN pieces 48 by 0.75 in 6 steps 0.20s
+HOPS 5 separated 1 better 1 in 4.8s
+  14.4s k4 734.6 cut 5954.7 side 0 run 2 kind 1: -0.2 -> over 42.1
+HOPS 10 separated 3 better 1 in 4.8s
+  14.4s k4 734.6 cut 5954.7 side 1 run 2 kind 1: -0.1 -> over 42.0
+SHORTEN pieces 49 by 3.16 in 7 steps 0.32s
+SHORTEN pieces 61 by 7.06 in 11 steps 1.15s
+SHORTEN pieces 49 by 2.98 in 7 steps 0.40s
+HOPS 13 separated 2 better 1 in 4.8s
+  19.2s k4 734.6 cut 5953.9 side 0 run 2 kind 1: -0.2 -> over 45.7
+HOPS 6 separated 1 better 1 in 4.8s
+  19.2s k4 734.6 cut 5953.9 side 1 run 2 kind 1: -5.0 -> over 40.7
+SHORTEN pieces 61 by 0.00 in 0 steps 0.00s
+HOPS 5 separated 1 better 0 in 4.8s
+  24.0s k4 734.6 cut 5954.7 side 0 run 3 kind 1: -0.0 -> over 42.0
+HOPS 6 separated 0 better 0 in 4.8s
+  24.0s k4 734.6 cut 5953.9 side 1 run 3 kind 1: -0.0 -> over 40.7
+SHORTEN pieces 49 by 5.92 in 10 steps 0.68s
+SHORTEN pieces 61 by 7.64 in 13 steps 1.66s
+SHORTEN pieces 49 by 7.15 in 12 steps 1.04s
+HOPS 10 separated 2 better 2 in 4.8s
+  28.8s k4 734.6 cut 5953.9 side 0 run 3 kind 1: -0.7 -> over 40.1
+HOPS 4 separated 1 better 1 in 4.8s
+  28.8s k4 734.6 cut 5953.9 side 1 run 4 kind 1: -4.7 -> over 35.4
+SHORTEN pieces 49 by 3.11 in 7 steps 0.46s
+SHORTEN pieces 61 by 2.13 in 9 steps 1.45s
+SHORTEN pieces 49 by 0.19 in 6 steps 0.30s
+SHORTEN pieces 49 by 4.84 in 8 steps 0.55s
+SHORTEN pieces 49 by 2.16 in 7 steps 0.37s
+HOPS 8 separated 4 better 3 in 4.8s
+  33.6s k4 734.6 cut 5953.9 side 0 run 4 kind 1: -0.7 -> over 34.7
+HOPS 5 separated 1 better 1 in 4.8s
+  33.6s k4 734.6 cut 5953.9 side 1 run 5 kind 1: -2.2 -> over 32.4
+SHORTEN pieces 49 by 9.08 in 8 steps 0.45s
+SHORTEN pieces 61 by 7.83 in 9 steps 1.02s
+SHORTEN pieces 49 by 0.50 in 6 steps 0.30s
+HOPS 4 separated 1 better 1 in 4.8s
+  38.4s k4 734.6 cut 5953.9 side 1 run 6 kind 1: -0.2 -> over 32.2
+HOPS 11 separated 2 better 0 in 4.9s
+  38.5s k4 734.6 cut 5953.9 side 0 run 5 kind 1: -0.0 -> over 32.2
+HOPS 3 separated 0 better 0 in 1.5s
+  40.0s k4 734.6 cut 5953.9 side 0 run 6 kind 1: -0.0 -> over 32.2
+HOPS 2 separated 0 better 0 in 1.6s
+  40.0s k4 734.6 cut 5953.9 side 1 run 7 kind 1: -0.0 -> over 32.2
+  COST 33.4

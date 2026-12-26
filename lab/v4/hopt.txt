@@ -1,0 +1,28 @@
+set_000129 HOP k2 86.15 -> 87.32 tries 41 separated 13 better 6
+set_000129 HOP k2 86.28 -> 86.51 tries 45 separated 7 better 4
+set_000129 HOPT start 86.15 hop 87.32 search 87.32
+set_000129 HOPT start 86.28 hop 86.51 search 86.33
+set_000236 HOP k2 83.69 -> 84.61 tries 85 separated 27 better 9
+set_000236 HOP k2 82.82 -> 84.61 tries 87 separated 27 better 18
+set_000236 HOPT start 83.69 hop 84.61 search 83.75
+set_000236 HOPT start 82.82 hop 84.61 search 85.02
+set_000870 HOP k2 85.26 -> 85.97 tries 104 separated 52 better 7
+set_000870 HOP k2 85.82 -> 85.97 tries 102 separated 56 better 8
+set_000870 HOPT start 85.26 hop 85.97 search 85.61
+set_000870 HOPT start 85.82 hop 85.97 search 86.76
+set_000577 HOP k2 83.21 -> 84.90 tries 55 separated 8 better 6
+set_000577 HOP k2 84.05 -> 84.29 tries 50 separated 11 better 5
+set_000577 HOPT start 83.21 hop 84.90 search 85.12
+set_000577 HOPT start 84.05 hop 84.29 search 84.06
+set_000335 HOP k2 83.56 -> 83.56 tries 43 separated 23 better 0
+set_000335 HOP k2 86.49 -> 87.67 tries 34 separated 6 better 4
+set_000335 HOPT start 83.56 hop 83.56 search 83.56
+set_000335 HOPT start 86.49 hop 87.67 search 86.50
+set_000982 HOP k2 84.91 -> 86.08 tries 40 separated 8 better 7
+set_000982 HOP k2 85.57 -> 85.89 tries 46 separated 5 better 4
+set_000982 HOPT start 84.91 hop 86.08 search 84.91
+set_000982 HOPT start 85.57 hop 85.89 search 85.62
+set_000888 HOP k2 85.17 -> 85.17 tries 60 separated 8 better 2
+set_000888 HOP k2 84.89 -> 86.36 tries 55 separated 8 better 6
+set_000888 HOPT start 85.17 hop 85.17 search 85.17
+set_000888 HOPT start 84.89 hop 86.36 search 84.91

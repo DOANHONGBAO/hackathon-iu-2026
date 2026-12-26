@@ -1,0 +1,8 @@
+COMPACT k2 parts 834 start viol 0.0099 density 81.564 -> 81.903 in 2 steps 3.45s
+COMPACT k4 parts 1668 start viol 0.0098 density 81.114 -> 81.564 in 1 steps 6.31s
+COMPACT k2 parts 834 start viol 0.0094 density 81.661 -> 82.014 in 1 steps 2.26s
+COMPACT k4 parts 1668 start viol 0.0100 density 81.674 -> 82.258 in 1 steps 5.01s
+COMPACT k4 parts 1668 start viol 0.0005 density 82.258 -> 82.335 in 1 steps 4.83s
+COMPACT k4 parts 1668 start viol 0.0005 density 82.258 -> 82.335 in 1 steps 4.87s
+COMPACT k4 parts 1668 start viol 0.0003 density 82.335 -> 82.347 in 1 steps 6.58s
+COMPACT k4 parts 1668 start viol 0.0003 density 82.335 -> 82.347 in 1 steps 6.71s

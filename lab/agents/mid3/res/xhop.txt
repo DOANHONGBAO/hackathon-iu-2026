@@ -1,0 +1,10 @@
+000036 XHOP k2 parents 87.66 87.31 hop 87.91 cross 87.66 tries 136 kids 1
+000036 XHOP k2 parents 87.66 87.31 hop 87.91 cross 87.66 tries 143 kids 1
+000129 XHOP k2 parents 88.33 88.08 hop 88.33 cross 88.33 tries 122 kids 4
+000129 XHOP k2 parents 88.33 88.08 hop 88.33 cross 88.33 tries 167 kids 3
+000644 XHOP k4 parents 88.29 85.66 hop 88.29 cross 88.29 tries 199 kids 5
+000644 XHOP k4 parents 88.29 85.66 hop 88.29 cross 88.29 tries 244 kids 4
+000782 XHOP k4 parents 88.45 87.76 hop 88.49 cross 88.49 tries 140 kids 4
+000782 XHOP k4 parents 88.45 87.76 hop 88.49 cross 88.49 tries 212 kids 3
+000797 XHOP k2 parents 86.66 86.53 hop 86.89 cross 86.89 tries 198 kids 3
+000797 XHOP k2 parents 86.66 86.53 hop 86.79 cross 88.04 tries 194 kids 3

@@ -1,0 +1,144 @@
+  k4 734.6 cut 5953.9 over 65.0; pieces fixed+free 16+33 7+54
+  k4 734.6 cut 5954.7 over 65.8; pieces fixed+free 7+54 16+32
+  k4 734.6 cut 5957.1 over 68.1; pieces fixed+free 10+34 4+48
+  k4 734.9 cut 5960.0 over 71.0; pieces fixed+free 7+53 14+33
+  k4 734.6 cut 5960.5 over 71.6; pieces fixed+free 13+41 11+35
+  k4 734.6 cut 5962.2 over 73.2; pieces fixed+free 11+35 13+41
+  4.2s k4 734.6 cut 5953.9 side 1 run 1: -0.0 -> over 65.0
+  4.2s k4 734.6 cut 5953.9 side 0 run 1: -6.0 -> over 59.0
+  8.4s k4 734.6 cut 5954.7 side 0 run 1: -13.8 -> over 52.0
+  8.4s k4 734.6 cut 5953.9 side 0 run 2: -6.0 -> over 53.0
+  12.6s k4 734.6 cut 5954.7 side 0 run 2: -0.0 -> over 52.0
+  13.2s k4 734.6 cut 5954.7 side 1 run 1: -6.8 -> over 45.2
+  16.8s k4 734.6 cut 5953.9 side 0 run 3: -0.0 -> over 53.0
+  17.4s k4 734.6 cut 5954.7 side 1 run 2: -0.0 -> over 45.2
+  21.0s k4 734.6 cut 5954.7 side 0 run 3: -0.0 -> over 45.2
+  21.6s k4 734.6 cut 5954.7 side 1 run 3: -0.0 -> over 45.2
+  25.2s k4 734.6 cut 5953.9 side 1 run 2: -13.8 -> over 39.2
+  25.8s k4 734.6 cut 5953.9 side 0 run 4: -0.0 -> over 39.2
+  29.4s k4 734.6 cut 5953.9 side 1 run 3: -0.0 -> over 39.2
+  30.0s k4 734.6 cut 5953.9 side 0 run 5: -0.0 -> over 39.2
+  33.6s k4 734.6 cut 5953.9 side 1 run 4: -0.0 -> over 39.2
+  34.2s k4 734.6 cut 5954.7 side 0 run 4: -0.0 -> over 45.2
+  35.0s k4 734.6 cut 5953.9 side 1 run 5: -0.0 -> over 39.2
+  35.0s k4 734.6 cut 5954.7 side 1 run 4: -0.0 -> over 45.2
+  k2 497.9 cut 6115.5 over 128.4; pieces fixed+free 21+34 18+34
+  k2 498.0 cut 6116.8 over 129.8; pieces fixed+free 21+34 18+34
+  k2 498.0 cut 6130.8 over 143.7; pieces fixed+free 19+34 19+35
+  k2 497.9 cut 6131.6 over 144.6; pieces fixed+free 11+30 18+36
+  k2 497.9 cut 6132.2 over 145.2; pieces fixed+free 19+34 19+35
+  k2 498.0 cut 6138.3 over 151.3; pieces fixed+free 19+32 19+37
+  4.2s k2 497.9 cut 6115.5 side 1 run 1: -6.0 -> over 122.4
+  4.2s k2 497.9 cut 6115.5 side 0 run 1: -13.8 -> over 108.6
+  8.4s k2 497.9 cut 6115.5 side 1 run 2: -13.8 -> over 94.8
+  8.4s k2 497.9 cut 6115.5 side 0 run 2: -6.0 -> over 88.8
+  12.6s k2 497.9 cut 6115.5 side 0 run 3: -6.0 -> over 82.8
+  12.6s k2 497.9 cut 6115.5 side 1 run 3: -0.0 -> over 82.8
+  16.8s k2 497.9 cut 6115.5 side 1 run 4: -0.0 -> over 82.8
+  16.8s k2 497.9 cut 6115.5 side 0 run 4: -0.0 -> over 82.8
+  21.0s k2 497.9 cut 6115.5 side 1 run 5: -13.8 -> over 69.0
+  21.0s k2 497.9 cut 6115.5 side 0 run 5: -6.0 -> over 63.0
+  25.2s k2 497.9 cut 6115.5 side 1 run 6: -0.0 -> over 63.0
+  25.2s k2 497.9 cut 6115.5 side 0 run 6: -6.0 -> over 57.0
+  29.4s k2 497.9 cut 6115.5 side 1 run 7: -0.0 -> over 57.0
+  29.4s k2 497.9 cut 6115.5 side 0 run 7: -0.0 -> over 57.0
+  33.6s k2 497.9 cut 6115.5 side 1 run 8: -0.0 -> over 57.0
+  33.7s k2 497.9 cut 6115.5 side 0 run 8: -0.0 -> over 57.0
+  35.0s k2 497.9 cut 6115.5 side 1 run 9: -0.0 -> over 57.0
+  35.0s k2 497.9 cut 6115.5 side 0 run 9: -0.0 -> over 57.0
+  k2 924.9 cut 5641.1 over 80.8; pieces fixed+free 14+23 14+23
+  k2 925.7 cut 5645.6 over 85.2; pieces fixed+free 13+23 13+23
+  k2 924.9 cut 5674.6 over 114.3; pieces fixed+free 14+21 16+22
+  k2 925.7 cut 5683.5 over 123.2; pieces fixed+free 17+22 15+21
+  k2 924.9 cut 5684.1 over 123.8; pieces fixed+free 15+21 14+23
+  k2 925.7 cut 5684.7 over 124.4; pieces fixed+free 13+19 17+23
+  4.2s k2 924.9 cut 5641.1 side 1 run 1: -0.1 -> over 80.7
+  4.2s k2 924.9 cut 5641.1 side 0 run 1: -0.9 -> over 79.8
+  8.4s k2 925.7 cut 5645.6 side 0 run 1: -11.7 -> over 73.5
+  8.4s k2 924.9 cut 5641.1 side 0 run 2: -6.0 -> over 73.8
+  12.6s k2 925.7 cut 5645.6 side 1 run 1: -10.8 -> over 62.7
+  12.6s k2 925.7 cut 5645.6 side 0 run 2: -6.0 -> over 56.7
+  16.8s k2 925.7 cut 5645.6 side 1 run 2: -0.0 -> over 56.7
+  16.9s k2 925.7 cut 5645.6 side 0 run 3: -6.1 -> over 50.6
+  21.0s k2 925.7 cut 5645.6 side 1 run 3: -0.0 -> over 50.6
+  21.1s k2 925.7 cut 5645.6 side 0 run 4: -0.0 -> over 50.6
+  25.2s k2 925.7 cut 5645.6 side 1 run 4: -0.0 -> over 50.6
+  25.3s k2 925.7 cut 5645.6 side 0 run 5: -0.0 -> over 50.6
+  29.4s k2 924.9 cut 5641.1 side 0 run 3: -6.0 -> over 67.8
+  29.5s k2 925.7 cut 5645.6 side 0 run 6: -0.0 -> over 50.6
+  33.6s k2 924.9 cut 5641.1 side 0 run 4: -8.5 -> over 59.3
+  33.7s k2 924.9 cut 5641.1 side 1 run 2: -12.0 -> over 47.3
+  35.0s k2 924.9 cut 5641.1 side 1 run 3: -0.0 -> over 47.3
+  35.0s k2 924.9 cut 5641.1 side 0 run 5: -0.0 -> over 47.3
+  k2 750.9 cut 5861.1 over 217.9; pieces fixed+free 7+35 27+35
+  k2 750.9 cut 5868.3 over 225.0; pieces fixed+free 7+37 27+33
+  k2 750.9 cut 5884.4 over 241.2; pieces fixed+free 9+39 27+29
+  k2 750.9 cut 5893.5 over 250.2; pieces fixed+free 9+31 27+37
+  k2 750.9 cut 5919.6 over 276.3; pieces fixed+free 22+34 8+35
+  k2 750.9 cut 5940.7 over 297.5; pieces fixed+free 20+22 8+46
+  4.2s k2 750.9 cut 5861.1 side 0 run 1: -131.9 -> over 85.9
+  4.2s k2 750.9 cut 5861.1 side 1 run 1: -23.9 -> over 62.0
+  8.4s k2 750.9 cut 5861.1 side 0 run 2: -6.0 -> over 56.0
+  8.4s k2 750.9 cut 5861.1 side 1 run 2: -6.0 -> over 50.0
+  12.6s k2 750.9 cut 5861.1 side 0 run 3: -0.0 -> over 50.0
+  12.6s k2 750.9 cut 5861.1 side 1 run 3: -0.0 -> over 50.0
+  16.8s k2 750.9 cut 5861.1 side 0 run 4: -0.0 -> over 50.0
+  16.8s k2 750.9 cut 5861.1 side 1 run 4: -0.0 -> over 50.0
+  21.0s k2 750.9 cut 5861.1 side 0 run 5: -0.0 -> over 50.0
+  21.0s k2 750.9 cut 5861.1 side 1 run 5: -0.0 -> over 50.0
+  25.2s k2 750.9 cut 5861.1 side 0 run 6: -0.0 -> over 50.0
+  25.2s k2 750.9 cut 5861.1 side 1 run 6: -0.0 -> over 50.0
+  29.4s k2 750.9 cut 5861.1 side 0 run 7: -6.0 -> over 44.0
+  29.5s k2 750.9 cut 5861.1 side 1 run 7: -0.0 -> over 44.0
+  33.6s k2 750.9 cut 5861.1 side 0 run 8: -0.0 -> over 44.0
+  33.7s k2 750.9 cut 5861.1 side 1 run 8: -0.0 -> over 44.0
+  35.0s k2 750.9 cut 5861.1 side 1 run 9: -0.0 -> over 44.0
+  35.0s k2 750.9 cut 5861.1 side 0 run 9: -0.0 -> over 44.0
+  k2 350.8 cut 6006.9 over 32.0; pieces fixed+free 10+72 10+72
+  k2 350.8 cut 6008.2 over 33.3; pieces fixed+free 11+73 10+70
+  k2 350.8 cut 6020.2 over 45.3; pieces fixed+free 12+74 10+68
+  k2 350.8 cut 6028.7 over 53.8; pieces fixed+free 14+70 10+70
+  k2 350.8 cut 6038.6 over 63.7; pieces fixed+free 16+73 10+65
+  k2 350.8 cut 6048.0 over 73.1; pieces fixed+free 11+66 10+70
+  4.2s k2 350.8 cut 6006.9 side 1 run 1: -0.0 -> over 32.0
+  4.2s k2 350.8 cut 6006.9 side 0 run 1: -0.0 -> over 32.0
+  8.4s k2 350.8 cut 6008.2 side 1 run 1: -0.0 -> over 33.3
+  8.4s k2 350.8 cut 6008.2 side 0 run 1: -0.0 -> over 33.3
+  12.6s k2 350.8 cut 6006.9 side 0 run 2: -0.0 -> over 32.0
+  12.6s k2 350.8 cut 6006.9 side 1 run 2: -0.0 -> over 32.0
+  16.8s k2 350.8 cut 6008.2 side 0 run 2: -0.0 -> over 33.3
+  16.8s k2 350.8 cut 6008.2 side 1 run 2: -0.0 -> over 33.3
+  21.0s k2 350.8 cut 6020.2 side 1 run 1: -0.0 -> over 45.3
+  21.0s k2 350.8 cut 6020.2 side 0 run 1: -0.0 -> over 45.3
+  25.2s k2 350.8 cut 6006.9 side 1 run 3: -0.0 -> over 32.0
+  25.3s k2 350.8 cut 6006.9 side 0 run 3: -0.0 -> over 32.0
+  29.5s k2 350.8 cut 6008.2 side 0 run 3: -0.0 -> over 33.3
+  29.5s k2 350.8 cut 6008.2 side 1 run 3: -0.0 -> over 33.3
+  33.7s k2 350.8 cut 6028.7 side 0 run 1: -13.8 -> over 40.0
+  33.7s k2 350.8 cut 6028.7 side 1 run 1: -0.0 -> over 40.0
+  35.0s k2 350.8 cut 6028.7 side 1 run 2: -0.0 -> over 40.0
+  35.0s k2 350.8 cut 6028.7 side 0 run 2: -0.0 -> over 40.0
+  k4 660.4 cut 6033.3 over 78.2; pieces fixed+free 8+27 8+27
+  k4 660.9 cut 6045.3 over 90.2; pieces fixed+free 8+28 8+26
+  k4 660.4 cut 6049.6 over 94.6; pieces fixed+free 5+31 8+22
+  k4 660.9 cut 6052.9 over 97.9; pieces fixed+free 8+23 8+31
+  k4 661.4 cut 6056.7 over 101.7; pieces fixed+free 8+31 8+23
+  k4 660.4 cut 6065.4 over 110.4; pieces fixed+free 6+21 8+31
+  4.2s k4 660.4 cut 6033.3 side 0 run 1: -13.8 -> over 64.4
+  4.2s k4 660.4 cut 6033.3 side 1 run 1: -13.8 -> over 50.6
+  8.4s k4 660.4 cut 6033.3 side 1 run 2: -6.0 -> over 44.6
+  8.5s k4 660.4 cut 6033.3 side 0 run 2: -4.8 -> over 39.8
+  12.7s k4 660.4 cut 6033.3 side 1 run 3: -3.6 -> over 36.2
+  12.8s k4 660.4 cut 6033.3 side 0 run 3: -0.2 -> over 36.1
+  16.9s k4 660.4 cut 6033.3 side 1 run 4: -0.0 -> over 36.1
+  17.1s k4 660.4 cut 6033.3 side 0 run 4: -0.0 -> over 36.0
+  21.1s k4 660.4 cut 6033.3 side 1 run 5: -0.0 -> over 36.0
+  21.3s k4 660.4 cut 6033.3 side 0 run 5: -0.0 -> over 36.0
+  25.3s k4 660.4 cut 6033.3 side 1 run 6: -0.0 -> over 36.0
+  25.6s k4 660.4 cut 6033.3 side 0 run 6: -0.0 -> over 36.0
+  29.5s k4 660.4 cut 6033.3 side 1 run 7: -0.0 -> over 36.0
+  29.8s k4 660.4 cut 6033.3 side 0 run 7: -0.0 -> over 36.0
+  33.7s k4 660.4 cut 6033.3 side 1 run 8: -0.0 -> over 36.0
+  34.0s k4 660.4 cut 6033.3 side 0 run 8: -0.0 -> over 36.0
+  35.0s k4 660.4 cut 6033.3 side 1 run 9: -0.0 -> over 36.0
+  35.0s k4 660.9 cut 6045.3 side 0 run 1: -13.8 -> over 76.4

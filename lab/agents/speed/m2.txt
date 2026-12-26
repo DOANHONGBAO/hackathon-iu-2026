@@ -1,0 +1,3 @@
+t=final p20         raw 83.73 diff +0.00 se 0.00 wins 0/20 |  cmp 85.17 diff +0.00 se 0.00 wins 0/20 |
+t=final re          raw 82.40 diff -1.33 se 0.35 wins 3/20 |  cmp 83.85 diff -1.31 se 0.31 wins 4/20 |
+t=final lite        raw 83.43 diff -0.30 se 0.29 wins 9/20 |  cmp 84.65 diff -0.52 se 0.40 wins 8/20 |

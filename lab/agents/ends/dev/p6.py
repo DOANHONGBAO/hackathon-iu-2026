@@ -1,0 +1,16 @@
+s=open('src/ends.rs',encoding='utf8').read()
+def r(a,b):
+    global s
+    assert a in s,a; s=s.replace(a,b,1)
+r("runs: [usize; 2], tag: String }\nimpl","runs: [usize; 2], /** runs without gain since the last gain */ dry: [usize; 2], tag: String }\nimpl")
+r("runs: [0; 2], tag","runs: [0; 2], dry: [0; 2], tag")
+r("g[x].length() + 5.0 * g[x].runs[s] as f32 + 0.1 * g[x].runs[1 - s] as f32","g[x].length() + dryc * g[x].dry[s] as f32 + 0.1 * g[x].runs[s] as f32")
+r("            if e.l < l1 { p.ends[s] = e; }","            if e.l < l1 - 0.3 { p.dry[s] = 0; } else { p.dry[s] += 1; }\n            if e.l < l1 { p.ends[s] = e; }")
+r("    let t0 = Instant::now();\n    let slice","    let dryc = env(\"DRY\", 10.0);\n    let t0 = Instant::now();\n    let slice")
+r("    c.truncate(np);","    let mut u: Vec<(f32, f32, usize)> = vec![]; // refined copies of the same block give the same cut\n    for x in c { if u.iter().all(|o| (o.0 - x.0).abs() > 0.5) { u.push(x); } }\n    let mut c = u;\n    c.truncate(np);")
+r("    let mut step = 6.0f32;","    let t: Vec<f32> = std::env::var(\"TUNEE\").unwrap_or(\"4,0.7,4,40\".into()).split(',').map(|x| x.parse().unwrap()).collect();\n    let (tries, min_step, fails) = (t[0] as usize, t[1], (t[2] as usize).min(fails));\n    let mut step = 6.0f32;")
+r("for _ in 0..4 {","for _ in 0..tries {")
+r("(step * 0.5).max(0.7)","(step * 0.5).max(min_step)")
+r("sc.iter_no_imprv_limit = 40;","sc.iter_no_imprv_limit = std::env::var(\"TUNEE\").ok().and_then(|v| v.split(',').nth(3).and_then(|x| x.parse().ok())).unwrap_or(40);")
+r("+ round, 4, (Instant","+ round, 99, (Instant")
+open('src/ends.rs','w',encoding='utf8',newline='\n').write(s)

@@ -1,0 +1,278 @@
+  k2 920.0 cut 6185.9 same false over 200.1; pieces fixed+free 10+35 4+23
+  k2 920.0 cut 6191.4 same false over 205.7; pieces fixed+free 10+36 4+22
+  k2 920.0 cut 6264.6 same false over 278.8; pieces fixed+free 5+24 10+32
+  k2 920.0 cut 6272.4 same false over 286.6; pieces fixed+free 4+20 10+35
+  k2 920.0 cut 6279.8 same false over 294.0; pieces fixed+free 4+20 10+35
+  k2 920.0 cut 6295.5 same false over 309.7; pieces fixed+free 4+20 10+35
+  k2 920.0 cut 6313.4 same false over 327.6; pieces fixed+free 17+24 4+22
+  k2 920.0 cut 6315.5 same false over 329.7; pieces fixed+free 3+19 10+35
+  k2 920.0 cut 6325.3 same false over 339.6; pieces fixed+free 3+22 10+32
+  k2 920.0 cut 6337.1 same false over 351.3; pieces fixed+free 17+25 4+21
+SHORTEN pieces 27 by 7.95 in 10 steps 0.09s
+  0.1s k2 920.0 cut 6185.9 side 1 run 1 kind 2: -8.0 -> over 192.2
+SHORTEN pieces 26 by 32.81 in 14 steps 0.19s
+  0.2s k2 920.0 cut 6191.4 side 1 run 1 kind 2: -32.8 -> over 172.9
+SHORTEN pieces 46 by 9.15 in 10 steps 0.31s
+  0.3s k2 920.0 cut 6191.4 side 0 run 1 kind 2: -9.1 -> over 163.7
+SHORTEN pieces 45 by 14.01 in 12 steps 0.40s
+  0.4s k2 920.0 cut 6185.9 side 0 run 1 kind 2: -14.0 -> over 178.2
+SHORTEN pieces 27 by 7.16 in 14 steps 0.05s
+SHORTEN pieces 46 by 7.35 in 12 steps 0.27s
+SHORTEN pieces 45 by 0.24 in 6 steps 0.10s
+SHORTEN pieces 26 by 20.41 in 14 steps 0.06s
+  7.6s k2 920.0 cut 6191.4 side 0 run 2 kind 0: -13.4 -> over 150.4
+SHORTEN pieces 27 by 4.39 in 12 steps 0.06s
+SHORTEN pieces 46 by 8.44 in 8 steps 0.17s
+  8.3s k2 920.0 cut 6185.9 side 0 run 2 kind 0: -0.2 -> over 177.9
+  8.9s k2 920.0 cut 6191.4 side 1 run 2 kind 0: -92.4 -> over 58.0
+SHORTEN pieces 26 by 0.01 in 5 steps 0.03s
+SHORTEN pieces 45 by 2.97 in 10 steps 0.24s
+SHORTEN pieces 26 by 4.46 in 7 steps 0.03s
+  10.9s k2 920.0 cut 6185.9 side 1 run 2 kind 0: -107.5 -> over 70.5
+SHORTEN pieces 45 by 4.15 in 13 steps 0.25s
+SHORTEN pieces 27 by 5.85 in 11 steps 0.06s
+SHORTEN pieces 27 by 1.11 in 6 steps 0.03s
+SHORTEN pieces 26 by 6.52 in 9 steps 0.03s
+SHORTEN pieces 46 by 5.81 in 9 steps 0.22s
+SHORTEN pieces 45 by 5.39 in 8 steps 0.13s
+SHORTEN pieces 27 by 4.03 in 9 steps 0.03s
+SHORTEN pieces 26 by 7.89 in 9 steps 0.04s
+SHORTEN pieces 27 by 4.33 in 6 steps 0.02s
+SHORTEN pieces 45 by 4.77 in 7 steps 0.11s
+SHORTEN pieces 27 by 7.01 in 6 steps 0.05s
+SHORTEN pieces 27 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 26 by 2.87 in 7 steps 0.03s
+SHORTEN pieces 45 by 0.07 in 6 steps 0.10s
+SHORTEN pieces 27 by 6.13 in 11 steps 0.07s
+SHORTEN pieces 27 by 4.45 in 6 steps 0.04s
+SHORTEN pieces 27 by 4.16 in 10 steps 0.04s
+SHORTEN pieces 46 by 0.75 in 7 steps 0.12s
+SHORTEN pieces 26 by 9.49 in 8 steps 0.04s
+SHORTEN pieces 46 by 4.81 in 10 steps 0.26s
+SHORTEN pieces 46 by 4.72 in 8 steps 0.19s
+HOPS 14 separated 5 better 4 in 10.8s
+  18.4s k2 920.0 cut 6191.4 side 0 run 3 kind 1: -1.3 -> over 56.8
+SHORTEN pieces 26 by 0.00 in 4 steps 0.01s
+HOPS 13 separated 5 better 4 in 10.8s
+  19.1s k2 920.0 cut 6185.9 side 0 run 3 kind 1: -5.9 -> over 64.6
+SHORTEN pieces 45 by 3.65 in 9 steps 0.17s
+HOPS 21 separated 7 better 4 in 10.8s
+  19.7s k2 920.0 cut 6191.4 side 1 run 3 kind 1: -6.5 -> over 50.2
+SHORTEN pieces 26 by 6.32 in 8 steps 0.04s
+SHORTEN pieces 27 by 5.48 in 11 steps 0.06s
+SHORTEN pieces 27 by 1.36 in 6 steps 0.04s
+SHORTEN pieces 26 by 13.78 in 9 steps 0.08s
+SHORTEN pieces 27 by 0.01 in 5 steps 0.04s
+HOPS 29 separated 12 better 7 in 10.8s
+  21.7s k2 920.0 cut 6185.9 side 1 run 3 kind 1: -6.5 -> over 58.1
+SHORTEN pieces 27 by 5.31 in 9 steps 0.07s
+SHORTEN pieces 27 by 6.52 in 8 steps 0.08s
+SHORTEN pieces 26 by 4.26 in 8 steps 0.07s
+SHORTEN pieces 27 by 1.03 in 6 steps 0.04s
+SHORTEN pieces 27 by 2.69 in 7 steps 0.04s
+SHORTEN pieces 45 by 1.68 in 6 steps 0.14s
+SHORTEN pieces 26 by 5.53 in 7 steps 0.07s
+SHORTEN pieces 26 by 0.00 in 4 steps 0.04s
+SHORTEN pieces 45 by 1.41 in 7 steps 0.22s
+SHORTEN pieces 27 by 0.97 in 7 steps 0.04s
+SHORTEN pieces 45 by 0.02 in 5 steps 0.14s
+SHORTEN pieces 27 by 9.08 in 10 steps 0.06s
+SHORTEN pieces 27 by 5.56 in 8 steps 0.04s
+SHORTEN pieces 27 by 4.63 in 6 steps 0.03s
+SHORTEN pieces 27 by 4.98 in 6 steps 0.02s
+SHORTEN pieces 27 by 1.86 in 7 steps 0.03s
+SHORTEN pieces 27 by 4.21 in 7 steps 0.03s
+SHORTEN pieces 27 by 5.02 in 7 steps 0.04s
+SHORTEN pieces 27 by 4.39 in 6 steps 0.04s
+SHORTEN pieces 45 by 0.63 in 6 steps 0.22s
+SHORTEN pieces 27 by 0.08 in 5 steps 0.04s
+SHORTEN pieces 27 by 5.64 in 12 steps 0.09s
+SHORTEN pieces 27 by 1.13 in 6 steps 0.03s
+SHORTEN pieces 26 by 3.17 in 7 steps 0.06s
+HOPS 7 separated 0 better 0 in 10.8s
+  29.2s k2 920.0 cut 6191.4 side 0 run 4 kind 1: -0.0 -> over 50.2
+SHORTEN pieces 27 by 3.83 in 11 steps 0.06s
+HOPS 12 separated 5 better 2 in 10.8s
+  29.9s k2 920.0 cut 6185.9 side 0 run 4 kind 1: -0.1 -> over 58.0
+SHORTEN pieces 27 by 3.98 in 8 steps 0.05s
+SHORTEN pieces 46 by 2.56 in 8 steps 0.27s
+HOPS 21 separated 6 better 3 in 10.8s
+  30.5s k2 920.0 cut 6191.4 side 1 run 4 kind 1: -10.7 -> over 39.5
+SHORTEN pieces 27 by 1.84 in 6 steps 0.03s
+SHORTEN pieces 27 by 0.19 in 5 steps 0.07s
+SHORTEN pieces 27 by 1.69 in 5 steps 0.03s
+SHORTEN pieces 27 by 8.75 in 6 steps 0.06s
+SHORTEN pieces 27 by 1.81 in 9 steps 0.06s
+SHORTEN pieces 27 by 7.05 in 8 steps 0.05s
+HOPS 41 separated 24 better 7 in 10.8s
+  32.5s k2 920.0 cut 6185.9 side 1 run 4 kind 1: -1.4 -> over 56.6
+SHORTEN pieces 45 by 5.89 in 10 steps 0.26s
+SHORTEN pieces 27 by 8.47 in 8 steps 0.10s
+SHORTEN pieces 27 by 4.01 in 7 steps 0.05s
+SHORTEN pieces 27 by 5.65 in 6 steps 0.03s
+SHORTEN pieces 27 by 2.00 in 8 steps 0.09s
+SHORTEN pieces 27 by 6.40 in 7 steps 0.08s
+SHORTEN pieces 27 by 9.44 in 13 steps 0.14s
+SHORTEN pieces 27 by 5.65 in 7 steps 0.06s
+SHORTEN pieces 27 by 7.76 in 6 steps 0.07s
+SHORTEN pieces 45 by 5.00 in 9 steps 0.17s
+SHORTEN pieces 27 by 4.39 in 11 steps 0.10s
+SHORTEN pieces 45 by 2.58 in 6 steps 0.14s
+SHORTEN pieces 27 by 0.85 in 7 steps 0.05s
+SHORTEN pieces 46 by 3.95 in 10 steps 0.32s
+SHORTEN pieces 27 by 5.90 in 7 steps 0.04s
+SHORTEN pieces 46 by 6.92 in 8 steps 0.27s
+SHORTEN pieces 26 by 1.04 in 6 steps 0.05s
+SHORTEN pieces 27 by 1.83 in 7 steps 0.07s
+SHORTEN pieces 26 by 0.66 in 7 steps 0.06s
+SHORTEN pieces 26 by 1.64 in 6 steps 0.05s
+SHORTEN pieces 27 by 6.79 in 8 steps 0.05s
+SHORTEN pieces 27 by 3.99 in 5 steps 0.05s
+HOPS 10 separated 3 better 1 in 10.8s
+  40.0s k2 920.0 cut 6191.4 side 0 run 5 kind 1: -0.1 -> over 39.4
+SHORTEN pieces 46 by 4.78 in 9 steps 0.24s
+HOPS 12 separated 3 better 0 in 10.8s
+  40.7s k2 920.0 cut 6185.9 side 0 run 5 kind 1: -0.0 -> over 56.6
+SHORTEN pieces 27 by 6.10 in 9 steps 0.04s
+SHORTEN pieces 27 by 4.70 in 14 steps 0.08s
+HOPS 10 separated 3 better 0 in 10.8s
+  41.3s k2 920.0 cut 6191.4 side 1 run 5 kind 1: -0.0 -> over 39.4
+SHORTEN pieces 26 by 3.33 in 7 steps 0.06s
+SHORTEN pieces 26 by 6.29 in 9 steps 0.07s
+SHORTEN pieces 26 by 6.32 in 7 steps 0.06s
+HOPS 25 separated 16 better 3 in 10.8s
+  43.3s k2 920.0 cut 6185.9 side 1 run 5 kind 1: -3.3 -> over 53.3
+SHORTEN pieces 45 by 3.18 in 8 steps 0.20s
+SHORTEN pieces 27 by 4.17 in 8 steps 0.04s
+SHORTEN pieces 26 by 1.84 in 6 steps 0.05s
+SHORTEN pieces 26 by 0.07 in 5 steps 0.02s
+SHORTEN pieces 27 by 5.14 in 9 steps 0.05s
+SHORTEN pieces 26 by 0.00 in 5 steps 0.03s
+SHORTEN pieces 45 by 0.94 in 7 steps 0.16s
+SHORTEN pieces 45 by 0.85 in 7 steps 0.45s
+SHORTEN pieces 26 by 0.00 in 5 steps 0.03s
+SHORTEN pieces 27 by 2.87 in 8 steps 0.04s
+SHORTEN pieces 27 by 6.53 in 8 steps 0.05s
+SHORTEN pieces 27 by 1.05 in 7 steps 0.06s
+SHORTEN pieces 46 by 3.05 in 8 steps 0.70s
+HOPS 6 separated 2 better 1 in 10.8s
+  50.8s k2 920.0 cut 6191.4 side 0 run 6 kind 1: -0.9 -> over 38.5
+HOPS 7 separated 3 better 0 in 10.8s
+  51.5s k2 920.0 cut 6185.9 side 0 run 6 kind 1: -0.0 -> over 53.3
+SHORTEN pieces 27 by 1.99 in 6 steps 0.03s
+HOPS 19 separated 7 better 0 in 10.8s
+  52.1s k2 920.0 cut 6191.4 side 1 run 6 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 26 by 7.98 in 7 steps 0.07s
+SHORTEN pieces 27 by 4.00 in 9 steps 0.05s
+SHORTEN pieces 27 by 5.99 in 6 steps 0.03s
+HOPS 22 separated 8 better 4 in 10.8s
+  54.1s k2 920.0 cut 6185.9 side 1 run 6 kind 1: -0.5 -> over 52.9
+SHORTEN pieces 27 by 0.07 in 6 steps 0.03s
+SHORTEN pieces 26 by 0.08 in 6 steps 0.04s
+SHORTEN pieces 27 by 0.05 in 5 steps 0.02s
+SHORTEN pieces 26 by 3.08 in 6 steps 0.04s
+SHORTEN pieces 27 by 0.00 in 5 steps 0.05s
+SHORTEN pieces 27 by 0.06 in 6 steps 0.03s
+SHORTEN pieces 45 by 0.00 in 5 steps 0.15s
+SHORTEN pieces 26 by 3.49 in 6 steps 0.07s
+SHORTEN pieces 26 by 6.02 in 7 steps 0.08s
+SHORTEN pieces 26 by 1.05 in 5 steps 0.05s
+SHORTEN pieces 26 by 1.32 in 6 steps 0.07s
+SHORTEN pieces 27 by 2.91 in 8 steps 0.07s
+SHORTEN pieces 27 by 7.45 in 8 steps 0.06s
+SHORTEN pieces 27 by 0.06 in 5 steps 0.04s
+SHORTEN pieces 27 by 8.33 in 6 steps 0.08s
+SHORTEN pieces 26 by 3.97 in 7 steps 0.08s
+SHORTEN pieces 46 by 2.59 in 2 steps 0.07s
+HOPS 5 separated 1 better 0 in 10.8s
+  61.6s k2 920.0 cut 6191.4 side 0 run 7 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 27 by 0.05 in 5 steps 0.02s
+  62.3s k2 920.0 cut 6185.9 side 0 run 7 kind 0: -0.0 -> over 52.9
+SHORTEN pieces 27 by 1.73 in 7 steps 0.02s
+SHORTEN pieces 26 by 0.00 in 5 steps 0.03s
+SHORTEN pieces 26 by 0.00 in 5 steps 0.03s
+HOPS 20 separated 10 better 0 in 10.8s
+  62.9s k2 920.0 cut 6191.4 side 1 run 7 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 27 by 6.70 in 9 steps 0.04s
+SHORTEN pieces 27 by 2.49 in 7 steps 0.02s
+SHORTEN pieces 27 by 7.74 in 8 steps 0.03s
+SHORTEN pieces 46 by 4.19 in 9 steps 0.26s
+SHORTEN pieces 27 by 0.26 in 6 steps 0.02s
+SHORTEN pieces 45 by 0.02 in 5 steps 0.07s
+SHORTEN pieces 27 by 1.07 in 6 steps 0.03s
+SHORTEN pieces 27 by 0.23 in 6 steps 0.03s
+SHORTEN pieces 27 by 2.34 in 6 steps 0.04s
+SHORTEN pieces 26 by 0.00 in 4 steps 0.03s
+HOPS 29 separated 17 better 5 in 10.8s
+  64.9s k2 920.0 cut 6185.9 side 1 run 7 kind 1: -0.4 -> over 52.4
+SHORTEN pieces 27 by 1.37 in 5 steps 0.05s
+  65.7s k2 920.0 cut 6191.4 side 1 run 8 kind 0: -0.0 -> over 38.5
+SHORTEN pieces 27 by 5.53 in 9 steps 0.04s
+SHORTEN pieces 27 by 3.51 in 7 steps 0.03s
+SHORTEN pieces 27 by 6.87 in 5 steps 0.03s
+SHORTEN pieces 26 by 5.05 in 7 steps 0.05s
+SHORTEN pieces 27 by 9.54 in 9 steps 0.05s
+SHORTEN pieces 45 by 0.56 in 6 steps 0.12s
+SHORTEN pieces 27 by 6.90 in 6 steps 0.05s
+SHORTEN pieces 46 by 2.03 in 8 steps 0.14s
+SHORTEN pieces 27 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 45 by 1.09 in 7 steps 0.11s
+HOPS 15 separated 2 better 0 in 10.8s
+  72.4s k2 920.0 cut 6191.4 side 0 run 8 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 46 by 4.20 in 7 steps 0.11s
+HOPS 9 separated 3 better 1 in 10.8s
+  73.1s k2 920.0 cut 6185.9 side 0 run 8 kind 1: -0.0 -> over 52.4
+SHORTEN pieces 26 by 2.42 in 6 steps 0.03s
+SHORTEN pieces 45 by 4.96 in 7 steps 0.12s
+SHORTEN pieces 26 by 2.55 in 6 steps 0.05s
+SHORTEN pieces 27 by 7.91 in 2 steps 0.02s
+HOPS 26 separated 8 better 2 in 10.8s
+  75.7s k2 920.0 cut 6185.9 side 1 run 8 kind 1: -0.2 -> over 52.2
+SHORTEN pieces 45 by 4.43 in 7 steps 0.27s
+SHORTEN pieces 27 by 4.53 in 7 steps 0.03s
+HOPS 16 separated 3 better 0 in 10.8s
+  76.5s k2 920.0 cut 6191.4 side 1 run 9 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 46 by 0.62 in 6 steps 0.10s
+SHORTEN pieces 27 by 2.69 in 5 steps 0.02s
+SHORTEN pieces 27 by 1.00 in 8 steps 0.02s
+SHORTEN pieces 26 by 1.72 in 9 steps 0.07s
+SHORTEN pieces 27 by 1.99 in 5 steps 0.03s
+SHORTEN pieces 27 by 5.90 in 9 steps 0.04s
+SHORTEN pieces 27 by 0.03 in 6 steps 0.04s
+SHORTEN pieces 27 by 6.52 in 8 steps 0.07s
+SHORTEN pieces 27 by 1.12 in 6 steps 0.03s
+SHORTEN pieces 27 by 4.34 in 7 steps 0.04s
+SHORTEN pieces 27 by 4.07 in 8 steps 0.03s
+SHORTEN pieces 27 by 10.04 in 10 steps 0.05s
+SHORTEN pieces 27 by 2.46 in 8 steps 0.05s
+HOPS 10 separated 2 better 0 in 10.8s
+  83.3s k2 920.0 cut 6191.4 side 0 run 9 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 26 by 0.18 in 5 steps 0.03s
+HOPS 11 separated 2 better 0 in 10.8s
+  83.9s k2 920.0 cut 6185.9 side 0 run 9 kind 1: -0.0 -> over 52.2
+SHORTEN pieces 27 by 4.51 in 9 steps 0.04s
+SHORTEN pieces 26 by 6.20 in 7 steps 0.05s
+SHORTEN pieces 45 by 1.65 in 12 steps 0.56s
+SHORTEN pieces 27 by 2.39 in 6 steps 0.04s
+SHORTEN pieces 45 by 5.77 in 9 steps 0.57s
+SHORTEN pieces 27 by 4.06 in 8 steps 0.06s
+HOPS 31 separated 15 better 4 in 10.8s
+  86.5s k2 920.0 cut 6185.9 side 1 run 9 kind 1: -0.4 -> over 51.8
+SHORTEN pieces 26 by 4.88 in 7 steps 0.05s
+SHORTEN pieces 27 by 0.60 in 7 steps 0.03s
+SHORTEN pieces 27 by 4.92 in 8 steps 0.04s
+HOPS 18 separated 4 better 0 in 10.8s
+  87.3s k2 920.0 cut 6191.4 side 1 run 10 kind 1: -0.0 -> over 38.5
+SHORTEN pieces 27 by 3.33 in 8 steps 0.03s
+SHORTEN pieces 27 by 0.65 in 5 steps 0.07s
+SHORTEN pieces 45 by 0.55 in 7 steps 0.35s
+SHORTEN pieces 46 by 0.01 in 5 steps 0.16s
+HOPS 9 separated 4 better 0 in 3.5s
+  90.0s k2 920.0 cut 6185.9 side 1 run 10 kind 1: -0.0 -> over 51.8
+  90.0s k2 920.0 cut 6191.4 side 0 run 10 kind 0: -0.0 -> over 38.5
+HOPS 5 separated 0 better 0 in 2.7s
+  90.0s k2 920.0 cut 6191.4 side 1 run 11 kind 1: -0.0 -> over 38.5
+HOPS 5 separated 3 better 2 in 6.1s
+  90.0s k2 920.0 cut 6185.9 side 0 run 10 kind 1: -0.1 -> over 51.7
+  COST 44.4
+{"dens":87.90134583346591,"file":"set_000438.json","k":2,"l":5985.767537994384,"margin":0.1,"method":"caps","n":13,"nv":null,"ok":false,"sec":90.0116195678711,"seed":1}

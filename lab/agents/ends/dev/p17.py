@@ -1,0 +1,16 @@
+s=open('src/compact.rs',encoding='utf8').read()
+def r(a,b,c=1):
+    global s
+    assert a in s,a; s=s.replace(a,b,c)
+r("let reach = 4.0 * tr + 1.0;","let reach = if self.apart < f64::MAX { rmul() } else { 4.0 } * tr + 1.0;")
+r("fn ltol()","fn rmul() -> f64 { std::env::var(\"RMUL\").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0) }\nfn ltol()")
+r("    let mut half =","    let half =")
+open('src/compact.rs','w',encoding='utf8',newline='\n').write(s)
+s=open('src/ends.rs',encoding='utf8').read()
+r("(g[x].ends[s].clone(), if g[x].runs[s] <= 1 || g[x].dry[s] % 4 == 3 { 0 } else { 1 })","(g[x].ends[s].clone(), if g[x].runs[s] == 0 { 2 } else if g[x].runs[s] == 1 || g[x].dry[s] % 4 == 3 { 0 } else { 1 })")
+r("                // first squeeze step by step, then hop from one local optimum to the next\n","                // compact all plans as they are; then squeeze the best step by step, then hop from one local optimum to the next\n")
+r("if kind == 1 { hop(","if kind == 2 { let mut e = e; compact_end(inst, &mut e, 8.0, &|| Instant::now() >= end); e } else if kind == 1 { hop(")
+r('env("NPLAN", 6.0)','env("NPLAN", 12.0)'); r('env("BONUS", 10.0)','env("BONUS", 20.0)')
+r("- bonus * g[x].runs.iter().filter(|r| **r == 0).count() as f32","- bonus * g[x].runs.iter().map(|r| match r { 0 => 1.0, 1 => 0.4, _ => 0.0 }).sum::<f32>()")
+r("let tr: f64 = std::env::var","let tr: f64 = std::env::var")
+open('src/ends.rs','w',encoding='utf8',newline='\n').write(s)

@@ -1,0 +1,61 @@
+  k2 350.8 cut 6006.9 same false over 42.7; pieces fixed+free 10+72 10+72
+  k2 350.8 cut 6008.2 same false over 44.1; pieces fixed+free 11+73 10+70
+  k2 350.8 cut 6020.2 same false over 56.0; pieces fixed+free 12+74 10+68
+  k2 350.8 cut 6028.7 same false over 64.6; pieces fixed+free 14+70 10+70
+  k2 350.8 cut 6038.6 same false over 74.4; pieces fixed+free 16+68 10+70
+  k2 350.8 cut 6048.0 same false over 83.9; pieces fixed+free 11+69 10+67
+  k2 350.8 cut 6056.1 same false over 92.0; pieces fixed+free 13+72 10+62
+  k2 350.8 cut 6061.4 same false over 97.2; pieces fixed+free 13+64 10+70
+  k2 350.8 cut 6068.7 same false over 104.5; pieces fixed+free 15+58 18+60
+  k2 350.8 cut 6070.3 same false over 106.2; pieces fixed+free 12+71 10+60
+  k2 350.8 cut 6074.5 same false over 110.3; pieces fixed+free 17+61 16+57
+  k2 350.8 cut 6081.3 same false over 117.1; pieces fixed+free 15+58 10+70
+SHORTEN pieces 82 by 5.75 in 8 steps 2.04s
+  2.1s k2 350.8 cut 6006.9 side 0 run 1 kind 2: -5.8 -> over 37.0
+SHORTEN pieces 84 by 2.28 in 8 steps 2.34s
+  2.4s k2 350.8 cut 6008.2 side 0 run 1 kind 2: -2.3 -> over 41.8
+SHORTEN pieces 80 by 6.68 in 9 steps 1.72s
+  4.1s k2 350.8 cut 6008.2 side 1 run 1 kind 2: -6.7 -> over 35.1
+SHORTEN pieces 86 by 0.32 in 6 steps 0.66s
+  4.7s k2 350.8 cut 6020.2 side 0 run 1 kind 2: -0.3 -> over 55.7
+SHORTEN pieces 82 by 2.21 in 9 steps 2.98s
+  5.0s k2 350.8 cut 6006.9 side 1 run 1 kind 2: -2.2 -> over 34.8
+SHORTEN pieces 84 by 0.00 in 0 steps 0.00s
+  9.6s k2 350.8 cut 6008.2 side 0 run 2 kind 0: -0.0 -> over 35.1
+SHORTEN pieces 82 by 0.00 in 0 steps 0.00s
+  9.9s k2 350.8 cut 6006.9 side 0 run 2 kind 0: -0.0 -> over 34.8
+SHORTEN pieces 84 by 22.75 in 8 steps 2.11s
+  11.7s k2 350.8 cut 6028.7 side 0 run 1 kind 2: -22.7 -> over 41.8
+SHORTEN pieces 80 by 6.68 in 9 steps 1.58s
+  13.3s k2 350.8 cut 6028.7 side 1 run 1 kind 2: -6.7 -> over 35.1
+SHORTEN pieces 82 by 0.00 in 0 steps 0.00s
+  14.7s k2 350.8 cut 6006.9 side 1 run 2 kind 0: -0.0 -> over 34.8
+SHORTEN pieces 84 by 0.00 in 0 steps 0.00s
+  18.1s k2 350.8 cut 6028.7 side 0 run 2 kind 0: -0.0 -> over 35.1
+SHORTEN pieces 80 by 0.00 in 0 steps 0.00s
+  19.5s k2 350.8 cut 6008.2 side 1 run 2 kind 0: -0.0 -> over 35.1
+SHORTEN pieces 78 by 6.68 in 9 steps 1.57s
+  21.1s k2 350.8 cut 6020.2 side 1 run 1 kind 2: -6.7 -> over 49.0
+SHORTEN pieces 80 by 0.00 in 0 steps 0.00s
+  22.9s k2 350.8 cut 6028.7 side 1 run 2 kind 0: -0.0 -> over 35.1
+SHORTEN pieces 84 by 31.64 in 11 steps 2.63s
+  25.5s k2 350.8 cut 6038.6 side 0 run 1 kind 2: -31.6 -> over 42.8
+SHORTEN pieces 86 by 0.00 in 0 steps 0.00s
+  25.9s k2 350.8 cut 6020.2 side 0 run 2 kind 0: -0.0 -> over 49.0
+SHORTEN pieces 80 by 6.68 in 9 steps 1.60s
+  27.1s k2 350.8 cut 6038.6 side 1 run 1 kind 2: -6.7 -> over 36.1
+SHORTEN pieces 84 by 0.00 in 0 steps 0.00s
+  30.7s k2 350.8 cut 6038.6 side 0 run 2 kind 0: -0.0 -> over 36.1
+SHORTEN pieces 80 by 0.00 in 0 steps 0.00s
+  31.9s k2 350.8 cut 6038.6 side 1 run 2 kind 0: -0.0 -> over 36.1
+SHORTEN pieces 80 by 28.22 in 8 steps 1.00s
+  32.9s k2 350.8 cut 6048.0 side 0 run 1 kind 2: -28.2 -> over 55.7
+SHORTEN pieces 78 by 0.00 in 0 steps 0.00s
+  35.5s k2 350.8 cut 6020.2 side 1 run 2 kind 0: -0.0 -> over 49.0
+SHORTEN pieces 77 by 14.51 in 12 steps 2.87s
+  35.8s k2 350.8 cut 6048.0 side 1 run 1 kind 2: -14.5 -> over 41.2
+SHORTEN pieces 77 by 0.00 in 0 steps 0.00s
+  40.0s k2 350.8 cut 6048.0 side 1 run 2 kind 0: -0.0 -> over 41.2
+SHORTEN pieces 80 by 0.00 in 0 steps 0.00s
+  40.0s k2 350.8 cut 6048.0 side 0 run 2 kind 0: -0.0 -> over 41.2
+  COST 35.9

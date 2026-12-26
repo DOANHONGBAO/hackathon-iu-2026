@@ -1,0 +1,14 @@
+000994 rows for 16: 000994 n 16 rows 4 types [1] free width 1314.5 leftover 0 needs 87.09 instead of 88.38 rest: sets 16 block 89.38 ['ends n=16 spare 1.89%', '14 mm too long'] leftover strips not placed 0 RESULT 000994 seed 1 complete sets 16 score 88.38 valid True gap 1.0104 [] 
+000994 usual "n":16 block 90.26% "valid": true
+000719 rows for 28: 000719 n 28 rows 8 types [11] free width 1194.8 leftover 0 needs 83.27 instead of 85.67 rest: sets 29 block 87.32 ['ends n=29 spare 0.75%', '10 mm too long'] leftover strips not placed 0 RESULT 000719 seed 1 complete sets 28 score 85.67 valid True gap 1.0018 [] 
+000719 usual "n":28 block  "valid": true
+000621 rows for 17: 000621 n 17 rows 5 types [0, 7] free width 1315.1 leftover 0 needs 84.24 instead of 85.32 rest: sets 17 block 87.17 ['ends n=17 spare 1.68%', '16 mm too long'] leftover strips not placed 0 RESULT 000621 seed 1 complete sets 17 score 85.32 valid True gap 1.0020 [] 
+000621 usual "n":17 block 87.38% "valid": true
+000814 usual "n":8 block 86.09% "valid": true
+000814 rows for 8: 000814 n 8 rows 3 types [0, 4] free width 1385.0 leftover 0 needs 77.95 instead of 78.80 rest: sets 8 block 85.10 [] leftover strips not placed 0 RESULT 000814 seed 1 complete sets 8 score 78.80 valid True gap 1.0100 [] 
+000874 usual "n":29 block 91.11% "valid": true
+000874 rows for 28: 000874 n 28 rows 12 types [2, 8, 9, 11] free width 1306.4 leftover 1 needs 85.70 instead of 86.38 rest: sets 29 block 91.25 ['ends n=29 spare 1.30%', '6 mm too long'] leftover strips not placed 0 RESULT 000874 seed 1 complete sets 28 score 86.38 valid True gap 1.0056 [] 
+000932 usual "n":18 block 86.93% "valid": true
+000932 rows for 19: 000932 n 19 rows 3 types [1] free width 1374.9 leftover 0 needs 86.48 instead of 87.02 rest: sets 18 block 86.24 [] leftover strips not placed 0 RESULT 000932 seed 1 complete sets 18 score 82.44 valid True gap 1.0109 [] 
+000219 usual "n":19 block 86.78% "valid": true
+000219 rows for 19: 000219 n 19 rows 3 types [6] free width 1370.4 leftover 0 needs 85.11 instead of 85.62 rest: sets 19 block 88.46 [] leftover strips not placed 0 RESULT 000219 seed 1 complete sets 19 score 85.62 valid True gap 1.0100 [] 

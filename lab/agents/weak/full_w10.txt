@@ -1,0 +1,2 @@
+set_000532 w10 "n":22 best 88.18% "valid": true n=22 (exact tiling),
+set_000236 w10 "n":30 best 86.17% "valid": true n=30 (exact tiling),

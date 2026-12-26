@@ -1,0 +1,2 @@
+symco --sym --coarse 0,90,180,270
+symcocmp --sym --coarse 0,90,180,270 --compact

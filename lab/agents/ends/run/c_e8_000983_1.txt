@@ -1,0 +1,43 @@
+  k2 750.9 cut 5861.1 same false over 228.0; pieces fixed+free 7+34 27+36
+  k2 750.9 cut 5868.3 same false over 235.2; pieces fixed+free 7+38 27+32
+  k2 750.9 cut 5884.4 same false over 251.3; pieces fixed+free 9+40 27+28
+  k2 750.9 cut 5893.5 same false over 260.4; pieces fixed+free 9+31 27+37
+  k2 750.9 cut 5919.6 same false over 286.5; pieces fixed+free 22+22 8+47
+  k2 750.9 cut 5940.7 same false over 307.6; pieces fixed+free 20+32 8+36
+SHORTEN pieces 45 by 7.44 in 4 steps 1.26s
+  4.8s k2 750.9 cut 5868.3 side 0 run 1 kind 0: -115.4 -> over 119.8
+SHORTEN pieces 41 by 0.00 in 0 steps 0.00s
+  4.8s k2 750.9 cut 5861.1 side 0 run 1 kind 0: -131.9 -> over 96.1
+SHORTEN pieces 63 by 0.00 in 0 steps 0.00s
+  9.6s k2 750.9 cut 5861.1 side 1 run 1 kind 0: -23.9 -> over 72.1
+SHORTEN pieces 59 by 1.25 in 1 steps 0.40s
+  9.9s k2 750.9 cut 5868.3 side 1 run 1 kind 0: -61.2 -> over 58.6
+SHORTEN pieces 45 by 0.00 in 5 steps 0.44s
+SHORTEN pieces 41 by 3.44 in 2 steps 0.63s
+  14.7s k2 750.9 cut 5861.1 side 0 run 2 kind 0: -9.4 -> over 62.7
+SHORTEN pieces 45 by 0.00 in 0 steps 0.00s
+  14.7s k2 750.9 cut 5868.3 side 0 run 2 kind 0: -6.9 -> over 51.7
+SHORTEN pieces 45 by 6.80 in 6 steps 1.01s
+SHORTEN pieces 59 by 1.65 in 6 steps 0.79s
+  19.5s k2 750.9 cut 5868.3 side 1 run 2 kind 0: -1.7 -> over 50.0
+  19.5s k2 750.9 cut 5868.3 side 0 run 3 kind 0: -6.8 -> over 43.3
+SHORTEN pieces 45 by 0.00 in 5 steps 0.47s
+  24.3s k2 750.9 cut 5868.3 side 0 run 4 kind 0: -0.0 -> over 43.3
+SHORTEN pieces 59 by 5.50 in 1 steps 0.37s
+  24.6s k2 750.9 cut 5868.3 side 1 run 3 kind 0: -11.5 -> over 31.8
+SHORTEN pieces 45 by 6.00 in 6 steps 0.73s
+SHORTEN pieces 59 by 0.69 in 8 steps 0.79s
+  29.1s k2 750.9 cut 5868.3 side 0 run 5 kind 1: -0.0 -> over 31.8
+  29.4s k2 750.9 cut 5868.3 side 1 run 4 kind 0: -0.7 -> over 31.1
+SHORTEN pieces 45 by 7.48 in 10 steps 1.28s
+SHORTEN pieces 59 by 0.24 in 8 steps 0.72s
+  33.9s k2 750.9 cut 5868.3 side 0 run 6 kind 2: -0.0 -> over 31.1
+  34.2s k2 750.9 cut 5868.3 side 1 run 5 kind 0: -0.2 -> over 30.8
+  36.8s k2 750.9 cut 5868.3 side 1 run 6 kind 1: -0.0 -> over 30.8
+SHORTEN pieces 45 by 0.00 in 0 steps 0.00s
+  38.7s k2 750.9 cut 5868.3 side 0 run 7 kind 0: -0.0 -> over 30.8
+SHORTEN pieces 63 by 0.00 in 0 steps 0.00s
+  40.0s k2 750.9 cut 5861.1 side 1 run 2 kind 0: -0.0 -> over 62.7
+SHORTEN pieces 59 by 0.00 in 0 steps 0.00s
+  40.0s k2 750.9 cut 5868.3 side 1 run 7 kind 2: -0.0 -> over 30.8
+  COST 31.9

@@ -1,0 +1,6 @@
+COMPACT k4 parts 740 start viol 0.0095 density 82.636 -> 82.640 in 1 steps 4.91s
+COMPACT k4 parts 740 start viol 0.0096 density 81.563 -> 82.245 in 1 steps 5.63s
+COMPACT k4 parts 740 start viol 0.0099 density 83.906 -> 84.210 in 1 steps 2.54s
+COMPACT k4 parts 740 start viol 0.0099 density 79.487 -> 79.993 in 1 steps 2.97s
+COMPACT k4 parts 740 start viol 0.0002 density 84.210 -> 84.237 in 1 steps 3.08s
+COMPACT k4 parts 740 start viol 0.0002 density 84.210 -> 84.237 in 1 steps 3.10s

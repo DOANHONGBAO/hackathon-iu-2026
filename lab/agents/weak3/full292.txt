@@ -1,0 +1,4 @@
+000810 2 O "n":24 "util":0.8578106280893333  best 89.73% starts 54 hops 53 gained 26 "valid": true "mingap": 1.0147170861275037  spare 1.28%,-31 mm too long,spare 0.28%,23 mm too long,spare 0.42%,20 mm too long,
+000810 2 N "n":24 "util":0.8578106280893333  best 89.19% starts 54 hops 153 gained 17 "valid": true "mingap": 1.0142345893124736  
+000532 2 O "n":22 "util":0.8466904680116668  best 88.51% starts 62 hops 127 gained 22 "valid": true "mingap": 1.014469406201682  spare -0.00%,70 mm too long,
+000532 2 N "n":22 "util":0.8466904680116668  best 88.72% starts 64 hops 101 gained 23 "valid": true "mingap": 1.0144097444052864  spare 0.25%,17 mm too long,spare 0.26%,14 mm too long,

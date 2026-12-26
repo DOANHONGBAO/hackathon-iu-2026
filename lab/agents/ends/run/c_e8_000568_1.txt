@@ -1,0 +1,41 @@
+  k4 734.6 cut 5953.9 same false over 75.6; pieces fixed+free 16+33 7+54
+  k4 734.6 cut 5954.7 same false over 76.4; pieces fixed+free 7+54 16+32
+  k4 734.6 cut 5957.1 same false over 78.7; pieces fixed+free 10+34 4+48
+  k4 734.6 cut 5960.5 same false over 82.2; pieces fixed+free 13+38 11+38
+  k4 734.6 cut 5962.2 same false over 83.8; pieces fixed+free 11+35 13+41
+SHORTEN pieces 49 by 9.84 in 9 steps 1.60s
+  4.8s k4 734.6 cut 5953.9 side 0 run 1 kind 0: -15.8 -> over 59.7
+SHORTEN pieces 61 by 10.38 in 2 steps 1.39s
+  4.9s k4 734.6 cut 5954.7 side 0 run 1 kind 0: -16.4 -> over 60.0
+SHORTEN pieces 48 by 11.70 in 8 steps 0.84s
+SHORTEN pieces 61 by 0.00 in 0 steps 0.00s
+  9.6s k4 734.6 cut 5953.9 side 1 run 1 kind 0: -13.8 -> over 45.9
+  9.7s k4 734.6 cut 5954.7 side 1 run 1 kind 0: -17.7 -> over 42.3
+SHORTEN pieces 49 by 0.23 in 8 steps 0.50s
+  14.4s k4 734.6 cut 5953.9 side 0 run 2 kind 0: -0.2 -> over 45.7
+SHORTEN pieces 61 by 0.00 in 0 steps 0.00s
+  14.5s k4 734.6 cut 5954.7 side 0 run 2 kind 0: -0.0 -> over 42.3
+SHORTEN pieces 48 by 0.00 in 5 steps 0.41s
+  19.2s k4 734.6 cut 5954.7 side 1 run 2 kind 0: -0.0 -> over 42.3
+SHORTEN pieces 61 by 9.60 in 2 steps 1.71s
+  19.4s k4 734.6 cut 5953.9 side 1 run 2 kind 0: -9.6 -> over 36.1
+  22.0s k4 734.6 cut 5954.7 side 0 run 3 kind 1: -0.0 -> over 42.3
+SHORTEN pieces 61 by 0.00 in 0 steps 0.00s
+  24.2s k4 734.6 cut 5953.9 side 1 run 3 kind 0: -0.0 -> over 36.1
+SHORTEN pieces 49 by 6.36 in 8 steps 1.09s
+  26.8s k4 734.6 cut 5953.9 side 0 run 3 kind 1: -0.4 -> over 35.7
+SHORTEN pieces 49 by 0.00 in 5 steps 0.43s
+SHORTEN pieces 61 by 6.47 in 2 steps 1.20s
+  29.2s k4 734.6 cut 5953.9 side 1 run 4 kind 1: -0.5 -> over 35.3
+  31.6s k4 734.6 cut 5953.9 side 0 run 4 kind 0: -0.0 -> over 35.3
+  33.9s k4 734.6 cut 5953.9 side 0 run 5 kind 1: -0.0 -> over 35.3
+SHORTEN pieces 61 by 0.00 in 0 steps 0.00s
+  34.0s k4 734.6 cut 5953.9 side 1 run 5 kind 0: -0.0 -> over 35.3
+SHORTEN pieces 48 by 2.22 in 7 steps 0.74s
+  38.1s k4 734.6 cut 5953.9 side 1 run 6 kind 1: -0.0 -> over 35.3
+  38.7s k4 734.6 cut 5954.7 side 1 run 3 kind 1: -2.2 -> over 40.1
+SHORTEN pieces 48 by 0.00 in 0 steps 0.00s
+  40.0s k4 734.6 cut 5954.7 side 1 run 4 kind 0: -0.0 -> over 40.1
+SHORTEN pieces 49 by 0.00 in 0 steps 0.00s
+  40.0s k4 734.6 cut 5953.9 side 0 run 6 kind 2: -0.0 -> over 35.3
+  COST 36.4

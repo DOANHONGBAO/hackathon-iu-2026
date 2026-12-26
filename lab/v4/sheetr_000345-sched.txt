@@ -1,0 +1,10 @@
+  SHEET 2.5s step 1 tr 4.00 shorter by 18.72
+  SHEET 4.5s step 2 tr 2.00 shorter by 20.05
+  SHEET 5.9s step 3 tr 1.00 shorter by 20.49
+  SHEET 7.0s step 4 tr 0.50 shorter by 20.70
+  SHEET 7.9s step 5 tr 0.25 shorter by 20.83
+  SHEET 8.5s step 6 tr 0.12 shorter by 20.87
+  SHEET 9.0s step 7 tr 0.06 shorter by 20.90
+  SHEET 9.4s step 8 tr 0.03 shorter by 20.91
+  SHEET 9.8s step 9 tr 0.02 shorter by 20.92
+SHEET pieces 575 length 5991.03 -> 5970.11, shorter by 20.92 mm in 10.0 s, complete sets 25

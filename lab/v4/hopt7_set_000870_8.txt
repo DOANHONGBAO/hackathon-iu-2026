@@ -1,0 +1,16 @@
+set_000870 CMPSYM 80.87 free 80.94 in 0.06s, symmetric 80.94 in 0.02s true
+set_000870 CMPSYM 81.82 free 83.82 in 0.12s, symmetric 83.79 in 0.05s true
+set_000870 HOP k2 80.94 -> 87.46 tries [185, 0, 64, 0] separated [169, 0, 63, 0] better [7, 0, 8, 0] secs separated 3.4 failed 2.3 compaction 6.2
+set_000870 HOP k2 83.79 -> 85.89 tries [191, 0, 83, 0] separated [168, 0, 76, 0] better [11, 0, 8, 0] secs separated 2.6 failed 2.8 compaction 6.5
+set_000870 HOP k2 80.94 -> 87.03 tries [139, 0, 48, 0] separated [108, 0, 42, 0] better [8, 0, 1, 0] secs separated 3.3 failed 4.2 compaction 4.4
+set_000870 HOP k2 83.79 -> 87.88 tries [197, 0, 74, 0] separated [172, 0, 73, 0] better [18, 0, 7, 0] secs separated 3.3 failed 2.8 compaction 5.8
+set_000870 HOP k2 80.94 -> 86.18 tries [175, 0, 64, 0] separated [139, 0, 58, 0] better [8, 0, 3, 0] secs separated 3.5 failed 4.4 compaction 4.1
+set_000870 HOP k2 83.79 -> 88.06 tries [130, 0, 51, 0] separated [95, 0, 47, 0] better [13, 0, 5, 0] secs separated 2.8 failed 5.4 compaction 3.8
+set_000870 HOP k2 80.94 -> 86.18 tries [154, 57, 75, 0] separated [141, 50, 73, 0] better [7, 1, 1, 0] secs separated 3.5 failed 2.9 compaction 5.6
+set_000870 HOP k2 83.79 -> 87.54 tries [156, 52, 89, 0] separated [135, 48, 82, 0] better [3, 1, 4, 0] secs separated 2.1 failed 3.3 compaction 6.6
+set_000870 HOP k2 80.94 -> 80.94 tries [186, 0, 98, 79] separated [184, 0, 97, 79] better [1, 0, 0, 0] secs separated 2.7 failed 0.3 compaction 9.0
+set_000870 HOP k2 83.79 -> 86.57 tries [146, 0, 91, 61] separated [127, 0, 87, 60] better [7, 0, 4, 1] secs separated 2.5 failed 2.4 compaction 7.1
+set_000870 HOP k2 80.94 -> 86.04 tries [121, 52, 70, 46] separated [101, 50, 67, 45] better [7, 3, 2, 2] secs separated 3.4 failed 3.1 compaction 5.5
+set_000870 HOPT 80.94 87.46 87.03 86.18 86.18 80.94 86.04
+set_000870 HOP k2 83.79 -> 87.54 tries [125, 50, 93, 36] separated [107, 46, 88, 35] better [8, 4, 2, 2] secs separated 2.7 failed 3.1 compaction 6.1
+set_000870 HOPT 83.79 85.89 87.88 88.06 87.54 86.57 87.54

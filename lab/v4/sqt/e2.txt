@@ -1,0 +1,43 @@
+SHAPES 0.121 mm per set of 451.9
+  hole of type 9 at size 0.93: failed period +0.000, allowed 0.229
+  hole of type 9 at size 0.93: failed period +0.000, allowed 0.229
+  hole of type 9 at size 0.93: failed period +0.000, allowed 0.229
+COMPACT sym true k2 parts 864 start viol 1.7141 density 90.224 -> 90.218 in 0.22s
+  hole of type 9 at size 0.90: widened period +0.072, allowed 0.229
+  holes of k2 1001.7 (+0.07) after 0.86s: [(3, 1, 2), (7, 1, 2), (9, 2, 2), (12, 2, 2), (13, 4, 4)]
+  POOL k2 1001.8: 19 ends
+  19 ends, 26 pairs (0 with the same end twice), shortest over 119.7
+SHORTEN pieces 23 by 34.53 in 14 steps 0.32s
+  1.2s end 0 run 1 kind 2: -34.5 (kept 34.5) -> over 85.1
+SHORTEN pieces 31 by 5.27 in 10 steps 0.13s
+  1.3s end 1 run 1 kind 2: -5.3 (kept 5.3) -> over 79.9
+SHORTEN pieces 34 by 6.45 in 8 steps 0.08s
+  1.4s end 3 run 1 kind 2: -6.5 (kept 6.5) -> over 79.9
+SHORTEN pieces 23 by 0.00 in 0 steps 0.00s
+  2.4s end 0 run 2 kind 0: -13.8 (kept 13.8) -> over 66.1
+SHORTEN pieces 31 by 0.00 in 0 steps 0.00s
+  3.4s end 1 run 2 kind 0: -0.0 (kept 0.0) -> over 66.1
+SHORTEN pieces 31 by 35.41 in 11 steps 0.18s
+  3.5s end 5 run 1 kind 2: -35.4 (kept 35.4) -> over 65.8
+SHORTEN pieces 31 by 0.00 in 0 steps 0.00s
+  4.5s end 5 run 2 kind 0: -0.0 (kept 0.0) -> over 65.8
+SHORTEN pieces 20 by 37.18 in 14 steps 0.21s
+  4.7s end 4 run 1 kind 2: -37.2 (kept 37.2) -> over 65.8
+SHORTEN pieces 34 by 0.00 in 0 steps 0.00s
+  5.7s end 3 run 2 kind 0: -0.0 (kept 0.0) -> over 65.8
+SHORTEN pieces 23 by 8.52 in 12 steps 0.12s
+SHORTEN pieces 23 by 7.29 in 10 steps 0.11s
+HOPS 5 separated 2 better 1 KICKS [0, 1, 3, 1, 0] [0, 1, 0, 1, 0] [0, 0, 0, 1, 0] secs separation 0.7 repair 0.0 compaction 0.2 in 1.0s
+  6.7s end 0 run 3 kind 1: -6.5 (kept 6.5) -> over 59.3
+SHORTEN pieces 23 by 5.45 in 7 steps 0.07s
+SHORTEN pieces 23 by 7.13 in 12 steps 0.13s
+SHORTEN pieces 23 by 7.67 in 8 steps 0.08s
+SHORTEN pieces 23 by 2.93 in 9 steps 0.09s
+HOPS 7 separated 4 better 2 KICKS [0, 2, 2, 2, 1] [0, 1, 1, 2, 0] [0, 0, 1, 1, 0] secs separation 0.5 repair 0.1 compaction 0.4 in 1.0s
+  7.6s end 0 run 4 kind 1: -1.0 (kept 1.0) -> over 58.3
+SHORTEN pieces 23 by 3.88 in 9 steps 0.12s
+SHORTEN pieces 23 by 3.96 in 5 steps 0.09s
+HOPS 2 separated 2 better 1 KICKS [0, 1, 0, 0, 1] [0, 1, 0, 0, 1] [0, 0, 0, 0, 1] secs separation 0.1 repair 0.0 compaction 0.2 in 0.4s
+  8.0s end 0 run 5 kind 1: -2.1 (kept 2.1) -> over 56.2
+  COST 71.6 pair 0 5
+{"dens":90.22407174834038,"file":"set_000113.json","k":2,"l":5523.122769241333,"margin":0.25,"method":"pool","n":11,"nv":null,"ok":false,"sec":8.017070770263672,"seed":2}

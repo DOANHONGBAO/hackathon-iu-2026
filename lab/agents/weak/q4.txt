@@ -1,0 +1,6 @@
+000257 carry 0: after 3/8/15/25 s: 91.4 64.2 48.8 41.2 0 of 0 carried
+000257 carry 6: after 3/8/15/25 s: 91.4 64.5 48.1 40.5 0 of 0 carried
+Terminated                 BLK1=$b.3 NCARRY=$c CMPLOG=1 ./agents/weak/w7.exe $R/set_$f.json --mode ends --blocks $b --method pool2 --margins 0.05 --time 50 --threads 4 --seed 1 --out agents/weak/eo_c.json > agents/weak/cy_${c}_$f.txt 2>&1
+000588 carry 0: after 3/8/15/25 s: 66.7 51.5 44.0 37.2 0 of 0 carried
+000588 carry 6: after 3/8/15/25 s: 68.6 51.5 44.4 38.3 0 of 0 carried
+000526 carry 0: after 3/8/15/25 s: 17.0 16.9 16.9 14.0 0 of 0 carried

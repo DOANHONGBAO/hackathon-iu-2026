@@ -1,0 +1,6 @@
+COMPACT k2 parts 380 start viol 0.0095 density 75.725 -> 75.916 in 4 steps 2.43s
+COMPACT k4 parts 760 start viol 0.0099 density 82.332 -> 82.711 in 1 steps 2.63s
+COMPACT k2 parts 380 start viol 0.0087 density 77.542 -> 77.732 in 12 steps 1.56s
+COMPACT k4 parts 760 start viol 0.0099 density 83.120 -> 83.551 in 1 steps 2.91s
+COMPACT k4 parts 760 start viol 0.0002 density 83.551 -> 83.628 in 1 steps 2.56s
+COMPACT k4 parts 760 start viol 0.0099 density 83.617 -> 83.744 in 2 steps 3.10s

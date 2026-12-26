@@ -1,0 +1,8 @@
+COMPACT k4 parts 1088 start viol 0.0099 density 79.299 -> 79.509 in 1 steps 13.17s
+COMPACT k4 parts 1088 start viol 0.0097 density 75.474 -> 76.445 in 1 steps 17.73s
+COMPACT k4 parts 1088 start viol 0.0096 density 52.017 -> 52.017 in 0 steps 0.00s
+COMPACT k4 parts 1088 start viol 0.0096 density 69.761 -> 70.955 in 1 steps 5.90s
+COMPACT k4 parts 1088 start viol 0.0001 density 79.509 -> 79.542 in 1 steps 9.98s
+COMPACT k4 parts 1088 start viol 0.0001 density 79.509 -> 79.542 in 1 steps 12.78s
+COMPACT k4 parts 1088 start viol 0.0098 density 79.621 -> 79.748 in 1 steps 8.01s
+COMPACT k4 parts 1088 start viol 0.0001 density 79.542 -> 79.572 in 1 steps 10.01s

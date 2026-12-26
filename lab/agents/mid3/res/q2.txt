@@ -1,0 +1,118 @@
+== 0 
+move 0 n 142 secs 20 gain 0.00%
+  failed            tries  46% time  46% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  11% time   7% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  36% time  38% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries   7% time   8% new best   0 gain share   0%  gain/100 s 0.00
+move 1 n 189 secs 25 gain 0.12%
+  failed            tries  43% time  44% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   1% time   1% new best   1 gain share   6%  gain/100 s 2.22
+  only small moved  tries  50% time  49% new best   2 gain share  94%  gain/100 s 0.93
+  large moved       tries   6% time   6% new best   0 gain share   0%  gain/100 s 0.00
+move 2 n 122 secs 14 gain 0.00%
+  failed            tries  11% time   8% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  20% time  20% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  59% time  60% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  10% time  11% new best   0 gain share   0%  gain/100 s 0.00
+move all n 453 secs 60 gain 0.12%
+  failed            tries  36% time  36% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   9% time   8% new best   1 gain share   6%  gain/100 s 0.15
+  only small moved  tries  48% time  48% new best   2 gain share  94%  gain/100 s 0.40
+  large moved       tries   7% time   8% new best   0 gain share   0%  gain/100 s 0.00
+== 1 ,big=1
+move 0 n 140 secs 19 gain 0.30%
+  failed            tries  41% time  44% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  11% time   8% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  34% time  34% new best   5 gain share 100%  gain/100 s 4.61
+  large moved       tries  14% time  15% new best   0 gain share   0%  gain/100 s 0.00
+move 1 n 156 secs 24 gain 0.03%
+  failed            tries  81% time  81% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   1% time   1% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries   3% time   3% new best   1 gain share 100%  gain/100 s 4.09
+  large moved       tries  15% time  16% new best   0 gain share   0%  gain/100 s 0.00
+move 2 n 128 secs 17 gain 0.44%
+  failed            tries  19% time  16% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  28% time  25% new best   1 gain share   2%  gain/100 s 0.18
+  only small moved  tries  27% time  32% new best   3 gain share  28%  gain/100 s 2.32
+  large moved       tries  27% time  27% new best   7 gain share  70%  gain/100 s 6.90
+move all n 424 secs 60 gain 0.77%
+  failed            tries  49% time  51% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  12% time  10% new best   1 gain share   1%  gain/100 s 0.13
+  only small moved  tries  20% time  21% new best   9 gain share  58%  gain/100 s 3.60
+  large moved       tries  18% time  19% new best   7 gain share  41%  gain/100 s 2.81
+== 2 ,ban=1,big=1
+move 0 n 133 secs 18 gain 0.00%
+  failed            tries  66% time  71% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   1% time   0% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  20% time  17% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  13% time  12% new best   0 gain share   0%  gain/100 s 0.00
+move 1 n 167 secs 26 gain 0.00%
+  failed            tries  86% time  86% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  14% time  14% new best   0 gain share   0%  gain/100 s 0.00
+move 2 n 124 secs 16 gain 0.00%
+  failed            tries  77% time  79% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   4% time   3% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  19% time  18% new best   0 gain share   0%  gain/100 s 0.00
+move all n 424 secs 60 gain 0.00%
+  failed            tries  77% time  80% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   1% time   1% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries   6% time   5% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  15% time  15% new best   0 gain share   0%  gain/100 s 0.00
+== 3 ,ban=1,big=1,banr=.15
+move 0 n 132 secs 17 gain 0.00%
+  failed            tries  60% time  61% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   2% time   3% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  26% time  24% new best   1 gain share 100%  gain/100 s 0.06
+  large moved       tries  12% time  11% new best   0 gain share   0%  gain/100 s 0.00
+move 1 n 192 secs 27 gain 0.00%
+  failed            tries  85% time  86% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  15% time  14% new best   0 gain share   0%  gain/100 s 0.00
+move 2 n 132 secs 16 gain 0.04%
+  failed            tries  66% time  67% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   4% time   4% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries   3% time   4% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  27% time  25% new best   1 gain share 100%  gain/100 s 0.98
+move all n 456 secs 60 gain 0.04%
+  failed            tries  72% time  74% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   2% time   2% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries   8% time   8% new best   1 gain share   6%  gain/100 s 0.05
+  large moved       tries  18% time  16% new best   1 gain share  94%  gain/100 s 0.40
+== 4 ,cut=1,big=1
+move 0 n 138 secs 17 gain 0.08%
+  failed            tries  36% time  34% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  12% time   8% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  43% time  47% new best   1 gain share  99%  gain/100 s 0.97
+  large moved       tries   9% time  11% new best   1 gain share   1%  gain/100 s 0.04
+move 1 n 202 secs 27 gain 0.00%
+  failed            tries  79% time  79% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries   5% time   5% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  16% time  16% new best   0 gain share   0%  gain/100 s 0.00
+move 2 n 136 secs 16 gain 0.14%
+  failed            tries  12% time  11% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  38% time  34% new best   1 gain share   6%  gain/100 s 0.14
+  only small moved  tries  30% time  39% new best   1 gain share  94%  gain/100 s 2.11
+  large moved       tries  19% time  16% new best   0 gain share   0%  gain/100 s 0.00
+move all n 476 secs 60 gain 0.22%
+  failed            tries  48% time  49% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries  14% time  11% new best   1 gain share   4%  gain/100 s 0.12
+  only small moved  tries  23% time  26% new best   2 gain share  96%  gain/100 s 1.35
+  large moved       tries  15% time  15% new best   1 gain share   0%  gain/100 s 0.01
+== 5 ,ban=1,big=1,cut=1
+move 0 n 91 secs 13 gain 0.05%
+  failed            tries  60% time  60% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   2% time   2% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries  20% time  18% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  18% time  20% new best   1 gain share 100%  gain/100 s 1.94
+move 1 n 174 secs 29 gain 0.30%
+  failed            tries  86% time  86% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   1% time   0% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  13% time  14% new best   1 gain share 100%  gain/100 s 7.67
+move 2 n 121 secs 18 gain 0.00%
+  failed            tries  63% time  64% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   7% time   5% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  31% time  31% new best   0 gain share   0%  gain/100 s 0.00
+move all n 386 secs 60 gain 0.35%
+  failed            tries  73% time  74% new best   0 gain share   0%  gain/100 s 0.00
+  nothing moved     tries   3% time   2% new best   0 gain share   0%  gain/100 s 0.00
+  only small moved  tries   5% time   4% new best   0 gain share   0%  gain/100 s 0.00
+  large moved       tries  20% time  20% new best   2 gain share 100%  gain/100 s 2.92

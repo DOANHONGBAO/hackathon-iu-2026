@@ -1,0 +1,14 @@
+000129 "n":23 "util":0.8671764606326665  best  "valid": true
+000335 "n":35 "util":0.8913886789869444  best  "valid": true
+000522 "n":37 "util":0.8761407479051111  best  "valid": true
+000982 "n":19 "util":0.8635971674799444  best  "valid": true
+000532 "n":23 "util":0.8851763983758335  best  "valid": true
+000670 "n":13 "util":0.8780874600282776  best  "valid": true
+000888 "n":13 "util":0.8491492492737224  best  "valid": true
+000983 "n":16 "util":0.8518278255679997  best  "valid": true
+000113 "n":11 "util":0.8284598919483332  best  "valid": true
+000913 "n":37 "util":0.889340354641111  best  "valid": true
+000236 "n":31 "util":0.8633737845519441  best  "valid": true
+000924 "n":25 "util":0.8628543846069444  best  "valid": true
+000623 "n":15 "util":0.8513384288816664  best  "valid": true
+000644 "n":38 "util":0.8682146179203327  best  "valid": true

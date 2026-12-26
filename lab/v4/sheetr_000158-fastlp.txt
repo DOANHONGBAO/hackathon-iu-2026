@@ -1,0 +1,11 @@
+  SHEET 2.3s step 1 tr 4.00 shorter by 16.44
+  SHEET 5.5s step 2 tr 4.00 shorter by 23.81
+  SHEET 8.2s step 3 tr 2.00 shorter by 27.22
+  SHEET 10.4s step 4 tr 1.00 shorter by 28.35
+  SHEET 11.5s step 5 tr 0.50 shorter by 28.85
+  SHEET 12.2s step 6 tr 0.25 shorter by 29.03
+  SHEET 12.7s step 7 tr 0.12 shorter by 29.11
+  SHEET 13.3s step 8 tr 0.06 shorter by 29.15
+  SHEET 13.5s step 9 tr 0.03 shorter by 29.16
+  SHEET 13.7s step 10 tr 0.02 shorter by 29.17
+SHEET pieces 420 length 5991.68 -> 5962.51, shorter by 29.17 mm in 13.9 s, complete sets 30

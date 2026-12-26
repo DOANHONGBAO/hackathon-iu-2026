@@ -1,0 +1,16 @@
+set_000236 CMPSYM 82.36 free 82.69 in 0.07s, symmetric 82.68 in 0.03s true
+set_000236 CMPSYM 82.32 free 83.14 in 0.12s, symmetric 83.13 in 0.04s true
+set_000236 HOP k2 82.68 -> 83.99 tries [131, 0, 56, 0] separated [106, 0, 55, 0] better [16, 0, 9, 0] secs separated 4.0 failed 3.8 compaction 4.2
+set_000236 HOP k2 83.13 -> 84.62 tries [103, 0, 44, 0] separated [75, 0, 38, 0] better [14, 0, 9, 0] secs separated 3.7 failed 5.4 compaction 2.9
+set_000236 HOP k2 82.68 -> 85.99 tries [112, 0, 56, 0] separated [72, 0, 46, 0] better [10, 0, 6, 0] secs separated 3.1 failed 6.0 compaction 2.9
+set_000236 HOP k2 83.13 -> 86.23 tries [111, 0, 34, 0] separated [71, 0, 32, 0] better [10, 0, 5, 0] secs separated 4.0 failed 5.8 compaction 2.2
+set_000236 HOP k2 82.68 -> 83.98 tries [121, 0, 52, 0] separated [99, 0, 41, 0] better [7, 0, 5, 0] secs separated 4.1 failed 4.8 compaction 3.2
+set_000236 HOP k2 83.13 -> 86.03 tries [83, 0, 36, 0] separated [56, 0, 30, 0] better [7, 0, 1, 0] secs separated 3.3 failed 6.0 compaction 2.7
+set_000236 HOP k2 82.68 -> 85.71 tries [75, 26, 46, 0] separated [57, 6, 40, 0] better [5, 2, 7, 0] secs separated 3.6 failed 6.4 compaction 2.0
+set_000236 HOP k2 83.13 -> 85.91 tries [41, 25, 22, 0] separated [25, 6, 18, 0] better [2, 3, 3, 0] secs separated 2.3 failed 8.6 compaction 1.1
+set_000236 HOP k2 82.68 -> 83.98 tries [100, 0, 55, 36] separated [73, 0, 45, 32] better [11, 0, 5, 7] secs separated 3.5 failed 4.9 compaction 3.6
+set_000236 HOP k2 83.13 -> 84.36 tries [90, 0, 58, 32] separated [68, 0, 51, 32] better [10, 0, 3, 3] secs separated 5.1 failed 3.9 compaction 2.9
+set_000236 HOP k2 82.68 -> 84.68 tries [59, 23, 43, 21] separated [38, 5, 37, 20] better [6, 1, 2, 2] secs separated 2.8 failed 7.1 compaction 2.2
+set_000236 HOPT 82.68 83.99 85.99 83.98 85.71 83.98 84.68
+set_000236 HOP k2 83.13 -> 85.34 tries [50, 32, 46, 24] separated [35, 7, 36, 23] better [6, 3, 5, 4] secs separated 3.0 failed 6.9 compaction 2.0
+set_000236 HOPT 83.13 84.62 86.23 86.03 85.91 84.36 85.34

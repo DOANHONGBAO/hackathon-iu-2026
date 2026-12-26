@@ -1,0 +1,1 @@
+t2 --sym --coarse 0,90,180,270 --compact

@@ -1,0 +1,1 @@
+{"file":"set_000806.json","log":"0.3s shelves n=5; 49.3s starts 3 levels [] hops 5 gained 3; ","mode":"periodic","n":5,"n_search":5,"sec":49.316680908203125,"seed":1,"ub":9.325949921117399,"util":0.5361384140266667}

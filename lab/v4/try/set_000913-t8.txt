@@ -1,0 +1,1 @@
+{"file":"set_000913.json","log":"0.1s shelves n=28; 34.6s stage1 k2 89.32%, k2 87.57%, k2 87.53%; 34.7s n=36 (exact tiling); 51.8s tile n=37 failed; 51.8s global n=37 gap -0.39; 95.3s round1 k2 89.45%, k2 89.45%, k2 89.32%; 112.1s tile n=37 failed; ","mode":"periodic","n":36,"n_search":36,"sec":112.15379333496094,"seed":1,"ub":41.60386943751267,"util":0.86530412884}

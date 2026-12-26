@@ -1,0 +1,3 @@
+cd /d/NCKH/HACKATHON-IU-2026/agents/ends; D=../../data/extracted/ITHackathon-main/train
+for i in 000644; do timeout 120 ./run/m1.exe $D/set_$i.json --mode periodic --time 100 --threads 2 --seed 1 --out run/m_$i.json --sym --coarse 0,90,180,270 --compact --fast --ends 2>run/m.err | cut -c1-700; PYTHONUTF8=1 ../../tools/venv/Scripts/python ../../bench/validate.py $D/set_$i.json run/m_$i.json | head -c 200; done; head -c 600 run/m.err
+CMPLOG=1 ./run/m1.exe $D/set_000568.json --mode ends --blocks run/b_000568_5.json --threads 2 --time 40 --seed 1 --margins 0.6 --method both --fast --out run/m2.json 2>run/m2.err | cut -c1-300; grep COST run/m2.err; date

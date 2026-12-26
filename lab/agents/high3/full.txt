@@ -1,0 +1,16 @@
+000522 1 base "n":37 "util":0.8761407479051111  best 89.57% "valid": true starts 21 levels [] hops 34
+000522 1 quick "n":37 "util":0.8761407479051111  best 89.63% "valid": true starts 15 levels [] hops 25
+000913 1 base "n":37 "util":0.889340354641111  best 90.47% "valid": true starts 13 levels [] hops 31
+000913 1 quick "n":37 "util":0.889340354641111  best 90.18% "valid": true starts 16 levels [] hops 26
+000568 1 base "n":33 "util":0.8801263653306667  best 88.85% "valid": true starts 20 levels [] hops 40
+000568 1 quick "n":33 "util":0.8801263653306667  best 89.00% "valid": true starts 18 levels [] hops 48
+000801 1 base "n":35 "util":0.8851215257986115  best 89.78% "valid": true starts 12 levels [] hops 17
+000801 1 quick "n":35 "util":0.8851215257986115  best 89.57% "valid": true starts 8 levels [] hops 12
+000870 1 base "n":34 "util":0.8699281429075554  best 89.11% "valid": true starts 17 levels [] hops 32
+000870 1 quick "n":34 "util":0.8699281429075554  best 89.19% "valid": true starts 17 levels [] hops 32
+000522 2 base "n":37 "util":0.8761407479051111  best 89.66% "valid": true starts 22 levels [] hops 61
+000522 2 quick "n":37 "util":0.8761407479051111  best 88.59% "valid": true starts 19 levels [] hops 26
+000913 2 base "n":37 "util":0.889340354641111  best 91.25% "valid": true starts 10 levels [] hops 19
+000913 2 quick "n":37 "util":0.889340354641111  best 90.44% "valid": true starts 16 levels [] hops 31
+000568 2 base "n":33 "util":0.8801263653306667  best 89.24% "valid": true starts 13 levels [] hops 46
+000568 2 quick "n":33 "util":0.8801263653306667  best 89.25% "valid": true starts 15 levels [] hops 40

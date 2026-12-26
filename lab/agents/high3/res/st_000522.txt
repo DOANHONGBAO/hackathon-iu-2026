@@ -1,0 +1,81 @@
+  STEP 0.00s tr 8.000 dens 87.763
+  STEP 0.01s tr 8.000 dens 88.225
+  STEP 0.03s tr 4.000 dens 88.225
+  STEP 0.03s tr 1.333 dens 88.225
+  STEP 0.04s tr 0.667 dens 88.226
+  STEP 0.04s tr 0.333 dens 88.226
+  STEP 0.04s tr 0.111 dens 88.226
+COMPACT sym true k4 parts 272 start viol 0.0081 density 87.763 -> 88.226 in 0.05s
+  STEP 0.00s tr 8.000 dens 87.142
+  STEP 0.01s tr 8.000 dens 88.223
+  STEP 0.02s tr 4.000 dens 88.227
+  STEP 0.03s tr 1.333 dens 88.227
+  STEP 0.03s tr 0.667 dens 88.227
+  STEP 0.03s tr 0.222 dens 88.227
+  STEP 0.03s tr 0.111 dens 88.227
+COMPACT sym true k4 parts 272 start viol 0.0095 density 87.142 -> 88.227 in 0.03s
+  STEP 0.00s tr 8.000 dens 86.526
+  STEP 0.01s tr 8.000 dens 88.127
+  STEP 0.02s tr 8.000 dens 88.322
+  STEP 0.03s tr 4.000 dens 88.421
+  STEP 0.04s tr 2.000 dens 88.460
+  STEP 0.05s tr 1.000 dens 88.477
+  STEP 0.05s tr 0.500 dens 88.484
+  STEP 0.05s tr 0.250 dens 88.488
+  STEP 0.06s tr 0.125 dens 88.489
+COMPACT sym true k4 parts 272 start viol 0.0026 density 86.526 -> 88.490 in 0.06s
+  STEP 0.00s tr 8.000 dens 87.894
+  STEP 0.01s tr 8.000 dens 88.225
+  STEP 0.01s tr 4.000 dens 88.226
+  STEP 0.02s tr 2.000 dens 88.226
+  STEP 0.02s tr 1.000 dens 88.227
+  STEP 0.02s tr 0.333 dens 88.227
+  STEP 0.02s tr 0.111 dens 88.227
+COMPACT sym true k4 parts 272 start viol 0.0097 density 87.894 -> 88.227 in 0.03s
+  STEP 0.00s tr 8.000 dens 86.705
+  STEP 0.01s tr 8.000 dens 87.451
+COMPACT sym true k4 parts 272 start viol 0.0087 density 86.705 -> 87.534 in 0.02s
+  STEP 0.00s tr 8.000 dens 86.585
+  STEP 0.01s tr 8.000 dens 88.011
+  STEP 0.02s tr 8.000 dens 88.189
+  STEP 0.02s tr 4.000 dens 88.198
+  STEP 0.03s tr 2.000 dens 88.198
+  STEP 0.03s tr 1.000 dens 88.198
+  STEP 0.03s tr 0.333 dens 88.198
+  STEP 0.03s tr 0.167 dens 88.198
+COMPACT sym true k4 parts 272 start viol 0.0098 density 86.585 -> 88.198 in 0.04s
+  STEP 0.00s tr 8.000 dens 86.743
+  STEP 0.01s tr 8.000 dens 87.977
+  STEP 0.01s tr 8.000 dens 88.214
+  STEP 0.02s tr 4.000 dens 88.219
+  STEP 0.02s tr 2.000 dens 88.220
+  STEP 0.03s tr 1.000 dens 88.220
+  STEP 0.03s tr 0.500 dens 88.221
+  STEP 0.03s tr 0.250 dens 88.221
+  STEP 0.03s tr 0.125 dens 88.222
+COMPACT sym true k4 parts 272 start viol 0.0099 density 86.743 -> 88.222 in 0.03s
+  STEP 0.00s tr 8.000 dens 87.920
+  STEP 0.01s tr 8.000 dens 88.211
+  STEP 0.02s tr 4.000 dens 88.226
+  STEP 0.02s tr 2.000 dens 88.227
+  STEP 0.02s tr 0.667 dens 88.227
+  STEP 0.03s tr 0.222 dens 88.227
+COMPACT sym true k4 parts 272 start viol 0.0097 density 87.920 -> 88.227 in 0.03s
+  STEP 0.00s tr 8.000 dens 87.443
+  STEP 0.01s tr 8.000 dens 88.200
+  STEP 0.02s tr 4.000 dens 88.201
+  STEP 0.02s tr 2.000 dens 88.201
+  STEP 0.02s tr 1.000 dens 88.201
+  STEP 0.03s tr 0.500 dens 88.201
+  STEP 0.03s tr 0.167 dens 88.201
+COMPACT sym true k4 parts 272 start viol 0.0096 density 87.443 -> 88.201 in 0.03s
+  STEP 0.00s tr 8.000 dens 87.226
+  STEP 0.01s tr 8.000 dens 88.229
+  STEP 0.01s tr 4.000 dens 88.230
+  STEP 0.02s tr 1.333 dens 88.230
+  STEP 0.02s tr 0.667 dens 88.230
+  STEP 0.02s tr 0.222 dens 88.230
+COMPACT sym true k4 parts 272 start viol 0.0004 density 87.226 -> 88.230 in 0.03s
+FIX 12 10 2 9 9 0.88 0.18 0.49 0.35
+HOP k4 88.23 -> 88.23 tries [3, 4, 5, 0] separated [2, 3, 5, 0] better [0, 0, 0, 0] secs separated 0.2 failed 0.5 compaction 0.4
+BENCH 0 k4 88.2270 88.2270 1.026

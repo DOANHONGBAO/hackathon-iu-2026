@@ -1,0 +1,3 @@
+cd /d/NCKH/HACKATHON-IU-2026/work
+export BIG=0.12,0.78,1 PAT=10 SZLO=0.02 SZHI=0.1 BIGMV=0.7 EDGE=1 SIMPL=0.0002 VAC=0.3 VACLP=1 CMPLOG=1
+for sd in $1; do for b in 000113_1 000410_1 000577_1 000577_2 000644_1 000913_2 000924_1 000924_2; do f=${b%_*}; for e in 0 1; do OPTE=$e OPTS=$e ./optm/m3.exe ../data/extracted/ITHackathon-main/train/set_$f.json --mode ends --blocks v4/extb/$b.blk --method pool --b 0 --sym --coarse 0,90,180,270 --compact --fast --threads 8 --seed $sd --time 22 --out optm/e.json > optm/f_${b}_${e}_$sd.log 2>&1; echo "$b $sd $e $(grep -oE 'over -?[0-9.]+' optm/f_${b}_${e}_$sd.log | awk '{print $2}' | sort -g | head -1)"; done; done; done

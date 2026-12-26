@@ -1,0 +1,16 @@
+{"starts": 11, "hops": 16, "w": 170.5147705078125, "err": "", "file": "set_000801.json", "seed": 1, "version": "base"}
+{"starts": 12, "hops": 17, "w": 169.9214630126953, "err": "", "file": "set_000801.json", "seed": 1, "version": "pgo"}
+{"starts": 12, "hops": 15, "w": 174.68043518066406, "err": "", "file": "set_000797.json", "seed": 1, "version": "pgo"}
+{"starts": 12, "hops": 15, "w": 174.39181518554688, "err": "", "file": "set_000797.json", "seed": 1, "version": "base"}
+{"starts": 12, "hops": 17, "w": 169.91162109375, "err": "", "file": "set_000801.json", "seed": 2, "version": "pgo"}
+{"starts": 12, "hops": 17, "w": 171.36209106445312, "err": "", "file": "set_000801.json", "seed": 2, "version": "base"}
+{"starts": 10, "hops": 15, "w": 177.13929748535156, "err": "", "file": "set_000797.json", "seed": 2, "version": "base"}
+{"starts": 10, "hops": 15, "w": 180.81826782226562, "err": "", "file": "set_000797.json", "seed": 2, "version": "pgo"}
+{"starts": 11, "hops": 17, "w": 170.09593200683594, "err": "", "file": "set_000801.json", "seed": 3, "version": "base"}
+{"starts": 11, "hops": 19, "w": 170.16249084472656, "err": "", "file": "set_000801.json", "seed": 3, "version": "pgo"}
+{"starts": 13, "hops": 17, "w": 174.10777282714844, "err": "", "file": "set_000797.json", "seed": 3, "version": "pgo"}
+{"starts": 13, "hops": 15, "w": 178.52508544921875, "err": "", "file": "set_000797.json", "seed": 3, "version": "base"}
+{"starts": 13, "hops": 16, "w": 171.12977600097656, "err": "", "file": "set_000801.json", "seed": 4, "version": "pgo"}
+{"starts": 13, "hops": 16, "w": 169.8926544189453, "err": "", "file": "set_000801.json", "seed": 4, "version": "base"}
+{"starts": 12, "hops": 17, "w": 178.49359130859375, "err": "", "file": "set_000797.json", "seed": 4, "version": "base"}
+{"starts": 12, "hops": 17, "w": 178.49232482910156, "err": "", "file": "set_000797.json", "seed": 4, "version": "pgo"}

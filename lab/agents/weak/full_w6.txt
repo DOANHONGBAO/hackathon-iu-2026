@@ -1,0 +1,1 @@
+set_000257 w6 "n":17 best 88.71% "valid": true n=17 (exact tiling),227.1s ends n=18 spare 0.31%,14 mm too long,

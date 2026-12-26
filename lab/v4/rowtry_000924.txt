@@ -1,0 +1,4 @@
+000924 n 25 rows 3 types [3, 5] free width 1397.2 leftover 2 needs 85.75 instead of 86.29
+rest: sets 25 block 86.71 ['ends n=25 spare 1.12%', '2 mm too long']
+leftover strips not placed 2
+RESULT 000924 seed 1 complete sets 23 score 79.38 valid False gap 1.0100 ['set 24 incomplete', 'set 25 incomplete']

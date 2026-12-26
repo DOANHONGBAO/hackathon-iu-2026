@@ -1,0 +1,2 @@
+SHAPES 0.121 mm per set of 451.9
+{"dens":90.38131529726627,"file":"set_000113.json","k":2,"l":6011.742405761719,"margin":0.2,"method":"pool","n":12,"nv":null,"ok":false,"sec":0.021908799186348915,"seed":5}

@@ -1,0 +1,4 @@
+base 
+sym --sym
+symcmp --sym --compact
+symhop --sym --hop

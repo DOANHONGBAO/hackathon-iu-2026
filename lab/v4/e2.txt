@@ -1,0 +1,327 @@
+  k2 750.9 cut 5861.1 same false over 195.4; pieces fixed+free 7+34 27+36
+  k2 750.9 cut 5868.3 same false over 202.5; pieces fixed+free 7+38 27+32
+  k2 750.9 cut 5884.4 same false over 218.6; pieces fixed+free 9+40 27+28
+  k2 750.9 cut 5893.5 same false over 227.7; pieces fixed+free 9+31 27+37
+  k2 750.9 cut 5919.6 same false over 253.8; pieces fixed+free 22+22 8+47
+  k2 750.9 cut 5940.7 same false over 275.0; pieces fixed+free 20+32 8+36
+  k2 750.9 cut 5950.4 same false over 284.6; pieces fixed+free 20+38 8+30
+  k2 750.9 cut 5954.3 same false over 288.5; pieces fixed+free 19+26 18+43
+  k2 750.9 cut 5957.7 same false over 291.9; pieces fixed+free 14+35 27+28
+  k2 750.9 cut 5963.5 same false over 297.7; pieces fixed+free 14+44 27+19
+  k2 750.9 cut 5966.7 same false over 300.9; pieces fixed+free 20+43 18+24
+  k2 750.9 cut 5975.7 same false over 309.9; pieces fixed+free 21+23 18+43
+OWN tr 5.00 free pieces 34 pairs 441 rows 3544 build 0.003s total 0.023s Some((35, 5.016005838155545, 1.1463398665719671e-10))
+OWN tr 5.00 free pieces 34 pairs 356 rows 2995 build 0.004s total 0.028s None
+OWN tr 1.67 free pieces 34 pairs 144 rows 1220 build 0.003s total 0.012s Some((35, 1.6671154735271363, 5.135972938370209e-9))
+OWN tr 1.67 free pieces 34 pairs 138 rows 1288 build 0.001s total 0.013s Some((47, 1.666666661173204, 2.468523249419304e-12))
+OWN tr 1.67 free pieces 34 pairs 120 rows 1060 build 0.001s total 0.011s Some((37, 1.6666654513513344, 1.3092198634704445e-8))
+OWN tr 1.67 free pieces 34 pairs 109 rows 1122 build 0.002s total 0.013s Some((41, 1.6666674167054158, 2.2437672125870903e-10))
+OWN tr 1.67 free pieces 34 pairs 103 rows 919 build 0.001s total 0.012s Some((42, 1.666663228148906, 1.1953239499035292e-10))
+OWN tr 1.67 free pieces 34 pairs 73 rows 803 build 0.002s total 0.011s Some((44, 1.666666892351447, 1.763137655596852e-10))
+OWN tr 1.67 free pieces 34 pairs 70 rows 776 build 0.003s total 0.013s Some((47, 1.6666699415765305, 6.983098235034776e-8))
+OWN tr 1.67 free pieces 34 pairs 84 rows 860 build 0.001s total 0.010s Some((42, 1.6666657167161985, 4.856131932899879e-10))
+OWN tr 1.67 free pieces 34 pairs 66 rows 759 build 0.002s total 0.011s Some((44, 1.666664719795202, 2.608300352658034e-10))
+OWN tr 1.67 free pieces 34 pairs 67 rows 736 build 0.001s total 0.011s Some((45, 1.6666641257822665, 4.139540306750396e-9))
+OWN tr 1.67 free pieces 34 pairs 68 rows 694 build 0.001s total 0.011s None
+OWN tr 0.56 free pieces 34 pairs 14 rows 319 build 0.001s total 0.009s Some((47, 0.5555591989936858, 1.0710547214666928e-10))
+  0.2s k2 750.9 cut 5861.1 side 0 run 1 kind 2: -22.2 -> over 173.1
+OWN tr 5.00 free pieces 36 pairs 630 rows 4932 build 0.004s total 0.029s Some((35, -4.471999744479376, 3.5508693581340243e-10))
+OWN tr 0.17 free pieces 36 pairs 151 rows 1163 build 0.002s total 0.008s Some((18, -0.18113495008705935, 8.039565233116796e-12))
+OWN tr 5.00 free pieces 36 pairs 564 rows 4432 build 0.003s total 0.030s Some((40, -2.1089649527350693, 3.9926896857721706e-10))
+OWN tr 0.25 free pieces 36 pairs 201 rows 1417 build 0.002s total 0.013s Some((31, -0.0434604456863866, 7.108023131504984e-12))
+OWN tr 5.00 free pieces 36 pairs 535 rows 4268 build 0.003s total 0.026s Some((34, -1.2340231223213844, 4.4061484253283705e-9))
+OWN tr 0.89 free pieces 36 pairs 238 rows 1764 build 0.002s total 0.011s Some((25, -0.28018715407249617, 2.561163550779263e-11))
+OWN tr 0.02 free pieces 36 pairs 161 rows 1226 build 0.003s total 0.008s Some((22, -0.005033550667215249, 1.3434464338985792e-11))
+OWN tr 5.00 free pieces 36 pairs 537 rows 4311 build 0.005s total 0.030s Some((38, -0.9085911809243864, 1.3020270994637634e-10))
+OWN tr 1.06 free pieces 36 pairs 223 rows 1687 build 0.003s total 0.011s Some((26, -0.21864246186585615, 4.291191938621983e-10))
+OWN tr 0.91 free pieces 36 pairs 221 rows 1667 build 0.002s total 0.011s Some((25, -0.1482023560437514, 3.3455692561409266e-10))
+OWN tr 0.03 free pieces 36 pairs 157 rows 1184 build 0.003s total 0.009s Some((22, -0.005208256845544703, 1.996377107085863e-11))
+OWN tr 5.00 free pieces 36 pairs 509 rows 4107 build 0.004s total 0.026s Some((35, -0.7745718656822785, 1.9461128751659015e-10))
+OWN tr 0.25 free pieces 36 pairs 165 rows 1245 build 0.002s total 0.008s Some((21, -0.11327224975065135, 3.756020801388559e-10))
+OWN tr 5.00 free pieces 36 pairs 475 rows 3775 build 0.005s total 0.024s Some((32, -0.9090634661268747, 3.153341418762388e-10))
+OWN tr 0.06 free pieces 36 pairs 148 rows 1143 build 0.002s total 0.008s Some((22, -0.029462117213664655, 2.5637661599270817e-13))
+OWN tr 5.00 free pieces 36 pairs 468 rows 3784 build 0.004s total 0.027s Some((35, -1.0304550711912701, 5.90107264813196e-10))
+OWN tr 1.72 free pieces 36 pairs 221 rows 1701 build 0.003s total 0.015s Some((29, -0.18974746805970785, 1.462783871752571e-10))
+OWN tr 0.03 free pieces 36 pairs 137 rows 1076 build 0.002s total 0.009s Some((24, -0.007238915854095971, 1.0692477460865997e-11))
+OWN tr 5.00 free pieces 36 pairs 432 rows 3601 build 0.003s total 0.026s Some((39, -0.6021320783535525, 3.1127433562412036e-10))
+OWN tr 1.11 free pieces 36 pairs 195 rows 1488 build 0.003s total 0.011s Some((27, -0.10332826919322759, 1.507709086482293e-9))
+OWN tr 0.05 free pieces 36 pairs 145 rows 1110 build 0.002s total 0.008s Some((21, -0.007728041695032191, 3.966714649128063e-12))
+OWN tr 5.00 free pieces 36 pairs 416 rows 3356 build 0.003s total 0.023s Some((35, -0.4141032586067816, 3.1483185529145553e-9))
+OWN tr 1.06 free pieces 36 pairs 192 rows 1455 build 0.002s total 0.009s Some((26, -0.16290607851774058, 1.6974200940953773e-9))
+OWN tr 0.04 free pieces 36 pairs 164 rows 1200 build 0.003s total 0.009s Some((21, -0.003305977659278317, 1.483607852364446e-11))
+OWN tr 5.00 free pieces 36 pairs 437 rows 3521 build 0.003s total 0.021s Some((33, -0.33632701210529237, 4.306717010317931e-10))
+OWN tr 0.95 free pieces 36 pairs 193 rows 1449 build 0.002s total 0.012s Some((31, -0.03183118914098556, 4.878943254829351e-10))
+OWN tr 0.02 free pieces 36 pairs 166 rows 1211 build 0.002s total 0.008s Some((23, -0.005849424256741653, 1.000105711508579e-12))
+OWN tr 2.50 free pieces 36 pairs 283 rows 2100 build 0.002s total 0.016s Some((34, -0.2523889591775653, 2.3137797071162982e-10))
+OWN tr 3.78 free pieces 36 pairs 374 rows 2890 build 0.004s total 0.022s Some((35, -0.3437700477901215, 3.83175495106058e-11))
+OWN tr 0.18 free pieces 36 pairs 176 rows 1262 build 0.003s total 0.011s Some((27, -0.03392512109184644, 8.054902763611842e-11))
+OWN tr 2.50 free pieces 36 pairs 268 rows 1992 build 0.002s total 0.013s Some((29, -0.23556605157702484, 1.6082666774797512e-10))
+OWN tr 0.36 free pieces 36 pairs 182 rows 1324 build 0.003s total 0.010s Some((28, -0.043883146211859646, 6.926773381349923e-10))
+OWN tr 2.50 free pieces 36 pairs 286 rows 2239 build 0.003s total 0.014s Some((29, -0.24588344490951639, 4.5148365729739533e-10))
+OWN tr 0.08 free pieces 36 pairs 177 rows 1256 build 0.003s total 0.010s Some((24, -0.019124319547160706, 2.4442918769666744e-11))
+OWN tr 2.50 free pieces 36 pairs 279 rows 2063 build 0.004s total 0.016s Some((33, -0.20953291305783764, 7.819289246158142e-11))
+OWN tr 4.11 free pieces 36 pairs 402 rows 3213 build 0.003s total 0.022s Some((37, -0.4143980722721211, 3.207684837800948e-10))
+OWN tr 0.25 free pieces 36 pairs 162 rows 1225 build 0.002s total 0.009s Some((24, -0.041666008823419295, 9.277695235308624e-11))
+  0.9s k2 750.9 cut 5861.1 side 1 run 1 kind 2: -16.2 -> over 156.9
+  2.3s k2 750.9 cut 5861.1 side 0 run 2 kind 0: -95.9 -> over 61.0
+  3.8s k2 750.9 cut 5861.1 side 1 run 2 kind 0: -0.0 -> over 61.0
+OWN tr 4.00 free pieces 34 pairs 224 rows 1800 build 0.002s total 0.018s Some((47, 4.1516430386963785, 4.77097366384717e-12))
+OWN tr 1.60 free pieces 34 pairs 122 rows 1072 build 0.002s total 0.010s Some((35, 1.8398053622186792, 1.2239705663033837e-11))
+REPAIR 0.01 -> 0.0000 in 2 steps, longer by -1.84
+OWN tr 3.00 free pieces 34 pairs 167 rows 1405 build 0.002s total 0.017s None
+OWN tr 1.00 free pieces 34 pairs 67 rows 722 build 0.001s total 0.009s Some((46, 1.05405074965229, 9.527059068636859e-11))
+OWN tr 1.00 free pieces 34 pairs 52 rows 628 build 0.001s total 0.009s Some((39, 1.0001283656821784, 1.8470980145198385e-11))
+OWN tr 1.00 free pieces 34 pairs 56 rows 650 build 0.001s total 0.010s None
+OWN tr 0.33 free pieces 34 pairs 21 rows 377 build 0.001s total 0.007s Some((36, 0.33333305855172674, 6.854092615808576e-10))
+OWN tr 0.33 free pieces 34 pairs 24 rows 400 build 0.001s total 0.007s Some((42, 0.33332948719441724, 5.625107732865655e-10))
+OWN tr 0.33 free pieces 34 pairs 29 rows 435 build 0.001s total 0.009s Some((44, 0.3333371735705837, 9.996152385572529e-12))
+OWN tr 0.33 free pieces 34 pairs 32 rows 449 build 0.001s total 0.008s Some((42, 0.33331890922076846, 9.815096467031908e-10))
+OWN tr 0.33 free pieces 34 pairs 44 rows 538 build 0.002s total 0.009s Some((35, 0.33332942698725865, 5.080633168802903e-10))
+OWN tr 0.33 free pieces 34 pairs 31 rows 441 build 0.001s total 0.007s Some((36, 0.33332078347362815, 1.4843575555893645e-10))
+OWN tr 0.33 free pieces 34 pairs 32 rows 449 build 0.002s total 0.008s Some((39, 0.07402386332568443, 6.347388650415903e-10))
+OWN tr 0.33 free pieces 34 pairs 45 rows 542 build 0.001s total 0.009s Some((43, 0.006519642697953692, 7.589055093560232e-10))
+OWN tr 0.17 free pieces 34 pairs 27 rows 414 build 0.001s total 0.006s Some((37, 0.0031776468870270145, 1.983449512832213e-10))
+OWN tr 0.08 free pieces 34 pairs 22 rows 381 build 0.001s total 0.007s Some((39, 0.0006348789660631868, 1.8329035323874964e-11))
+OWN tr 4.00 free pieces 34 pairs 194 rows 1675 build 0.004s total 0.023s None
+OWN tr 1.33 free pieces 34 pairs 84 rows 844 build 0.003s total 0.013s Some((44, 1.3333299525705227, 1.960655466839343e-9))
+OWN tr 0.53 free pieces 34 pairs 53 rows 574 build 0.001s total 0.010s Some((43, 0.5333404297687562, 8.475382953076877e-10))
+REPAIR 0.01 -> 0.0000 in 3 steps, longer by -0.53
+OWN tr 3.00 free pieces 34 pairs 158 rows 1415 build 0.001s total 0.018s None
+OWN tr 1.00 free pieces 34 pairs 83 rows 819 build 0.001s total 0.010s Some((38, 0.9999969679996312, 1.1143574887676656e-11))
+OWN tr 1.00 free pieces 34 pairs 51 rows 596 build 0.001s total 0.009s Some((39, 0.9999972276889972, 4.9205188862380526e-11))
+OWN tr 1.00 free pieces 34 pairs 42 rows 561 build 0.001s total 0.011s Some((47, 1.0000022412699867, 2.106945617476559e-11))
+OWN tr 1.00 free pieces 34 pairs 42 rows 543 build 0.001s total 0.009s Some((43, 1.0000003285136514, 4.301369201908412e-12))
+OWN tr 1.00 free pieces 34 pairs 51 rows 632 build 0.002s total 0.010s Some((38, 0.999998777630983, 5.258011118337173e-11))
+OWN tr 1.00 free pieces 34 pairs 43 rows 551 build 0.003s total 0.011s Some((43, 1.0000005014822169, 5.253566093965444e-11))
+OWN tr 1.00 free pieces 34 pairs 63 rows 718 build 0.003s total 0.010s Some((46, 1.0000003849831516, 3.2381441507385137e-12))
+OWN tr 1.00 free pieces 34 pairs 54 rows 634 build 0.002s total 0.009s Some((38, 0.19171224542287, 6.34792225787521e-9))
+OWN tr 1.00 free pieces 34 pairs 52 rows 634 build 0.001s total 0.012s Some((43, 0.019637033660929223, 2.293474674286145e-10))
+OWN tr 0.50 free pieces 34 pairs 24 rows 400 build 0.001s total 0.009s Some((42, 0.009724784632657874, 2.7166626380812265e-10))
+OWN tr 0.25 free pieces 34 pairs 7 rows 271 build 0.001s total 0.007s Some((41, 0.005064940069237849, 3.2621105800374106e-10))
+OWN tr 0.12 free pieces 34 pairs 7 rows 270 build 0.001s total 0.006s Some((39, 0.0024596555283192593, 5.915012623467396e-11))
+OWN tr 0.06 free pieces 34 pairs 6 rows 260 build 0.001s total 0.006s Some((35, 0.0012222675715356523, 1.6186549186995463e-11))
+OWN tr 4.00 free pieces 34 pairs 281 rows 2205 build 0.002s total 0.019s Some((44, 2.240735709341865, 3.884302961168231e-10))
+OWN tr 1.60 free pieces 34 pairs 120 rows 1055 build 0.003s total 0.013s Some((42, 1.5880561545029024, 4.5014636130370123e-10))
+OWN tr 0.64 free pieces 34 pairs 95 rows 854 build 0.003s total 0.011s Some((34, 0.6281284350567339, 5.714091917903155e-11))
+REPAIR 0.01 -> 0.0000 in 3 steps, longer by -0.63
+OWN tr 3.00 free pieces 34 pairs 232 rows 1879 build 0.002s total 0.017s Some((47, 1.58255429088581, 3.236361403070239e-10))
+OWN tr 0.15 free pieces 34 pairs 42 rows 488 build 0.003s total 0.008s Some((37, 0.042981108477097026, 3.690871129944188e-11))
+OWN tr 3.00 free pieces 34 pairs 191 rows 1545 build 0.001s total 0.016s Some((46, 0.058219366636076166, 6.019627254598788e-9))
+OWN tr 1.50 free pieces 34 pairs 92 rows 849 build 0.002s total 0.010s Some((40, 0.14274947283557646, 5.337574220267299e-10))
+OWN tr 0.75 free pieces 34 pairs 54 rows 593 build 0.001s total 0.009s Some((46, 0.16492045401600847, 7.891754545896581e-12))
+OWN tr 0.75 free pieces 34 pairs 54 rows 596 build 0.001s total 0.007s Some((46, 0.0832603956668995, 2.4596206948582387e-11))
+OWN tr 0.75 free pieces 34 pairs 55 rows 604 build 0.001s total 0.010s Some((45, 0.0844313892374771, 8.821501770420247e-11))
+OWN tr 0.75 free pieces 34 pairs 47 rows 566 build 0.002s total 0.011s Some((47, 0.07483244814164783, 1.1052675161789293e-11))
+OWN tr 0.38 free pieces 34 pairs 39 rows 493 build 0.001s total 0.009s Some((45, 0.038885176349871195, 2.9191728408042043e-10))
+OWN tr 0.38 free pieces 34 pairs 42 rows 516 build 0.001s total 0.008s Some((45, 0.0383513151479752, 1.4856544092710898e-10))
+OWN tr 0.38 free pieces 34 pairs 42 rows 521 build 0.002s total 0.009s Some((45, 0.038904525987673536, 1.919497136083135e-10))
+OWN tr 0.38 free pieces 34 pairs 40 rows 510 build 0.001s total 0.008s Some((41, 0.037859748632083454, 5.4364987612966344e-11))
+OWN tr 0.38 free pieces 34 pairs 50 rows 576 build 0.001s total 0.009s Some((39, 0.038317960339646184, 3.1986900384195466e-9))
+OWN tr 0.38 free pieces 34 pairs 39 rows 503 build 0.001s total 0.010s None
+OWN tr 0.12 free pieces 34 pairs 23 rows 389 build 0.002s total 0.008s Some((45, 0.012845501084618856, 1.3111814566029637e-10))
+OWN tr 4.00 free pieces 34 pairs 194 rows 1756 build 0.001s total 0.017s None
+OWN tr 1.33 free pieces 34 pairs 98 rows 953 build 0.001s total 0.010s Some((40, 1.3333563037990737, 9.984315759457122e-10))
+REPAIR 0.01 -> 0.0000 in 2 steps, longer by -1.33
+OWN tr 3.00 free pieces 34 pairs 159 rows 1435 build 0.002s total 0.015s Some((46, 3.0000019075256548, 3.869386477478431e-12))
+OWN tr 3.00 free pieces 34 pairs 147 rows 1322 build 0.001s total 0.015s None
+OWN tr 1.00 free pieces 34 pairs 48 rows 589 build 0.001s total 0.009s Some((37, 0.9947271458851789, 5.661901419662897e-11))
+OWN tr 1.00 free pieces 34 pairs 55 rows 630 build 0.001s total 0.010s None
+OWN tr 0.33 free pieces 34 pairs 37 rows 490 build 0.001s total 0.009s Some((42, 0.29758842640228733, 2.7248462970748704e-12))
+OWN tr 0.33 free pieces 34 pairs 32 rows 453 build 0.001s total 0.010s None
+OWN tr 0.11 free pieces 34 pairs 20 rows 367 build 0.001s total 0.006s Some((39, 0.036479451506801756, 6.713917278509733e-11))
+OWN tr 0.11 free pieces 34 pairs 20 rows 366 build 0.001s total 0.005s Some((38, 0.10367747997184755, 2.2358489234293494e-12))
+OWN tr 0.11 free pieces 34 pairs 20 rows 369 build 0.001s total 0.005s Some((36, 0.06801624332181884, 1.607908107372114e-10))
+OWN tr 0.11 free pieces 34 pairs 21 rows 383 build 0.001s total 0.006s Some((41, 0.06815155595327575, 1.7903386523789725e-13))
+OWN tr 0.11 free pieces 34 pairs 27 rows 424 build 0.001s total 0.005s Some((36, 0.0682637164885268, 1.4190384793527745e-12))
+OWN tr 0.11 free pieces 34 pairs 22 rows 392 build 0.001s total 0.007s Some((40, 0.06837599927206034, 8.670935212364002e-13))
+OWN tr 0.11 free pieces 34 pairs 30 rows 453 build 0.001s total 0.007s Some((43, 0.06848837144470798, 1.0574143463789173e-11))
+OWN tr 0.11 free pieces 34 pairs 31 rows 464 build 0.002s total 0.009s Some((45, 0.06859847150049542, 2.203312371077991e-9))
+OWN tr 4.00 free pieces 34 pairs 231 rows 1953 build 0.002s total 0.019s None
+OWN tr 1.33 free pieces 34 pairs 110 rows 978 build 0.001s total 0.011s Some((42, 0.6793529004943327, 9.539902316699547e-12))
+REPAIR 0.01 -> 0.0000 in 2 steps, longer by -0.68
+OWN tr 3.00 free pieces 34 pairs 181 rows 1528 build 0.002s total 0.015s Some((48, 0.2830663867427317, 2.6540375926301778e-11))
+OWN tr 1.50 free pieces 34 pairs 110 rows 1009 build 0.001s total 0.013s None
+OWN tr 0.50 free pieces 34 pairs 46 rows 528 build 0.002s total 0.009s Some((40, 0.06356914973926292, 8.579768525022191e-13))
+OWN tr 0.50 free pieces 34 pairs 47 rows 540 build 0.001s total 0.008s Some((40, 0.050390974422401334, 3.470362106297867e-11))
+OWN tr 0.50 free pieces 34 pairs 41 rows 516 build 0.001s total 0.009s None
+OWN tr 0.17 free pieces 34 pairs 24 rows 392 build 0.002s total 0.008s Some((42, 0.01728519638872543, 2.400331625573286e-11))
+OWN tr 0.17 free pieces 34 pairs 24 rows 392 build 0.001s total 0.007s Some((40, 0.017042589456944462, 5.13943727172821e-11))
+OWN tr 0.17 free pieces 34 pairs 24 rows 392 build 0.002s total 0.007s Some((34, 0.01712241835200084, 5.867160429508928e-11))
+OWN tr 0.17 free pieces 34 pairs 30 rows 432 build 0.001s total 0.008s Some((39, 0.017205334517888974, 1.25990100774765e-12))
+OWN tr 0.17 free pieces 34 pairs 26 rows 406 build 0.001s total 0.008s Some((42, 0.01727857736106247, 1.9784975024993802e-10))
+OWN tr 0.17 free pieces 34 pairs 30 rows 431 build 0.001s total 0.008s Some((45, 0.017367429940384108, 9.337611825694684e-11))
+OWN tr 0.17 free pieces 34 pairs 27 rows 414 build 0.001s total 0.007s Some((42, 0.01744544321719026, 2.395658302577173e-11))
+OWN tr 0.17 free pieces 34 pairs 32 rows 446 build 0.001s total 0.009s Some((48, 0.017525329086862766, 9.23597359162556e-13))
+OWN tr 0.17 free pieces 34 pairs 28 rows 423 build 0.001s total 0.007s Some((37, 0.017603884082212227, 4.6445979188560077e-11))
+REPAIR 0.00 -> 0.0000 in 0 steps, longer by 0.00
+OWN tr 3.00 free pieces 34 pairs 155 rows 1413 build 0.001s total 0.013s Some((41, 2.7360806067779557, 3.30749675175396e-10))
+OWN tr 3.00 free pieces 34 pairs 134 rows 1207 build 0.001s total 0.014s Some((49, 0.9415800817650412, 2.1185350028000805e-9))
+OWN tr 3.00 free pieces 34 pairs 175 rows 1537 build 0.001s total 0.015s Some((47, 0.38357600276021664, 4.07885428672975e-12))
+OWN tr 0.02 free pieces 34 pairs 24 rows 392 build 0.001s total 0.008s Some((38, 0.018010203915749968, 8.405416687446249e-13))
+OWN tr 3.00 free pieces 34 pairs 152 rows 1333 build 0.002s total 0.015s None
+OWN tr 1.00 free pieces 34 pairs 71 rows 720 build 0.002s total 0.010s Some((43, 0.11406918937103873, 2.4553408595710337e-11))
+OWN tr 1.00 free pieces 34 pairs 81 rows 772 build 0.001s total 0.011s Some((48, 0.11816924328241306, 1.0916965448604473e-11))
+OWN tr 1.00 free pieces 34 pairs 63 rows 668 build 0.001s total 0.010s Some((47, 0.12076025767328176, 1.8828541111479785e-9))
+OWN tr 1.00 free pieces 34 pairs 70 rows 710 build 0.001s total 0.008s Some((45, 0.12309927764724159, 6.778552846199582e-10))
+OWN tr 1.00 free pieces 34 pairs 85 rows 813 build 0.001s total 0.009s Some((45, 0.12502430186181698, 2.4629130043251205e-10))
+OWN tr 1.00 free pieces 34 pairs 95 rows 837 build 0.001s total 0.009s Some((48, 0.1276826970295936, 4.136628528471735e-11))
+OWN tr 1.00 free pieces 34 pairs 93 rows 861 build 0.001s total 0.009s Some((49, 0.12980900121094716, 5.694919318752391e-10))
+OWN tr 1.00 free pieces 34 pairs 96 rows 858 build 0.001s total 0.008s Some((42, 0.07186185637824122, 7.122023876925104e-10))
+OWN tr 0.50 free pieces 34 pairs 68 rows 672 build 0.001s total 0.007s Some((42, 0.025916749926180725, 2.0175472561435356e-10))
+OWN tr 0.25 free pieces 34 pairs 43 rows 505 build 0.001s total 0.006s Some((41, 0.013136075650925576, 6.663429948373376e-11))
+  5.2s k2 750.9 cut 5861.1 side 0 run 3 kind 1: -7.0 -> over 54.0
+REPAIR 0.00 -> 0.0000 in 0 steps, longer by 0.00
+OWN tr 3.00 free pieces 34 pairs 144 rows 1308 build 0.001s total 0.012s None
+OWN tr 1.00 free pieces 34 pairs 64 rows 663 build 0.001s total 0.007s Some((41, 1.000889644501858, 3.603033886057214e-12))
+OWN tr 1.00 free pieces 34 pairs 62 rows 650 build 0.001s total 0.007s Some((36, 0.999999351112551, 1.8667516994107973e-11))
+OWN tr 1.00 free pieces 34 pairs 52 rows 602 build 0.001s total 0.007s Some((39, 1.0000001051432794, 1.7660278714931414e-12))
+OWN tr 1.00 free pieces 34 pairs 64 rows 666 build 0.001s total 0.007s Some((37, 0.9999995272709006, 1.908564581700621e-12))
+OWN tr 1.00 free pieces 34 pairs 81 rows 776 build 0.001s total 0.009s None
+OWN tr 0.33 free pieces 34 pairs 36 rows 485 build 0.001s total 0.006s Some((41, 0.3294046148570375, 1.5878019085192858e-11))
+OWN tr 0.33 free pieces 34 pairs 51 rows 561 build 0.001s total 0.007s Some((41, 0.17513589260084877, 1.9605244463339603e-11))
+OWN tr 0.33 free pieces 34 pairs 52 rows 569 build 0.001s total 0.007s Some((44, 0.1762731353921537, 1.8814519111908592e-9))
+OWN tr 0.33 free pieces 34 pairs 52 rows 578 build 0.001s total 0.009s None
+OWN tr 0.11 free pieces 34 pairs 28 rows 419 build 0.001s total 0.005s Some((31, 0.05944105996941103, 4.592094683979558e-13))
+OWN tr 0.11 free pieces 34 pairs 28 rows 419 build 0.001s total 0.006s Some((40, 0.05909759333988655, 2.5961264951605975e-10))
+OWN tr 0.11 free pieces 34 pairs 30 rows 434 build 0.001s total 0.008s Some((39, 0.05921089833413847, 9.473699308539574e-13))
+OWN tr 0.11 free pieces 34 pairs 36 rows 475 build 0.001s total 0.005s Some((29, 0.05932350899344113, 9.381640504828833e-12))
+REPAIR 0.00 -> 0.0000 in 0 steps, longer by 0.00
+OWN tr 3.00 free pieces 34 pairs 182 rows 1538 build 0.001s total 0.014s None
+OWN tr 1.00 free pieces 34 pairs 79 rows 759 build 0.001s total 0.008s Some((41, 1.069801587780236, 2.1249869907980855e-12))
+OWN tr 1.00 free pieces 34 pairs 89 rows 822 build 0.001s total 0.009s Some((44, 0.8754186570052167, 5.930569533022323e-10))
+OWN tr 1.00 free pieces 34 pairs 78 rows 746 build 0.001s total 0.008s Some((42, 0.1903630862854489, 2.1193543520733947e-10))
+OWN tr 1.00 free pieces 34 pairs 80 rows 779 build 0.001s total 0.008s Some((42, 0.08421057628209926, 3.513020763933982e-11))
+OWN tr 0.50 free pieces 34 pairs 51 rows 568 build 0.001s total 0.008s Some((46, 0.04411586545352378, 1.1516570002819745e-10))
+OWN tr 0.25 free pieces 34 pairs 38 rows 466 build 0.001s total 0.006s Some((36, 0.01701040683067433, 1.0553770829443502e-10))
+OWN tr 0.12 free pieces 34 pairs 41 rows 478 build 0.001s total 0.006s Some((36, 0.008377462036550213, 2.4660476148708386e-10))
+OWN tr 0.06 free pieces 34 pairs 39 rows 465 build 0.001s total 0.005s Some((33, 0.00418899115714651, 3.7425761733979235e-11))
+OWN tr 4.00 free pieces 34 pairs 238 rows 2019 build 0.003s total 0.020s Some((46, 4.265052461169796, 9.7251307281641e-11))
+OWN tr 1.60 free pieces 34 pairs 165 rows 1294 build 0.001s total 0.008s Some((30, 1.916171345269391, 9.318842426145477e-13))
+REPAIR 0.01 -> 0.0000 in 2 steps, longer by -1.92
+OWN tr 3.00 free pieces 34 pairs 191 rows 1630 build 0.001s total 0.014s Some((40, 1.8374788358975314, 2.390114602381129e-12))
+OWN tr 3.00 free pieces 34 pairs 200 rows 1673 build 0.001s total 0.016s Some((48, 0.6331245830263103, 4.967280726997373e-12))
+OWN tr 3.00 free pieces 34 pairs 192 rows 1638 build 0.001s total 0.017s None
+OWN tr 1.00 free pieces 34 pairs 94 rows 841 build 0.001s total 0.012s Some((45, 0.08263137716145527, 1.0539756663938996e-9))
+OWN tr 0.50 free pieces 34 pairs 79 rows 719 build 0.001s total 0.007s Some((35, 0.045453757762772676, 7.189707465352137e-12))
+OWN tr 0.25 free pieces 34 pairs 72 rows 656 build 0.002s total 0.009s Some((38, 0.022707661752899063, 1.3691025119998778e-11))
+OWN tr 0.12 free pieces 34 pairs 66 rows 616 build 0.001s total 0.010s Some((42, 0.011354018053491469, 3.8242955594869724e-12))
+OWN tr 0.06 free pieces 34 pairs 55 rows 560 build 0.002s total 0.009s Some((40, 0.005676697138358256, 3.514399383277351e-13))
+OWN tr 4.00 free pieces 34 pairs 196 rows 1698 build 0.001s total 0.015s Some((46, 0.6646304148786919, 4.360784750954628e-11))
+OWN tr 1.60 free pieces 34 pairs 105 rows 934 build 0.002s total 0.013s Some((46, 0.30713912062004584, 3.6772012383294006e-11))
+OWN tr 0.64 free pieces 34 pairs 83 rows 756 build 0.001s total 0.010s Some((40, 0.16414386627324024, 6.061476032107508e-11))
+REPAIR 0.01 -> 0.0000 in 3 steps, longer by -0.16
+OWN tr 3.00 free pieces 34 pairs 145 rows 1316 build 0.001s total 0.015s Some((45, 0.46749231658245827, 2.1747828103642437e-11))
+OWN tr 5.94 free pieces 34 pairs 272 rows 2440 build 0.002s total 0.023s None
+OWN tr 1.00 free pieces 34 pairs 81 rows 761 build 0.003s total 0.010s Some((35, 0.15714501961038982, 1.8892529555205984e-11))
+OWN tr 1.00 free pieces 34 pairs 68 rows 677 build 0.001s total 0.010s Some((44, 0.16973532237722372, 1.093492523424228e-9))
+OWN tr 1.00 free pieces 34 pairs 64 rows 660 build 0.001s total 0.009s Some((44, 0.17943055988026518, 2.365964394938718e-10))
+OWN tr 1.00 free pieces 34 pairs 62 rows 631 build 0.002s total 0.009s Some((44, 0.18914105261805728, 1.5692164225897915e-11))
+OWN tr 1.00 free pieces 34 pairs 69 rows 690 build 0.002s total 0.009s Some((41, 0.1988384280110149, 2.7523230452629964e-11))
+OWN tr 1.00 free pieces 34 pairs 62 rows 634 build 0.001s total 0.011s Some((49, 0.20853031876614442, 1.3793214478538065e-11))
+OWN tr 1.00 free pieces 34 pairs 68 rows 684 build 0.001s total 0.010s Some((43, 0.2182145737894001, 4.201598604185469e-11))
+OWN tr 1.00 free pieces 34 pairs 57 rows 625 build 0.002s total 0.012s None
+OWN tr 0.33 free pieces 34 pairs 29 rows 415 build 0.001s total 0.009s Some((41, 0.0751095091001655, 1.268881977583331e-9))
+OWN tr 0.33 free pieces 34 pairs 38 rows 473 build 0.002s total 0.008s Some((39, 0.06114268941883734, 3.3809301703638126e-11))
+OWN tr 0.33 free pieces 34 pairs 34 rows 450 build 0.002s total 0.008s Some((38, 0.0622595913927178, 1.0879052695939003e-10))
+OWN tr 0.33 free pieces 34 pairs 38 rows 466 build 0.002s total 0.008s Some((39, 0.06321572753568383, 1.866962657626104e-9))
+OWN tr 0.33 free pieces 34 pairs 38 rows 475 build 0.003s total 0.011s Some((44, 0.06452647358278361, 9.613398809687697e-11))
+OWN tr 4.00 free pieces 34 pairs 210 rows 1871 build 0.003s total 0.017s Some((45, 1.8474683634038556, 1.8127022874277618e-10))
+REPAIR 0.01 -> 0.0099 in 1 steps, longer by 0.00
+  6.7s k2 750.9 cut 5861.1 side 0 run 4 kind 1: -0.2 -> over 53.8
+OWN tr 4.00 free pieces 36 pairs 259 rows 2154 build 0.003s total 0.016s Some((36, -3.9999353496237613, 4.1743313738348193e-10))
+OWN tr 1.60 free pieces 36 pairs 152 rows 1245 build 0.002s total 0.009s Some((30, -1.5999502047036183, 6.53301014485381e-9))
+OWN tr 0.64 free pieces 36 pairs 127 rows 1019 build 0.002s total 0.007s Some((23, -0.6399579686394294, -7.632806759611471e-9))
+REPAIR 0.01 -> 0.0000 in 3 steps, longer by -0.64
+OWN tr 3.00 free pieces 36 pairs 205 rows 1676 build 0.002s total 0.020s Some((46, -2.999996501782299, 2.5242716546343147e-10))
+OWN tr 2.80 free pieces 36 pairs 252 rows 2089 build 0.002s total 0.017s Some((40, -2.800167696197075, 9.256275830085835e-10))
+OWN tr 3.00 free pieces 36 pairs 208 rows 1726 build 0.002s total 0.019s Some((46, -2.9999988202201355, 2.1914199688375167e-10))
+OWN tr 3.00 free pieces 36 pairs 253 rows 1979 build 0.003s total 0.017s Some((39, -1.2370698733586174, 4.557600023771753e-10))
+OWN tr 0.08 free pieces 36 pairs 119 rows 942 build 0.002s total 0.007s Some((20, -0.026957514617557278, 5.1078887534142966e-11))
+OWN tr 3.00 free pieces 36 pairs 237 rows 1958 build 0.003s total 0.016s Some((34, -0.2612438479750759, 3.333953591252238e-9))
+OWN tr 0.08 free pieces 36 pairs 136 rows 1039 build 0.002s total 0.008s Some((22, -0.0018476769889184204, 6.114849622516404e-11))
+OWN tr 1.50 free pieces 36 pairs 189 rows 1444 build 0.002s total 0.011s Some((29, -0.07488826389629939, 5.277929940929676e-10))
+OWN tr 0.75 free pieces 36 pairs 158 rows 1225 build 0.003s total 0.010s Some((26, -0.02993266552533483, 5.938904772217993e-10))
+OWN tr 0.38 free pieces 36 pairs 149 rows 1131 build 0.002s total 0.009s Some((27, -0.015492874648162258, 4.439115830191906e-11))
+OWN tr 0.19 free pieces 36 pairs 146 rows 1102 build 0.002s total 0.008s Some((23, -0.01813552914402894, 1.683592458178871e-11))
+OWN tr 0.09 free pieces 36 pairs 141 rows 1078 build 0.002s total 0.008s Some((22, -0.03472576872558637, 1.423681894542252e-12))
+OWN tr 0.09 free pieces 36 pairs 144 rows 1091 build 0.002s total 0.006s Some((20, -0.03489170512696192, 9.197052201439064e-12))
+OWN tr 0.09 free pieces 36 pairs 144 rows 1088 build 0.002s total 0.007s Some((19, -0.03500902536872765, 4.1334466708985914e-10))
+OWN tr 0.09 free pieces 36 pairs 144 rows 1087 build 0.002s total 0.006s Some((18, -0.035137301515431776, 1.9495340312607216e-10))
+OWN tr 0.09 free pieces 36 pairs 144 rows 1088 build 0.003s total 0.008s Some((20, -0.035261404811857154, 4.934646097505692e-11))
+OWN tr 0.09 free pieces 36 pairs 143 rows 1082 build 0.003s total 0.008s Some((19, -0.035384252848418854, 6.869890803797586e-11))
+OWN tr 4.00 free pieces 36 pairs 329 rows 2574 build 0.003s total 0.020s Some((37, -4.000117861564592, 4.974388737604847e-10))
+REPAIR 0.01 -> 0.0097 in 1 steps, longer by 0.00
+  8.1s k2 750.9 cut 5861.1 side 1 run 3 kind 1: -1.5 -> over 52.3
+OWN tr 4.00 free pieces 36 pairs 318 rows 2521 build 0.002s total 0.021s Some((42, -1.6904090761491568, 1.2424086882577661e-11))
+OWN tr 0.10 free pieces 36 pairs 133 rows 1019 build 0.002s total 0.009s Some((25, -0.09224683441513676, 8.223760875902717e-11))
+REPAIR 0.17 -> 0.0001 in 2 steps, longer by -1.78
+OWN tr 3.00 free pieces 36 pairs 243 rows 1999 build 0.002s total 0.015s Some((35, -0.7851342672795961, 3.085001542545495e-9))
+OWN tr 0.25 free pieces 36 pairs 144 rows 1087 build 0.002s total 0.008s Some((23, -0.05665695252690012, 2.439009615657678e-10))
+OWN tr 3.00 free pieces 36 pairs 252 rows 1983 build 0.003s total 0.015s Some((32, -0.2968163249329579, 8.244322305319677e-10))
+OWN tr 0.05 free pieces 36 pairs 140 rows 1060 build 0.002s total 0.008s Some((23, -0.028102840018805475, 3.541963831617348e-12))
+OWN tr 3.00 free pieces 36 pairs 270 rows 2141 build 0.003s total 0.016s Some((34, -0.5561534695316857, 5.5225001951297644e-11))
+OWN tr 0.03 free pieces 36 pairs 133 rows 1035 build 0.002s total 0.008s Some((21, -0.002942642291576982, 4.391993559574376e-12))
+OWN tr 3.00 free pieces 36 pairs 271 rows 2145 build 0.002s total 0.015s Some((32, -0.049918724709969914, 1.493526461195292e-9))
+OWN tr 1.50 free pieces 36 pairs 196 rows 1537 build 0.003s total 0.011s Some((26, -3.4303581413595815e-9, 2.3035079437607793e-7))
+OWN tr 0.50 free pieces 36 pairs 155 rows 1189 build 0.002s total 0.009s Some((25, -4.782989517075005e-10, 2.2251334679189927e-7))
+OWN tr 0.17 free pieces 36 pairs 142 rows 1082 build 0.003s total 0.008s Some((20, -7.990040631685349e-11, 2.177208811333347e-7))
+OWN tr 0.06 free pieces 36 pairs 133 rows 1035 build 0.002s total 0.006s Some((19, -2.608685804589095e-10, 2.1933928142480888e-7))
+OWN tr 4.00 free pieces 36 pairs 363 rows 2674 build 0.003s total 0.021s Some((39, -4.0000192457774, 3.3990721379674815e-10))
+REPAIR 0.01 -> 0.0000 in 1 steps, longer by -4.00
+OWN tr 3.00 free pieces 36 pairs 219 rows 1805 build 0.003s total 0.020s Some((47, -2.99996829611482, 2.1256671459163604e-8))
+OWN tr 3.00 free pieces 36 pairs 248 rows 2021 build 0.003s total 0.029s Some((46, -3.000000606608397, 2.3637169441349243e-11))
+OWN tr 0.05 free pieces 36 pairs 105 rows 895 build 0.004s total 0.012s Some((23, -0.05070787894844792, 3.205760805531978e-11))
+OWN tr 3.00 free pieces 36 pairs 256 rows 2064 build 0.004s total 0.016s Some((30, -1.4785867948813896, 1.19468243466277e-10))
+OWN tr 0.18 free pieces 36 pairs 118 rows 983 build 0.002s total 0.009s Some((24, -0.06790496534572585, 3.9024447633510205e-11))
+  9.6s k2 750.9 cut 5861.1 side 1 run 4 kind 1: -5.0 -> over 47.3
+  11.1s k2 750.9 cut 5861.1 side 1 run 5 kind 1: -0.0 -> over 47.3
+OWN tr 4.00 free pieces 34 pairs 203 rows 1818 build 0.001s total 0.018s None
+OWN tr 1.33 free pieces 34 pairs 92 rows 864 build 0.002s total 0.011s Some((45, 1.3334945373204121, 4.577812497845861e-11))
+REPAIR 0.01 -> 0.0000 in 2 steps, longer by -1.33
+OWN tr 3.00 free pieces 34 pairs 182 rows 1615 build 0.001s total 0.015s Some((47, 2.9999561030706032, 1.909903293876229e-10))
+OWN tr 3.00 free pieces 34 pairs 125 rows 1151 build 0.001s total 0.013s Some((48, 0.5290952371930259, 1.8035010483333119e-9))
+OWN tr 3.00 free pieces 34 pairs 165 rows 1476 build 0.001s total 0.015s Some((45, 0.0904153116529437, 5.348005081068995e-9))
+OWN tr 1.50 free pieces 34 pairs 91 rows 858 build 0.001s total 0.010s Some((41, 0.0182775788801505, 2.4192333746714864e-9))
+OWN tr 0.75 free pieces 34 pairs 48 rows 537 build 0.001s total 0.010s Some((46, 0.0016010453522084353, 2.2323960894947982e-9))
+OWN tr 0.38 free pieces 34 pairs 37 rows 450 build 0.002s total 0.008s Some((39, 0.00018063905964957149, 5.241198590796346e-11))
+OWN tr 0.12 free pieces 34 pairs 33 rows 416 build 0.001s total 0.007s Some((33, 0.0001771458579537963, 1.9800669804982728e-10))
+OWN tr 4.00 free pieces 34 pairs 227 rows 1928 build 0.002s total 0.016s Some((43, 4.095102278353736, 2.939791095619175e-10))
+REPAIR 0.01 -> 0.0000 in 1 steps, longer by -4.10
+OWN tr 3.00 free pieces 34 pairs 169 rows 1480 build 0.002s total 0.016s None
+OWN tr 1.00 free pieces 34 pairs 74 rows 763 build 0.002s total 0.013s Some((48, 1.0000001591791592, 9.457177344433623e-10))
+OWN tr 1.00 free pieces 34 pairs 82 rows 818 build 0.002s total 0.012s Some((44, 0.999999055671278, 3.245206139110345e-10))
+OWN tr 1.00 free pieces 34 pairs 93 rows 871 build 0.003s total 0.014s None
+OWN tr 0.33 free pieces 34 pairs 51 rows 588 build 0.002s total 0.010s Some((39, 0.12049449450376334, 3.109721591543306e-11))
+OWN tr 0.33 free pieces 34 pairs 64 rows 669 build 0.001s total 0.010s Some((41, 0.04884538491804828, 2.464752456850201e-11))
+OWN tr 0.33 free pieces 34 pairs 51 rows 569 build 0.001s total 0.009s Some((41, 0.05013960171439739, 3.3073828643251816e-11))
+OWN tr 0.33 free pieces 34 pairs 63 rows 664 build 0.001s total 0.009s Some((43, 0.05114164013812782, 1.2858322682996151e-11))
+OWN tr 0.33 free pieces 34 pairs 60 rows 638 build 0.001s total 0.008s Some((39, 0.05199086979614516, 2.00358550272328e-10))
+OWN tr 0.33 free pieces 34 pairs 61 rows 641 build 0.001s total 0.009s Some((41, 0.052828211846924655, 2.0239681713573148e-9))
+OWN tr 0.33 free pieces 34 pairs 54 rows 610 build 0.001s total 0.010s Some((43, 0.04006482921500218, 1.1175632420430902e-11))
+OWN tr 0.33 free pieces 34 pairs 68 rows 694 build 0.001s total 0.010s Some((41, 0.02988429233081071, 3.063683100307473e-11))
+OWN tr 0.17 free pieces 34 pairs 38 rows 497 build 0.002s total 0.008s Some((38, 0.015058958329402922, 1.4321751679725755e-10))
+OWN tr 0.08 free pieces 34 pairs 35 rows 477 build 0.001s total 0.008s Some((40, 0.0076137576811052855, 6.878023180005238e-12))
+OWN tr 4.00 free pieces 34 pairs 235 rows 1992 build 0.002s total 0.014s Some((35, 2.820272911943052, 2.8106068300017992))
+OWN tr 4.00 free pieces 34 pairs 178 rows 1610 build 0.002s total 0.016s None
+OWN tr 1.33 free pieces 34 pairs 68 rows 721 build 0.001s total 0.009s Some((41, -0.014702792469079773, 2.784076761825764))
+OWN tr 0.53 free pieces 34 pairs 44 rows 536 build 0.001s total 0.007s Some((37, -0.005790505855701506, 2.7981376219804432))
+OWN tr 0.21 free pieces 34 pairs 34 rows 474 build 0.001s total 0.008s Some((36, -0.009669578305483756, 2.803762073660494))
+REPAIR 6.56 -> 5.7232 in 5 steps, longer by -2.82
+REPAIR 0.00 -> 0.0000 in 0 steps, longer by 0.00
+OWN tr 3.00 free pieces 34 pairs 176 rows 1559 build 0.001s total 0.016s None
+OWN tr 1.00 free pieces 34 pairs 89 rows 871 build 0.001s total 0.010s Some((44, 1.0000067909391104, 7.390347279593734e-11))
+OWN tr 1.00 free pieces 34 pairs 87 rows 847 build 0.001s total 0.008s Some((42, 0.6738274036193695, 8.786836391929689e-12))
+OWN tr 1.00 free pieces 34 pairs 89 rows 857 build 0.001s total 0.009s Some((45, 0.16441692856219436, 1.264929651822489e-11))
+OWN tr 1.00 free pieces 34 pairs 84 rows 824 build 0.001s total 0.012s Some((48, 0.1504381938587622, 2.5505345618457e-9))
+OWN tr 1.00 free pieces 34 pairs 86 rows 861 build 0.001s total 0.014s None
+OWN tr 0.33 free pieces 34 pairs 47 rows 569 build 0.002s total 0.010s Some((47, 0.036495158798424916, 1.1930889709844597e-12))
+OWN tr 0.33 free pieces 34 pairs 47 rows 559 build 0.001s total 0.009s Some((44, 0.03379977848646526, 1.3667286698145568e-12))
+OWN tr 0.33 free pieces 34 pairs 48 rows 584 build 0.001s total 0.009s Some((44, 0.03410990745376912, 1.2408354790748714e-11))
+OWN tr 0.33 free pieces 34 pairs 61 rows 657 build 0.001s total 0.010s Some((44, 0.03441957824424858, 6.9518334868685606e-12))
+OWN tr 0.33 free pieces 34 pairs 46 rows 562 build 0.001s total 0.009s Some((43, 0.034731547288458044, 2.5659697784739595e-12))
+OWN tr 0.33 free pieces 34 pairs 57 rows 621 build 0.001s total 0.010s Some((40, 0.035030300311191, 2.576094585150044e-10))
+OWN tr 0.33 free pieces 34 pairs 57 rows 640 build 0.001s total 0.009s Some((49, 0.03533026868930532, 6.127984189219754e-10))
+OWN tr 0.33 free pieces 34 pairs 57 rows 627 build 0.001s total 0.010s Some((44, 0.035691326992565636, 1.38387119970688e-10))
+  12.0s k2 750.9 cut 5861.1 side 0 run 5 kind 1: -1.5 -> over 45.8
+  COST 79.6
+{"dens":85.07669286240458,"file":"set_000983.json","k":2,"l":5665.806398620605,"margin":0.6,"method":"caps","n":15,"nv":null,"ok":false,"sec":12.003396987915039,"seed":1}

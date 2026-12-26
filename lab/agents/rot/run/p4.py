@@ -1,0 +1,8 @@
+p='vendor/sparrow/src/sample/field.rs'; s=open(p,encoding='utf8').read()
+s=s.replace("get_or_init(|| self.build(a, b))","get_or_init(|| { let t0 = jagua_rs::Instant::now(); let t = self.build(a, b); STATS[2].fetch_add(t0.elapsed().as_micros() as usize, Relaxed); t })")
+s=s.replace("use std::sync::{Arc, OnceLock};","use crate::optimizer::worker::STATS;\nuse std::sync::atomic::Ordering::Relaxed;\nuse std::sync::{Arc, OnceLock};")
+s=s.replace("        let h = self.h;\n        let me =","        let t0 = jagua_rs::Instant::now();\n        let h = self.h;\n        let me =").replace("        cand\n    }","        STATS[3].fetch_add(t0.elapsed().as_micros() as usize, Relaxed);\n        cand\n    }")
+open(p,'w',encoding='utf8').write(s)
+p='src/main.rs'; s=open(p,encoding='utf8').read()
+s=s.replace('STATS moves {} evals {}", s(0), s(1))','STATS moves {} evals {} tables {} ms field {} ms", s(0), s(1), s(2) / 1000, s(3) / 1000)')
+open(p,'w',encoding='utf8').write(s)

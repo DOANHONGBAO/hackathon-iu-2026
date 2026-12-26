@@ -1,0 +1,13 @@
+endout_set_000588.json 224 pieces, length 5976.7 viol [-0.0001, -0.0]
+000588    23s tr 4.00 shorter by 6.25 mm viol 0.0001
+000588    36s tr 4.00 shorter by 11.31 mm viol 0.0000
+000588    49s tr 4.00 shorter by 16.17 mm viol 0.0000
+000588    62s tr 4.00 shorter by 21.36 mm viol 0.0005
+000588    74s tr 4.00 shorter by 25.92 mm viol 0.0001
+000588    85s tr 4.00 shorter by 30.81 mm viol 0.0002
+000588    96s tr 4.00 shorter by 35.19 mm viol 0.0000
+000588   106s tr 4.00 shorter by 39.80 mm viol 0.0000
+000588   117s tr 4.00 shorter by 45.39 mm viol 0.0001
+000588   129s tr 4.00 shorter by 51.31 mm viol 0.0008
+000588   139s tr 4.00 shorter by 56.01 mm viol 0.0000
+000588   149s tr 4.00 shorter by 60.87 mm viol 0.0000

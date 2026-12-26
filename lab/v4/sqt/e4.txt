@@ -1,0 +1,43 @@
+SHAPES 0.121 mm per set of 451.9
+COMPACT sym true k2 parts 858 start viol 3.6063 density 90.381 -> 90.244 in 0.28s
+  hole of type 5 at size 0.90: widened period +1.524, allowed 0.312
+COMPACT sym true k2 parts 858 start viol 3.5317 density 90.381 -> 90.244 in 0.36s
+  hole of type 5 at size 0.90: widened period +1.524, allowed 0.312
+COMPACT sym true k2 parts 858 start viol 4.6564 density 90.381 -> 90.244 in 0.31s
+  hole of type 5 at size 0.87: widened period +1.525, allowed 0.312
+  hole of type 5 at size 0.87: failed period +0.000, allowed 0.312
+COMPACT sym true k2 parts 858 start viol 2.2307 density 90.381 -> 90.358 in 0.26s
+  hole of type 6 at size 0.93: widened period +0.253, allowed 0.143
+COMPACT sym true k2 parts 858 start viol 2.3041 density 90.381 -> 90.358 in 0.27s
+  hole of type 6 at size 0.93: widened period +0.253, allowed 0.143
+COMPACT sym true k2 parts 858 start viol 1.9829 density 90.381 -> 90.358 in 0.27s
+  hole of type 6 at size 0.93: widened period +0.253, allowed 0.143
+COMPACT sym true k2 parts 858 start viol 2.0712 density 90.381 -> 90.358 in 0.26s
+  hole of type 6 at size 0.93: widened period +0.253, allowed 0.143
+COMPACT sym true k2 parts 858 start viol 1.6174 density 90.381 -> 90.375 in 0.21s
+  hole of type 8 at size 0.93: widened period +0.072, allowed 0.225
+COMPACT sym true k2 parts 870 start viol 1.2294 density 90.375 -> 90.308 in 0.25s
+  hole of type 7 at size 0.90: widened period +0.742, allowed 0.063
+COMPACT sym true k2 parts 870 start viol 1.7520 density 90.375 -> 90.374 in 0.24s
+  hole of type 7 at size 0.90: widened period +0.009, allowed 0.063
+COMPACT sym true k2 parts 876 start viol 15.2975 density 90.374 -> 90.329 in 0.40s
+  hole of type 13 at size 0.99: widened period +0.498, allowed 0.233
+COMPACT sym true k2 parts 876 start viol 0.2704 density 90.374 -> 90.375 in 0.25s
+  hole of type 13 at size 0.96: widened period -0.009, allowed 0.233
+  hole of type 13 at size 0.96: widened period +0.000, allowed 0.233
+  holes of k2 1000.0 (+0.07) after 4.22s: [(3, 1, 2), (7, 1, 2), (8, 2, 2), (9, 2, 2), (12, 2, 2), (13, 4, 4)]
+  POOL k2 1000.0: 21 ends
+  21 ends, 26 pairs (4 with the same end twice), shortest over 50.0
+SHORTEN pieces 27 by 11.82 in 12 steps 0.23s
+  4.5s end 0 run 1 kind 2: -11.8 (kept 11.8) -> over 26.4
+  7.4s SQUEEZE over 26.4 -> 10.8 in 3.0s 
+SHORTEN pieces 36 by 0.07 in 5 steps 0.06s
+  7.5s end 1 run 1 kind 2: -0.1 (kept 0.1) -> over 26.4
+SHORTEN pieces 22 by 3.47 in 6 steps 0.07s
+  7.6s end 3 run 1 kind 2: -3.5 (kept 3.5) -> over 26.4
+SHORTEN pieces 25 by 5.52 in 11 steps 0.19s
+  7.8s end 5 run 1 kind 2: -5.5 (kept 5.5) -> over 26.4
+SHORTEN pieces 27 by 0.00 in 0 steps 0.00s
+  8.0s end 0 run 2 kind 0: -0.0 (kept 0.0) -> over 26.4
+  COST 42.9 pair 0 0
+{"dens":90.38131529726627,"file":"set_000113.json","k":2,"l":6014.74227722168,"margin":0.25,"method":"pool","n":12,"nv":null,"ok":false,"sec":8.009081840515137,"seed":4}

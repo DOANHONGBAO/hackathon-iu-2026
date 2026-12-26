@@ -1,0 +1,5 @@
+work/v4/t8d/000036.json {"valid": true, "sets": 25, "pieces": 925, "score": 86.51983886472223, "gap": 1.0017814974758321, "dev": 9.094947017729282e-13, "errors": []}
+work/v4/t8d/000057.json {"valid": true, "sets": 10, "pieces": 350, "score": 85.14715612744443, "gap": 1.0143429775608122, "dev": 9.094947017729282e-13, "errors": []}
+work/v4/t8d/000085.json {"valid": true, "sets": 26, "pieces": 338, "score": 85.19632002613334, "gap": 1.0019073583017963, "dev": 9.094947017729282e-13, "errors": []}
+work/v4/t8d/000122.json {"valid": true, "sets": 7, "pieces": 245, "score": 85.14666687784445, "gap": 1.0077631828721962, "dev": 9.094947017729282e-13, "errors": []}
+work/v4/t8d/000124.json {"valid": true, "sets": 21, "pieces": 273, "score": 60.49644660978332, "gap": 1.0000999999992928, "dev": 8.668621376273222e-13, "errors": []}

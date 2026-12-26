@@ -1,0 +1,41 @@
+  k4 660.9 cut 6032.4 same false over 84.2; pieces fixed+free 14+36 16+38
+  k4 660.8 cut 6046.2 same false over 97.9; pieces fixed+free 16+39 12+34
+  k4 660.8 cut 6047.7 same false over 99.5; pieces fixed+free 16+39 12+34
+  k4 660.8 cut 6125.1 same false over 176.8; pieces fixed+free 14+32 23+35
+  k4 660.8 cut 6125.9 same false over 177.6; pieces fixed+free 23+33 13+37
+  k4 660.8 cut 6126.8 same false over 178.5; pieces fixed+free 14+33 24+33
+SHORTEN pieces 54 by 2.31 in 8 steps 0.47s
+  4.8s k4 660.9 cut 6032.4 side 1 run 1 kind 0: -8.3 -> over 75.8
+SHORTEN pieces 50 by 2.96 in 4 steps 0.48s
+  4.8s k4 660.9 cut 6032.4 side 0 run 1 kind 0: -38.9 -> over 36.9
+SHORTEN pieces 50 by 0.70 in 8 steps 0.40s
+SHORTEN pieces 54 by 0.00 in 0 steps 0.00s
+  9.6s k4 660.9 cut 6032.4 side 1 run 2 kind 0: -6.0 -> over 30.9
+  9.6s k4 660.9 cut 6032.4 side 0 run 2 kind 0: -0.7 -> over 30.2
+SHORTEN pieces 50 by 0.05 in 6 steps 0.50s
+  14.4s k4 660.9 cut 6032.4 side 0 run 3 kind 0: -0.0 -> over 30.2
+SHORTEN pieces 54 by 6.66 in 5 steps 1.40s
+  14.7s k4 660.9 cut 6032.4 side 1 run 3 kind 0: -6.7 -> over 23.5
+SHORTEN pieces 50 by 7.02 in 2 steps 0.27s
+  19.3s k4 660.9 cut 6032.4 side 0 run 4 kind 1: -7.0 -> over 16.5
+SHORTEN pieces 54 by 1.60 in 9 steps 0.60s
+  19.5s k4 660.9 cut 6032.4 side 1 run 4 kind 0: -1.6 -> over 14.9
+SHORTEN pieces 50 by 1.33 in 7 steps 0.55s
+  24.1s k4 660.9 cut 6032.4 side 0 run 5 kind 0: -1.3 -> over 13.6
+SHORTEN pieces 54 by 0.00 in 0 steps 0.00s
+  24.3s k4 660.9 cut 6032.4 side 1 run 5 kind 0: -0.0 -> over 13.6
+  27.4s k4 660.9 cut 6032.4 side 1 run 6 kind 1: -0.0 -> over 13.6
+SHORTEN pieces 50 by 0.00 in 6 steps 0.37s
+  28.9s k4 660.9 cut 6032.4 side 0 run 6 kind 0: -0.0 -> over 13.6
+SHORTEN pieces 54 by 4.09 in 10 steps 0.62s
+  32.2s k4 660.9 cut 6032.4 side 1 run 7 kind 2: -0.0 -> over 13.6
+SHORTEN pieces 50 by 5.51 in 8 steps 0.62s
+  33.7s k4 660.9 cut 6032.4 side 0 run 7 kind 1: -0.0 -> over 13.6
+SHORTEN pieces 54 by 0.00 in 5 steps 0.37s
+  37.0s k4 660.9 cut 6032.4 side 1 run 8 kind 0: -0.0 -> over 13.6
+SHORTEN pieces 50 by 0.00 in 0 steps 0.00s
+  38.5s k4 660.9 cut 6032.4 side 0 run 8 kind 2: -0.0 -> over 13.6
+  40.0s k4 660.9 cut 6032.4 side 1 run 9 kind 1: -0.0 -> over 13.6
+SHORTEN pieces 50 by 0.00 in 0 steps 0.00s
+  40.0s k4 660.9 cut 6032.4 side 0 run 9 kind 0: -0.0 -> over 13.6
+  COST 13.6

@@ -1,0 +1,428 @@
+000036_0 PRB 1 0 fail sep 0.1769
+000036_0 PRB 1 0 fail sep 0.1485
+000036_0 PRB 0 0 fail sep 0.0904
+000036_0 PRB 0 0 ok sep 0.0247 cmp 0.1144 big 3.9 any 308.2 dw -0.0000 db -0.0000 end 0.0
+000036_0 PRB 0 0 fail sep 0.1482
+000036_0 PRB 2 0 fail sep 0.2482
+000036_0 PRB 1 0 fail sep 0.1443
+000036_0 PRB 1 0 fail sep 0.1759
+000036_0 PRB 0 0 fail sep 0.1733
+000036_0 PRB 1 0 fail sep 0.1603
+000036_0 PRB 2 0 fail sep 0.1371
+000036_0 PRB 1 0 fail sep 0.2117
+000036_0 PRB 0 0 fail sep 0.1631
+000036_0 PRB 2 0 fail sep 0.0641
+000036_0 PRB 1 0 fail sep 0.2629
+000036_0 PRB 0 0 fail sep 0.1725
+000036_0 PRB 0 0 ok sep 0.0610 cmp 0.0855 big 232.8 any 533.1 dw 0.6581 db 0.6580 end 234.3
+000036_0 PRB 1 0 fail sep 0.1315
+000036_0 PRB 2 0 fail sep 0.1966
+000036_0 PRB 1 0 fail sep 0.2326
+000036_0 PRB 2 0 fail sep 0.0795
+000036_0 PRB 1 0 fail sep 0.0733
+000036_0 PRB 0 0 fail sep 0.0609
+000036_0 PRB 1 0 ok sep 0.0780 cmp 0.1440 big 744.2 any 744.2 dw 0.1094 db 0.1093 end 743.3
+000036_0 PRB 0 0 fail sep 0.1661
+000036_0 PRB 2 0 fail sep 0.2208
+000036_0 PRB 2 0 fail sep 0.2353
+000036_0 PRB 1 0 ok sep 0.1391 cmp 0.0671 big 890.4 any 890.4 dw 1.3049 db 1.3048 end 878.6
+000036_0 PRB 2 0 fail sep 0.1875
+000036_0 PRB 1 0 fail sep 0.2178
+000036_0 PRB 1 0 ok sep 0.0195 cmp 0.1083 big 761.7 any 761.7 dw 0.9823 db 0.9823 end 749.7
+000036_0 PRB 1 0 ok sep 0.0847 cmp 0.0768 big 882.3 any 882.3 dw 1.7913 db 1.7913 end 868.7
+000036_0 PRB 2 0 fail sep 0.1442
+000036_0 PRB 0 0 fail sep 0.4169
+000036_0 PRB 0 0 fail sep 0.1062
+000036_0 PRB 2 0 fail sep 0.2098
+000036_0 PRB 2 0 fail sep 0.0738
+000036_0 PRB 1 0 fail sep 0.1544
+000036_0 PRB 2 0 fail sep 0.0647
+000036_0 PRB 2 0 fail sep 0.1254
+000036_0 PRB 1 0 fail sep 0.0774
+000036_0 PRB 2 0 fail sep 0.2562
+000036_0 PRB 2 0 fail sep 0.1649
+000036_0 PRB 2 0 fail sep 0.1796
+000036_0 PRB 1 0 fail sep 0.1408
+000036_0 PRB 0 0 fail sep 0.1484
+000036_0 PRB 0 0 fail sep 0.1302
+000036_0 PRB 1 0 fail sep 0.2976
+000036_0 PRB 1 0 fail sep 0.0923
+000036_0 PRB 0 0 fail sep 0.3557
+000036_0 PRB 0 0 fail sep 0.2333
+000036_0 PRB 2 0 fail sep 0.1997
+000036_0 PRB 0 0 fail sep 0.0700
+000036_0 PRB 0 0 fail sep 0.2951
+000036_0 PRB 0 0 fail sep 0.1499
+000036_0 PRB 0 0 fail sep 0.0884
+000036_0 PRB 0 0 ok sep 0.0513 cmp 0.1557 big 9.0 any 851.5 dw 0.0992 db 0.0992 end 16.6
+000036_0 PRB 0 0 fail sep 0.1055
+000036_0 PRB 0 0 fail sep 0.2181
+000036_0 PRB 1 0 fail sep 0.1457
+000036_0 PRB 0 0 fail sep 0.1524
+000036_0 PRB 1 0 fail sep 0.1385
+000036_0 PRB 0 0 fail sep 0.0851
+000036_0 PRB 1 0 fail sep 0.1232
+000036_0 PRB 1 0 fail sep 0.0698
+000036_0 PRB 2 0 fail sep 0.0636
+000036_0 PRB 0 0 fail sep 0.0711
+000036_0 PRB 1 0 fail sep 0.1936
+000036_0 PRB 1 0 fail sep 0.1388
+000036_0 PRB 1 0 fail sep 0.0958
+000036_0 PRB 2 0 fail sep 0.1572
+000036_0 PRB 0 0 fail sep 0.2411
+000036_0 PRB 0 0 fail sep 0.2726
+000036_0 PRB 1 0 fail sep 0.0876
+000036_0 PRB 0 0 fail sep 0.2108
+000036_0 PRB 1 0 fail sep 0.2384
+000036_0 PRB 1 0 fail sep 0.1576
+000036_0 PRB 1 0 fail sep 0.0796
+000036_0 PRB 1 0 fail sep 0.1549
+000036_0 PRB 0 0 fail sep 0.1790
+000036_0 PRB 1 0 fail sep 0.0856
+000036_0 PRB 1 0 fail sep 0.1305
+000036_0 PRB 0 0 fail sep 0.2670
+000036_0 PRB 2 0 fail sep 0.1128
+000036_0 PRB 0 0 fail sep 0.2189
+000036_0 PRB 1 0 fail sep 0.0985
+000036_0 PRB 1 0 fail sep 0.2508
+000036_0 PRB 0 0 fail sep 0.2415
+000036_0 PRB 2 0 fail sep 0.1131
+000036_0 PRB 0 0 fail sep 0.1332
+000036_0 PRB 0 0 fail sep 0.0709
+000036_0 PRB 2 0 ok sep 0.0241 cmp 0.0690 big 379.1 any 379.1 dw 1.1097 db 1.1097 end 379.8
+000036_0 PRB 1 0 ok sep 0.0240 cmp 0.1032 big 740.1 any 740.1 dw 0.0510 db 0.0510 end 747.2
+000036_0 VAR 0 0 k2 87.656 87.656
+000129_0 PRB 1 0 fail sep 0.1278
+000129_0 PRB 1 0 fail sep 0.1542
+000129_0 PRB 0 0 ok sep 0.0042 cmp 0.0559 big 3.0 any 232.7 dw 0.0001 db 0.0001 end 0.0
+000129_0 PRB 0 0 fail sep 0.0500
+000129_0 PRB 2 0 fail sep 0.3824
+000129_0 PRB 0 0 fail sep 0.2165
+000129_0 PRB 0 0 ok sep 0.0373 cmp 0.0774 big 259.3 any 259.3 dw 0.0517 db 0.0517 end 259.4
+000129_0 PRB 2 0 ok sep 0.0365 cmp 0.1423 big 302.1 any 690.0 dw 0.0914 db 0.1431 end 318.0
+000129_0 PRB 2 0 fail sep 0.0682
+000129_0 PRB 0 0 fail sep 0.1451
+000129_0 PRB 1 0 fail sep 0.0909
+000129_0 PRB 0 0 fail sep 0.2296
+000129_0 PRB 2 0 ok sep 0.0044 cmp 0.0612 big 254.6 any 254.6 dw -0.0053 db 0.0465 end 256.1
+000129_0 PRB 1 0 fail sep 0.0885
+000129_0 PRB 0 0 fail sep 0.0864
+000129_0 PRB 0 0 ok sep 0.0044 cmp 0.0741 big 2.7 any 740.6 dw -0.0000 db 0.0465 end 0.0
+000129_0 PRB 1 0 fail sep 0.0912
+000129_0 PRB 0 0 fail sep 0.1441
+000129_0 PRB 1 0 fail sep 0.1167
+000129_0 PRB 1 0 fail sep 0.1030
+000129_0 PRB 2 0 fail sep 0.0857
+000129_0 PRB 0 0 ok sep 0.0848 cmp 0.1068 big 914.7 any 914.7 dw 0.1930 db 0.2395 end 912.4
+000129_0 PRB 0 0 fail sep 0.0808
+000129_0 PRB 2 0 fail sep 0.1599
+000129_0 PRB 2 0 ok sep 0.0043 cmp 0.0473 big 0.9 any 0.9 dw 0.0000 db 0.0465 end 0.0
+000129_0 PRB 0 0 fail sep 0.0266
+000129_0 PRB 2 0 fail sep 0.0461
+000129_0 PRB 2 0 fail sep 0.0931
+000129_0 PRB 1 0 fail sep 0.1091
+000129_0 PRB 1 0 fail sep 0.1768
+000129_0 PRB 0 0 fail sep 0.0916
+000129_0 PRB 1 0 ok sep 0.1066 cmp 0.0397 big 697.3 any 755.1 dw 1.5522 db 1.5994 end 674.2
+000129_0 PRB 2 0 fail sep 0.0711
+000129_0 PRB 2 0 fail sep 0.0617
+000129_0 PRB 1 0 ok sep 0.1028 cmp 0.0959 big 698.3 any 698.3 dw 0.2840 db 0.3306 end 702.6
+000129_0 PRB 2 0 ok sep 0.0338 cmp 0.0603 big 459.5 any 598.8 dw 1.5045 db 1.5517 end 445.3
+000129_0 PRB 0 0 fail sep 0.1383
+000129_0 PRB 1 0 ok sep 0.0758 cmp 0.0921 big 941.1 any 941.1 dw 0.0817 db 0.1282 end 935.6
+000129_0 PRB 0 0 ok sep 0.0041 cmp 0.0390 big 0.3 any 828.5 dw 0.0001 db 0.1283 end 0.1
+000129_0 PRB 1 0 fail sep 0.1343
+000129_0 PRB 2 0 ok sep 0.0434 cmp 0.0485 big 301.0 any 301.0 dw 0.9774 db 1.1069 end 307.2
+000129_0 PRB 2 0 ok sep 0.0361 cmp 0.0423 big 467.5 any 467.5 dw 1.4567 db 1.5868 end 457.6
+000129_0 PRB 1 0 fail sep 0.0428
+000129_0 PRB 1 0 fail sep 0.0192
+000129_0 PRB 1 0 fail sep 0.1106
+000129_0 PRB 1 0 fail sep 0.1450
+000129_0 PRB 2 0 fail sep 0.0733
+000129_0 PRB 0 0 ok sep 0.0048 cmp 0.0546 big 2.2 any 780.5 dw 0.0002 db 0.0002 end 0.0
+000129_0 PRB 2 0 fail sep 0.0716
+000129_0 PRB 0 0 fail sep 0.0689
+000129_0 PRB 2 0 fail sep 0.0617
+000129_0 PRB 1 0 fail sep 0.0832
+000129_0 PRB 1 0 ok sep 0.0260 cmp 0.0845 big 237.1 any 237.1 dw 0.1686 db 0.1688 end 237.4
+000129_0 PRB 1 0 ok sep 0.0971 cmp 0.0689 big 756.0 any 756.0 dw 0.5115 db 0.6811 end 758.5
+000129_0 PRB 0 0 ok sep 0.0041 cmp 0.0730 big 3.6 any 686.0 dw 0.0001 db 0.1688 end 1.2
+000129_0 PRB 2 0 fail sep 0.2134
+000129_0 PRB 1 0 fail sep 0.1373
+000129_0 PRB 2 0 fail sep 0.0938
+000129_0 PRB 2 0 fail sep 0.1326
+000129_0 PRB 2 0 fail sep 0.0548
+000129_0 PRB 2 0 fail sep 0.0616
+000129_0 PRB 0 0 fail sep 0.0655
+000129_0 PRB 1 0 ok sep 0.0486 cmp 0.0772 big 921.2 any 921.2 dw 0.1423 db 0.3114 end 936.8
+000129_0 PRB 0 0 fail sep 0.1370
+000129_0 PRB 2 0 fail sep 0.1730
+000129_0 PRB 0 0 ok sep 0.0184 cmp 0.0931 big 481.3 any 630.5 dw 0.0853 db 0.2543 end 473.5
+000129_0 PRB 2 0 fail sep 0.2364
+000129_0 PRB 2 0 fail sep 0.1205
+000129_0 PRB 2 0 ok sep 0.0460 cmp 0.0733 big 694.5 any 694.5 dw 0.6540 db 0.9100 end 692.4
+000129_0 PRB 1 0 ok sep 0.0309 cmp 0.0943 big 587.8 any 587.8 dw 0.1298 db 0.3844 end 614.8
+000129_0 PRB 2 0 ok sep 0.0518 cmp 0.0570 big 406.5 any 697.1 dw 0.4724 db 0.7279 end 398.4
+000129_0 PRB 1 0 fail sep 0.1566
+000129_0 PRB 0 0 ok sep 0.0507 cmp 0.0967 big 256.5 any 710.8 dw -0.2073 db 0.0465 end 247.8
+000129_0 PRB 1 0 fail sep 0.2401
+000129_0 PRB 2 0 fail sep 0.1697
+000129_0 PRB 0 0 fail sep 0.0879
+000129_0 PRB 2 0 ok sep 0.0094 cmp 0.0701 big 661.1 any 676.6 dw -0.0464 db 0.0000 end 676.3
+000129_0 PRB 2 0 ok sep 0.0299 cmp 0.0814 big 266.6 any 266.6 dw 0.0465 db 0.0465 end 259.3
+000129_0 PRB 0 0 ok sep 0.0602 cmp 0.0350 big 744.3 any 744.3 dw 1.9613 db 2.0087 end 757.7
+000129_0 PRB 1 0 ok sep 0.0378 cmp 0.0607 big 740.5 any 769.3 dw 0.0642 db 0.1108 end 737.2
+000129_0 PRB 2 0 fail sep 0.1254
+000129_0 PRB 1 0 fail sep 0.1822
+000129_0 PRB 1 0 fail sep 0.0992
+000129_0 PRB 0 0 ok sep 0.0411 cmp 0.0914 big 263.1 any 686.2 dw 0.2057 db 0.2057 end 249.0
+000129_0 PRB 1 0 ok sep 0.0542 cmp 0.0894 big 306.2 any 504.5 dw 0.1679 db 0.1679 end 293.4
+000129_0 PRB 2 0 fail sep 0.0786
+000129_0 PRB 1 0 fail sep 0.0816
+000129_0 PRB 0 0 fail sep 0.0771
+000129_0 PRB 1 0 fail sep 0.2010
+000129_0 PRB 0 0 fail sep 0.0611
+000129_0 PRB 1 0 fail sep 0.0744
+000129_0 PRB 1 0 ok sep 0.0268 cmp 0.1400 big 244.0 any 551.2 dw 0.1874 db 0.1874 end 249.9
+000129_0 PRB 2 0 fail sep 0.0669
+000129_0 PRB 0 0 fail sep 0.1316
+000129_0 PRB 1 0 fail sep 0.1024
+000129_0 PRB 1 0 fail sep 0.0752
+000129_0 PRB 1 0 ok sep 0.0209 cmp 0.0363 big 277.9 any 277.9 dw 0.3981 db 0.3981 end 277.4
+000129_0 PRB 1 0 ok sep 0.0073 cmp 0.0523 big 777.0 any 777.0 dw 0.2540 db 0.2540 end 773.9
+000129_0 PRB 1 0 fail sep 0.1447
+000129_0 PRB 1 0 fail sep 0.0640
+000129_0 PRB 1 0 ok sep 0.0457 cmp 0.1124 big 320.3 any 691.6 dw 0.1717 db 0.1717 end 295.3
+000129_0 PRB 2 0 fail sep 0.0606
+000129_0 PRB 1 0 fail sep 0.0984
+000129_0 PRB 0 0 ok sep 0.0045 cmp 0.0564 big 0.9 any 834.1 dw -0.0000 db -0.0000 end 0.0
+000129_0 PRB 2 0 fail sep 0.1411
+000129_0 PRB 1 0 fail sep 0.1506
+000129_0 PRB 1 0 fail sep 0.1711
+000129_0 PRB 1 0 fail sep 0.2603
+000129_0 PRB 0 0 ok sep 0.0396 cmp 0.0457 big 453.2 any 543.0 dw 1.6785 db 1.6784 end 440.1
+000129_0 PRB 0 0 fail sep 0.1208
+000129_0 PRB 2 0 ok sep 0.1134 cmp 0.0676 big 693.8 any 693.8 dw 0.3854 db 0.3853 end 698.0
+000129_0 PRB 1 0 ok sep 0.0326 cmp 0.0850 big 305.0 any 725.9 dw 0.1379 db 0.1379 end 308.4
+000129_0 PRB 2 0 fail sep 0.1314
+000129_0 PRB 2 0 fail sep 0.0847
+000129_0 PRB 0 0 fail sep 0.0727
+000129_0 PRB 0 0 fail sep 0.1031
+000129_0 PRB 2 0 ok sep 0.0109 cmp 0.0503 big 694.4 any 694.4 dw 0.3535 db 0.3535 end 695.2
+000129_0 PRB 1 0 ok sep 0.0199 cmp 0.0914 big 302.0 any 929.9 dw 0.1379 db 0.1379 end 308.4
+000129_0 PRB 0 0 ok sep 0.0058 cmp 0.0594 big 258.1 any 732.8 dw 0.0512 db 0.0512 end 258.9
+000129_0 PRB 2 0 fail sep 0.1181
+000129_0 PRB 0 0 ok sep 0.0038 cmp 0.0522 big 1.7 any 361.0 dw 0.0001 db 0.0000 end 0.0
+000129_0 PRB 2 0 fail sep 0.0632
+000129_0 PRB 2 0 fail sep 0.0986
+000129_0 PRB 2 0 ok sep 0.0198 cmp 0.0892 big 581.9 any 675.1 dw 0.1533 db 0.1533 end 602.9
+000129_0 PRB 2 0 fail sep 0.1178
+000129_0 PRB 1 0 fail sep 0.0584
+000129_0 PRB 2 0 ok sep 0.0034 cmp 0.0512 big 1.5 any 1.6 dw -0.0001 db -0.0000 end 0.0
+000129_0 PRB 2 0 fail sep 0.1912
+000129_0 PRB 2 0 ok sep 0.0203 cmp 0.0498 big 600.0 any 600.0 dw 0.2353 db 0.2353 end 585.5
+000129_0 PRB 1 0 fail sep 0.0332
+000129_0 PRB 0 0 fail sep 0.0573
+000129_0 PRB 0 0 fail sep 0.1640
+000129_0 PRB 0 0 fail sep 0.1957
+000129_0 PRB 2 0 fail sep 0.0074
+000129_0 VAR 0 0 k2 88.083 88.083
+000782_0 PRB 1 0 fail sep 0.1569
+000782_0 PRB 1 0 fail sep 0.2148
+000782_0 PRB 0 0 fail sep 0.2048
+000782_0 PRB 0 0 ok sep 0.0419 cmp 0.1279 big 645.4 any 645.4 dw 0.0003 db 0.0003 end 640.6
+000782_0 PRB 0 0 fail sep 0.2454
+000782_0 PRB 2 0 fail sep 0.0773
+000782_0 PRB 1 0 fail sep 0.1444
+000782_0 PRB 1 0 fail sep 0.1398
+000782_0 PRB 0 0 fail sep 0.1794
+000782_0 PRB 1 0 fail sep 0.1268
+000782_0 PRB 2 0 ok sep 0.0206 cmp 0.1303 big 655.8 any 655.8 dw 0.0882 db 0.0885 end 668.2
+000782_0 PRB 1 0 fail sep 0.2106
+000782_0 PRB 0 0 fail sep 0.1721
+000782_0 PRB 2 0 fail sep 0.0902
+000782_0 PRB 1 0 fail sep 0.1281
+000782_0 PRB 0 0 fail sep 0.1014
+000782_0 PRB 0 0 fail sep 0.1276
+000782_0 PRB 1 0 fail sep 0.1994
+000782_0 PRB 0 0 fail sep 0.1520
+000782_0 PRB 1 0 fail sep 0.1618
+000782_0 PRB 1 0 fail sep 0.1731
+000782_0 PRB 2 0 fail sep 0.0487
+000782_0 PRB 1 0 fail sep 0.1345
+000782_0 PRB 0 0 fail sep 0.2509
+000782_0 PRB 1 0 fail sep 0.1265
+000782_0 PRB 2 0 fail sep 0.1320
+000782_0 PRB 2 0 fail sep 0.2045
+000782_0 PRB 1 0 fail sep 0.1973
+000782_0 PRB 1 0 fail sep 0.1401
+000782_0 PRB 1 0 fail sep 0.1792
+000782_0 PRB 0 0 ok sep 0.0405 cmp 0.0673 big 85.0 any 956.4 dw 0.5430 db 0.5433 end 88.4
+000782_0 PRB 0 0 fail sep 0.1498
+000782_0 PRB 1 0 fail sep 0.1448
+000782_0 PRB 1 0 fail sep 0.2317
+000782_0 PRB 2 0 fail sep 0.1216
+000782_0 PRB 0 0 fail sep 0.2316
+000782_0 PRB 2 0 fail sep 0.1023
+000782_0 PRB 0 0 fail sep 0.2022
+000782_0 PRB 2 0 fail sep 0.1132
+000782_0 PRB 1 0 ok sep 0.0456 cmp 0.0290 big 643.7 any 919.5 dw 3.2886 db 3.2886 end 650.4
+000782_0 PRB 1 0 fail sep 0.2044
+000782_0 PRB 1 0 fail sep 0.1350
+000782_0 PRB 1 0 fail sep 0.1275
+000782_0 PRB 0 0 ok sep 0.0420 cmp 0.0919 big 96.9 any 96.9 dw 0.0225 db 0.0225 end 81.8
+000782_0 PRB 2 0 fail sep 0.0874
+000782_0 PRB 1 0 ok sep 0.0833 cmp 0.0632 big 186.7 any 186.7 dw 2.2593 db 2.2823 end 200.2
+000782_0 PRB 0 0 fail sep 0.1743
+000782_0 PRB 1 0 fail sep 0.1340
+000782_0 PRB 1 0 fail sep 0.1808
+000782_0 PRB 2 0 fail sep 0.1665
+000782_0 PRB 0 0 fail sep 0.0840
+000782_0 PRB 2 0 ok sep 0.0058 cmp 0.1322 big 42.9 any 42.9 dw -0.0003 db 0.0222 end 43.5
+000782_0 PRB 1 0 fail sep 0.0986
+000782_0 PRB 2 0 fail sep 0.1613
+000782_0 PRB 2 0 ok sep 0.0158 cmp 0.0742 big 6.3 any 6.3 dw 0.0003 db 0.0224 end 9.8
+000782_0 PRB 2 0 fail sep 0.0814
+000782_0 PRB 0 0 ok sep 0.0365 cmp 0.1560 big 643.6 any 808.9 dw 0.1545 db 0.1770 end 661.6
+000782_0 PRB 1 0 fail sep 0.1077
+000782_0 PRB 1 0 fail sep 0.1461
+000782_0 PRB 2 0 ok sep 0.0090 cmp 0.1119 big 657.8 any 657.8 dw 0.0320 db 0.0544 end 664.0
+000782_0 PRB 0 0 fail sep 0.1437
+000782_0 PRB 2 0 ok sep 0.0079 cmp 0.0995 big 226.1 any 481.3 dw -0.0320 db 0.0224 end 236.2
+000782_0 PRB 1 0 fail sep 0.1216
+000782_0 PRB 1 0 fail sep 0.1167
+000782_0 PRB 2 0 fail sep 0.1174
+000782_0 PRB 2 0 fail sep 0.1110
+000782_0 PRB 1 0 fail sep 0.1594
+000782_0 PRB 2 0 fail sep 0.1364
+000782_0 PRB 2 0 ok sep 0.0052 cmp 0.0452 big 42.9 any 42.9 dw 0.0001 db 0.0225 end 42.3
+000782_0 PRB 1 0 fail sep 0.2039
+000782_0 PRB 0 0 fail sep 0.2004
+000782_0 PRB 1 0 fail sep 0.1788
+000782_0 PRB 0 0 ok sep 0.0485 cmp 0.1103 big 42.2 any 42.2 dw 0.0003 db 0.0003 end 41.6
+000782_0 PRB 2 0 fail sep 0.0508
+000782_0 PRB 0 0 ok sep 0.0439 cmp 0.0675 big 655.1 any 755.5 dw 0.8747 db 0.8750 end 664.1
+000782_0 PRB 0 0 ok sep 0.0439 cmp 0.0929 big 84.8 any 84.8 dw 0.0221 db 0.0224 end 82.5
+000782_0 PRB 0 0 fail sep 0.1486
+000782_0 PRB 0 0 ok sep 0.0257 cmp 0.0885 big 653.5 any 653.5 dw 0.6608 db 0.6611 end 647.0
+000782_0 PRB 1 0 fail sep 0.1102
+000782_0 PRB 2 0 fail sep 0.1311
+000782_0 PRB 1 0 fail sep 0.1826
+000782_0 PRB 1 0 fail sep 0.1286
+000782_0 PRB 1 0 fail sep 0.1707
+000782_0 PRB 2 0 ok sep 0.0048 cmp 0.0864 big 43.1 any 43.1 dw -0.0000 db 0.0003 end 43.6
+000782_0 PRB 1 0 fail sep 0.2167
+000782_0 PRB 0 0 ok sep 0.0302 cmp 0.0939 big 18.4 any 265.9 dw -0.0001 db 0.0002 end 0.7
+000782_0 PRB 2 0 fail sep 0.1017
+000782_0 PRB 1 0 fail sep 0.1795
+000782_0 PRB 1 0 fail sep 0.1150
+000782_0 PRB 1 0 fail sep 0.2065
+000782_0 PRB 0 0 fail sep 0.0736
+000782_0 PRB 2 0 fail sep 0.1062
+000782_0 PRB 2 0 fail sep 0.1011
+000782_0 PRB 1 0 fail sep 0.1406
+000782_0 PRB 1 0 fail sep 0.1469
+000782_0 PRB 2 0 ok sep 0.0066 cmp 0.0829 big 641.4 any 641.4 dw 0.0004 db 0.0005 end 640.9
+000782_0 PRB 2 0 fail sep 0.1351
+000782_0 PRB 1 0 fail sep 0.1011
+000782_0 PRB 2 0 ok sep 0.0616 cmp 0.0611 big 642.5 any 642.5 dw 0.6594 db 0.6600 end 646.1
+000782_0 PRB 1 0 fail sep 0.1028
+000782_0 PRB 0 0 ok sep 0.0063 cmp 0.0600 big 4.2 any 289.5 dw -0.0001 db 0.0005 end 1.6
+000782_0 PRB 2 0 fail sep 0.1605
+000782_0 PRB 0 0 fail sep 0.1042
+000782_0 PRB 1 0 fail sep 0.0804
+000782_0 PRB 1 0 fail sep 0.2287
+000782_0 PRB 1 0 fail sep 0.1384
+000782_0 PRB 2 0 fail sep 0.0354
+000782_0 VAR 0 0 k4 87.764 87.764
+000797_1 PRB 1 0 fail sep 0.5108
+000797_1 PRB 1 0 fail sep 0.2991
+000797_1 PRB 0 0 ok sep 0.0070 cmp 0.1817 big 2.0 any 713.2 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 0 0 ok sep 0.0060 cmp 0.0792 big 0.1 any 23.7 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 2 0 fail sep 0.1685
+000797_1 PRB 0 0 ok sep 0.0048 cmp 0.0942 big 1.2 any 797.4 dw -0.0000 db 0.0000 end 0.0
+000797_1 PRB 0 0 fail sep 0.0855
+000797_1 PRB 2 0 fail sep 0.1219
+000797_1 PRB 2 0 fail sep 0.1417
+000797_1 PRB 0 0 ok sep 0.0128 cmp 0.0936 big 0.4 any 584.1 dw 0.0001 db 0.0001 end 0.0
+000797_1 PRB 1 0 fail sep 0.2068
+000797_1 PRB 0 0 fail sep 0.1920
+000797_1 PRB 2 0 fail sep 0.1408
+000797_1 PRB 0 0 fail sep 0.1318
+000797_1 PRB 1 0 fail sep 0.1750
+000797_1 PRB 1 0 fail sep 0.1789
+000797_1 PRB 1 0 fail sep 0.1764
+000797_1 PRB 0 0 ok sep 0.0045 cmp 0.1226 big 1.0 any 583.7 dw -0.0001 db 0.0000 end 0.0
+000797_1 PRB 2 0 fail sep 0.1372
+000797_1 PRB 0 0 ok sep 0.0055 cmp 0.1178 big 2.2 any 329.2 dw 0.0001 db 0.0001 end 0.0
+000797_1 PRB 1 0 fail sep 0.2203
+000797_1 PRB 2 0 fail sep 0.1421
+000797_1 PRB 2 0 fail sep 0.2217
+000797_1 PRB 1 0 ok sep 0.3541 cmp 0.0989 big 598.5 any 917.0 dw 2.0418 db 2.0419 end 609.4
+000797_1 PRB 2 0 ok sep 0.0037 cmp 0.1114 big 1.5 any 2.0 dw -0.0001 db 0.0000 end 0.0
+000797_1 PRB 2 0 fail sep 0.1762
+000797_1 PRB 1 0 fail sep 0.2067
+000797_1 PRB 0 0 ok sep 0.0044 cmp 0.0618 big 1.9 any 437.7 dw 0.0001 db 0.0001 end 0.0
+000797_1 PRB 1 0 fail sep 0.1005
+000797_1 PRB 1 0 fail sep 0.2683
+000797_1 PRB 2 0 fail sep 0.1436
+000797_1 PRB 1 0 fail sep 0.2381
+000797_1 PRB 0 0 fail sep 0.0537
+000797_1 PRB 0 0 ok sep 0.0047 cmp 0.1105 big 1.1 any 410.3 dw 0.0002 db 0.0002 end 0.0
+000797_1 PRB 1 0 fail sep 0.1246
+000797_1 PRB 1 0 fail sep 0.1700
+000797_1 PRB 1 0 fail sep 0.1557
+000797_1 PRB 0 0 ok sep 0.0922 cmp 0.1616 big 4.9 any 444.0 dw 0.7545 db 0.7547 end 39.6
+000797_1 PRB 1 0 fail sep 0.1684
+000797_1 PRB 0 0 fail sep 0.0857
+000797_1 PRB 0 0 ok sep 0.0049 cmp 0.0870 big 0.1 any 61.9 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 1 0 fail sep 0.2481
+000797_1 PRB 2 0 fail sep 0.2502
+000797_1 PRB 2 0 ok sep 0.0039 cmp 0.1111 big 1.5 any 2.0 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 2 0 ok sep 0.2245 cmp 0.2777 big 701.8 any 701.8 dw 0.3357 db 0.3357 end 698.3
+000797_1 PRB 0 0 ok sep 0.0057 cmp 0.1518 big 1.6 any 580.2 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 0 0 fail sep 0.1319
+000797_1 PRB 1 0 fail sep 0.2263
+000797_1 PRB 1 0 fail sep 0.1792
+000797_1 PRB 0 0 fail sep 0.0514
+000797_1 PRB 2 0 fail sep 0.2089
+000797_1 PRB 0 0 ok sep 0.0098 cmp 0.1163 big 4.7 any 44.5 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 0 0 fail sep 0.0460
+000797_1 PRB 1 0 ok sep 0.1749 cmp 0.0998 big 181.6 any 1123.0 dw 1.2915 db 1.2915 end 158.2
+000797_1 PRB 2 0 fail sep 0.1599
+000797_1 PRB 2 0 fail sep 0.1363
+000797_1 PRB 0 0 fail sep 0.1248
+000797_1 PRB 2 0 fail sep 0.0883
+000797_1 PRB 1 0 fail sep 0.1322
+000797_1 PRB 0 0 ok sep 0.0085 cmp 0.1014 big 1.7 any 524.1 dw 0.0001 db 0.0001 end 0.0
+000797_1 PRB 1 0 fail sep 0.1954
+000797_1 PRB 0 0 ok sep 0.0168 cmp 0.1097 big 0.5 any 619.8 dw -0.0001 db 0.0000 end 0.0
+000797_1 PRB 1 0 fail sep 0.2263
+000797_1 PRB 1 0 fail sep 0.2053
+000797_1 PRB 2 0 fail sep 0.1373
+000797_1 PRB 2 0 fail sep 0.1436
+000797_1 PRB 0 0 fail sep 0.1809
+000797_1 PRB 1 0 fail sep 0.3094
+000797_1 PRB 0 0 fail sep 0.0946
+000797_1 PRB 0 0 ok sep 0.0053 cmp 0.1140 big 1.6 any 634.0 dw -0.0000 db 0.0000 end 0.0
+000797_1 PRB 0 0 fail sep 0.0745
+000797_1 PRB 1 0 fail sep 0.3097
+000797_1 PRB 0 0 ok sep 0.0091 cmp 0.0922 big 0.5 any 583.7 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 1 0 fail sep 0.1431
+000797_1 PRB 1 0 fail sep 0.2398
+000797_1 PRB 1 0 fail sep 0.1267
+000797_1 PRB 1 0 fail sep 0.1667
+000797_1 PRB 0 0 fail sep 0.0571
+000797_1 PRB 1 0 fail sep 0.1201
+000797_1 PRB 1 0 fail sep 0.2478
+000797_1 PRB 0 0 fail sep 0.1822
+000797_1 PRB 2 0 fail sep 0.1541
+000797_1 PRB 1 0 fail sep 0.1173
+000797_1 PRB 1 0 fail sep 0.2536
+000797_1 PRB 0 0 ok sep 0.0050 cmp 0.0903 big 0.0 any 1011.3 dw 0.0000 db 0.0000 end 0.0
+000797_1 PRB 2 0 fail sep 0.0789
+000797_1 PRB 0 0 fail sep 0.1808
+000797_1 PRB 0 0 fail sep 0.1399
+000797_1 PRB 2 0 fail sep 0.0753
+000797_1 PRB 1 0 fail sep 0.1527
+000797_1 VAR 0 0 k2 86.533 86.533

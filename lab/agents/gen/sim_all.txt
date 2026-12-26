@@ -1,0 +1,30 @@
+set_000438 A n 12 d0 82.61 sd 0.93 after 2 slices 84.01 sd 0.90 corr(d0,gain) -0.46 max 85.75 took 2.76
+set_000438 B n 12 d0 83.31 sd 1.05 after 2 slices 84.14 sd 1.24 corr(d0,gain) -0.14 max 86.83 took 4.98
+set_000577 A n 12 d0 83.25 sd 0.44 after 2 slices 84.21 sd 0.49 corr(d0,gain) -0.57 max 85.16 took 3.25
+set_000577 B n 12 d0 83.49 sd 0.67 after 2 slices 84.27 sd 0.87 corr(d0,gain) -0.18 max 86.12 took 5.77
+mean gain per slice {'A': array([0.71, 0.48]), 'B': array([0.39, 0.42])}
+{3: (np.float64(0.176), 16), 4: (np.float64(0.027), 16), 5: (np.float64(0.071), 16), 6: (np.float64(0.11), 16), 7: (np.float64(0.067), 8), 8: (np.float64(0.049), 8), 9: (np.float64(0.019), 8), 10: (np.float64(0.088), 8), 11: (np.float64(0.009), 8), 12: (np.float64(0.001), 8), 13: (np.float64(0.042), 8), 14: (np.float64(0.016), 8), 15: (np.float64(0.01), 2), 16: (np.float64(0.0), 2), 17: (np.float64(0.0), 2), 18: (np.float64(0.009), 2), 19: (np.float64(0.0), 2), 20: (np.float64(0.0), 2), 21: (np.float64(0.0), 2), 22: (np.float64(0.0), 2), 23: (np.float64(0.005), 2), 24: (np.float64(0.0), 2), 25: (np.float64(0.0), 2), 26: (np.float64(0.002), 2), 27: (np.float64(0.0), 2), 28: (np.float64(0.0), 2), 29: (np.float64(0.0), 2), 30: (np.float64(0.0), 2)}
+5.124 B S(0, 2, 4, 8, 16) eta3 stop0.85 r0.7 starts 102 se 0.060
+5.071 B S(0, 2, 4, 8, 16) eta4 stop0.85 r0.7 starts 127 se 0.060
+5.062 now .5 B r0.7 starts 120 se 0.069
+5.055 B S(0, 2, 4, 8, 16) eta4 stop0.7 r0.7 starts 106 se 0.067
+5.032 B S(1, 2, 4, 8, 16) eta4 stop0.7 r0.7 starts 80 se 0.061
+5.020 B S(1, 2, 4, 8, 16) eta3 stop0.85 r0.7 starts 82 se 0.069
+5.012 B S(0, 2, 4) eta4 stop0.85 r0.7 starts 101 se 0.066
+5.003 B S(0, 2, 4, 8, 16) eta3 stop0.7 r0.7 starts 86 se 0.061
+5.002 B S(1, 2, 4, 8, 16) eta4 stop0.85 r0.7 starts 96 se 0.072
+4.993 now .5 B r1.0 starts 84 se 0.070
+4.983 B S(0, 2, 4) eta4 stop0.7 r0.7 starts 89 se 0.068
+4.959 B S(1, 2, 4, 8, 16) eta3 stop0.7 r0.7 starts 69 se 0.069
+4.879 now .3 A r0.7 starts 204 se 0.066
+4.791 now .3 A r1.0 starts 144 se 0.063
+4.644 now .3 A r1.4 starts 104 se 0.063
+4.831 now .3 B r0.7 starts 72 se 0.073
+4.700 now .3 B r1.0 starts 52 se 0.076
+4.396 now .3 B r1.4 starts 36 se 0.108
+4.771 now .15 A r0.7 starts 104 se 0.061
+4.489 now .15 A r1.0 starts 72 se 0.073
+4.443 now .15 A r1.4 starts 52 se 0.072
+5.062 now .5 B r0.7 starts 120 se 0.069
+4.993 now .5 B r1.0 starts 84 se 0.070
+4.725 now .5 B r1.4 starts 60 se 0.100

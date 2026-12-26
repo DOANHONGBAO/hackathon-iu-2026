@@ -1,0 +1,6 @@
+000913 11 base "n":37 "util":0.889340354641111  best 89.80% "valid": true starts 9 levels [] hops 29
+000913 11 quick "n":37 "util":0.889340354641111  best 90.25% "valid": true starts 12 levels [] hops 23
+000913 11 newdef "n":36 "util":0.86530412884  best 88.80% "valid": true starts 13 levels [] hops 24
+000522 11 newdef "n":36 "util":0.852461268232  best 87.28% "valid": true starts 15 levels [] hops 35
+000522 11 quick "n":37 "util":0.8761407479051111  best 89.10% "valid": true starts 11 levels [] hops 28
+000522 11 base "n":36 "util":0.852461268232  best 88.43% "valid": true starts 19 levels [] hops 8

@@ -1,0 +1,10 @@
+  SHEET 3.9s step 1 tr 4.00 shorter by 16.66
+  SHEET 6.4s step 2 tr 2.00 shorter by 18.00
+  SHEET 8.5s step 3 tr 1.00 shorter by 18.34
+  SHEET 10.5s step 4 tr 0.50 shorter by 18.46
+  SHEET 12.0s step 5 tr 0.25 shorter by 18.50
+  SHEET 12.6s step 6 tr 0.12 shorter by 18.51
+  SHEET 13.1s step 7 tr 0.06 shorter by 18.52
+  SHEET 13.7s step 8 tr 0.03 shorter by 18.52
+  SHEET 14.1s step 9 tr 0.02 shorter by 18.53
+SHEET pieces 754 length 5999.53 -> 5981.01, shorter by 18.53 mm in 14.2 s, complete sets 29

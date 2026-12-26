@@ -1,0 +1,4 @@
+000644 once1 "n":38 starts 24 levels [] hops 52 gained 16) "valid": true
+000644 once2 "n":38 starts 24 levels [] hops 41 gained 14) "valid": true
+000913 once2 "n":37 starts 17 levels [] hops 21 gained 13) "valid": true
+000913 once1 "n":37 starts 17 levels [] hops 31 gained 23) "valid": true

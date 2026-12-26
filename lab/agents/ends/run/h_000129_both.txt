@@ -1,0 +1,33 @@
+  k2 518.4 cut 6166.2 same false over 156.8; pieces fixed+free 12+50 15+57
+  k2 520.2 cut 6185.7 same false over 176.3; pieces fixed+free 15+51 13+55
+  k2 518.4 cut 6187.1 same false over 177.7; pieces fixed+free 17+56 13+49
+  k2 518.4 cut 6200.3 same false over 190.9; pieces fixed+free 12+43 15+57
+  k2 520.2 cut 6202.1 same false over 192.7; pieces fixed+free 16+49 16+54
+  k2 520.2 cut 6207.4 same false over 198.0; pieces fixed+free 16+55 16+48
+  k2 522.5 cut 6211.5 same false over 202.1; pieces fixed+free 13+60 16+46
+  k2 520.2 cut 6217.9 same false over 208.5; pieces fixed+free 18+44 13+59
+  k2 520.2 cut 6225.1 same false over 215.7; pieces fixed+free 13+48 13+54
+  k2 518.4 cut 6226.0 same false over 216.6; pieces fixed+free 12+56 15+44
+  k2 518.4 cut 6230.9 same false over 221.5; pieces fixed+free 24+50 13+48
+  k2 522.5 cut 6231.5 same false over 222.1; pieces fixed+free 17+51 16+51
+  0.5s k2 518.4 cut 6166.2 side 0 run 1 kind 2: -1.9 -> over 154.9
+  1.6s k2 520.2 cut 6185.7 side 0 run 1 kind 2: -8.3 -> over 168.0
+  2.1s k2 518.4 cut 6166.2 side 1 run 1 kind 2: -7.0 -> over 147.8
+  3.3s k2 518.4 cut 6187.1 side 0 run 1 kind 2: -28.9 -> over 148.8
+  3.8s k2 518.4 cut 6187.1 side 1 run 1 kind 2: -2.2 -> over 146.5
+  6.8s k2 518.4 cut 6166.2 side 0 run 2 kind 0: -106.3 -> over 41.5
+  8.5s k2 518.4 cut 6187.1 side 0 run 2 kind 0: -1.0 -> over 145.6
+  11.6s k2 518.4 cut 6166.2 side 1 run 2 kind 0: -21.4 -> over 20.1
+  13.3s k2 518.4 cut 6166.2 side 0 run 3 kind 1: -0.0 -> over 20.1
+  16.3s k2 518.4 cut 6166.2 side 1 run 3 kind 1: -0.3 -> over 19.8
+  18.1s k2 518.4 cut 6166.2 side 0 run 4 kind 1: -14.7 -> over 5.1
+  21.1s k2 518.4 cut 6166.2 side 1 run 4 kind 1: -1.4 -> over 3.6
+  22.8s k2 518.4 cut 6166.2 side 0 run 5 kind 1: -1.4 -> over 2.2
+  25.8s k2 518.4 cut 6166.2 side 1 run 5 kind 1: -0.0 -> over 2.2
+  27.6s k2 518.4 cut 6166.2 side 0 run 6 kind 1: -0.0 -> over 2.2
+  30.6s k2 518.4 cut 6166.2 side 1 run 6 kind 1: -0.0 -> over 2.2
+  32.4s k2 518.4 cut 6166.2 side 0 run 7 kind 1: -0.1 -> over 2.1
+  35.3s k2 518.4 cut 6166.2 side 1 run 7 kind 1: -0.1 -> over 2.0
+  37.1s k2 518.4 cut 6166.2 side 0 run 8 kind 1: -2.8 -> over -0.8
+  37.2s k2 518.4 cut 6166.2 side 1 run 8 kind 0: -0.0 -> over -0.8
+  COST 46.9

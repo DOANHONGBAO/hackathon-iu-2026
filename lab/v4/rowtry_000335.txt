@@ -1,0 +1,4 @@
+000335 n 35 rows 7 types [8] free width 1240.6 leftover 0 needs 87.57 instead of 89.14
+rest: sets 35 block 90.11 ['ends n=36 spare 0.05%', '42 mm too long']
+leftover strips not placed 0
+RESULT 000335 seed 1 complete sets 35 score 89.14 valid True gap 1.0072 []

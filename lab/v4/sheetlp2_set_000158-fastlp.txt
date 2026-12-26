@@ -1,0 +1,15 @@
+set_000158-fastlp.json 420 pieces, length 5989.5 viol [-0.0132, 0.0]
+fastlp    27s tr 0.70 shorter by 5.67 mm viol 0.0001
+fastlp    50s tr 0.70 shorter by 8.89 mm viol 0.0001
+fastlp    73s tr 0.70 shorter by 11.57 mm viol 0.0000
+fastlp    95s tr 0.70 shorter by 13.31 mm viol 0.0001
+fastlp   115s tr 0.70 shorter by 14.69 mm viol 0.0000
+fastlp   133s tr 0.70 shorter by 15.92 mm viol 0.0000
+fastlp   157s tr 0.70 shorter by 16.99 mm viol 0.0000
+fastlp   181s tr 0.70 shorter by 18.05 mm viol 0.0000
+fastlp   206s tr 0.70 shorter by 18.96 mm viol 0.0000
+fastlp   234s tr 0.70 shorter by 19.88 mm viol 0.0001
+fastlp   257s tr 0.70 shorter by 20.70 mm viol 0.0000
+fastlp   283s tr 0.70 shorter by 21.54 mm viol 0.0001
+fastlp   305s tr 0.70 shorter by 22.30 mm viol 0.0008
+fastlp   333s tr 0.70 shorter by 23.01 mm viol 0.0001

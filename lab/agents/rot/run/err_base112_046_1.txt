@@ -1,0 +1,6 @@
+COMPACT k4 parts 320 start viol 0.0071 density 78.977 -> 78.988 in 11 steps 1.25s
+COMPACT k4 parts 320 start viol 0.0028 density 79.079 -> 79.141 in 5 steps 2.03s
+COMPACT k4 parts 320 start viol 0.0090 density 78.952 -> 78.979 in 10 steps 1.63s
+COMPACT k4 parts 320 start viol 0.0000 density 78.926 -> 78.992 in 6 steps 2.05s
+COMPACT k4 parts 320 start viol 0.0001 density 79.141 -> 79.143 in 8 steps 1.27s
+COMPACT k4 parts 320 start viol 0.0001 density 79.141 -> 79.143 in 6 steps 2.00s

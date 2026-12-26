@@ -1,0 +1,16 @@
+set_000870 CMPSYM 81.65 free 83.83 in 0.10s, symmetric 83.81 in 0.06s true
+set_000870 CMPSYM 81.37 free 83.83 in 0.11s, symmetric 83.82 in 0.05s true
+set_000870 HOP k2 83.81 -> 84.60 tries [86, 22, 38] separated [83, 8, 38] better [5, 1, 3] secs separated 1.8 failed 1.9 compaction 8.3
+set_000870 HOP k2 83.82 -> 86.07 tries [82, 25, 34] separated [82, 10, 34] better [13, 3, 3] secs separated 2.0 failed 1.9 compaction 8.1
+set_000870 HOP k2 83.81 -> 87.89 tries [114, 0, 53] separated [64, 0, 41] better [4, 0, 3] secs separated 1.8 failed 8.0 compaction 2.2
+set_000870 HOP k2 83.82 -> 86.65 tries [209, 0, 85] separated [179, 0, 72] better [3, 0, 3] secs separated 3.3 failed 4.3 compaction 4.4
+set_000870 HOP k2 83.81 -> 86.71 tries [77, 0, 40] separated [59, 0, 40] better [3, 0, 3] secs separated 1.6 failed 2.9 compaction 2.7
+set_000870 HOP k2 83.82 -> 86.65 tries [110, 0, 40] separated [94, 0, 32] better [3, 0, 3] secs separated 1.6 failed 2.8 compaction 2.8
+set_000870 HOP k2 86.71 -> 87.14 tries [20, 4, 16] separated [13, 0, 13] better [4, 0, 5] secs separated 0.6 failed 2.6 compaction 1.6
+set_000870 HOP k2 86.65 -> 86.65 tries [25, 9, 17] separated [23, 4, 17] better [0, 0, 0] secs separated 1.2 failed 1.0 compaction 2.6
+set_000870 HOP k2 83.81 -> 85.01 tries [89, 0, 40] separated [87, 0, 40] better [6, 0, 3] secs separated 1.3 failed 0.3 compaction 10.4
+set_000870 HOP k2 83.82 -> 84.23 tries [127, 0, 48] separated [124, 0, 48] better [1, 0, 1] secs separated 2.2 failed 0.4 compaction 9.4
+set_000870 HOP k2 83.81 -> 84.23 tries [89, 0, 82] separated [87, 0, 81] better [1, 0, 2] secs separated 2.2 failed 0.4 compaction 9.4
+set_000870 HOPT 83.81 84.60 87.89 87.14 85.01 84.23
+set_000870 HOP k2 83.82 -> 84.60 tries [78, 0, 104] separated [77, 0, 103] better [5, 0, 4] secs separated 2.2 failed 0.2 compaction 9.5
+set_000870 HOPT 83.82 86.07 86.65 86.65 84.23 84.60

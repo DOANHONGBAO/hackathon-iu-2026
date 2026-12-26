@@ -1,0 +1,4 @@
+set_000257 w7 "n":17 best 88.86% "valid": true n=17 (exact tiling),227.3s ends n=18 spare 0.48%,4 mm too long,
+set_000924 w7 "n":24 best 85.54% "valid": true n=23 (exact tiling),n=24 (exact tiling),
+set_000588 w7 "n":9 best 88.13% "valid": true n=9 (exact tiling),270.6s ends n=10 spare 0.16%,18 mm too long,
+set_000526 w7 "n":17 best 87.14% "valid": true n=17 (exact tiling),227.3s ends n=18 spare 0.16%,3 mm too long,

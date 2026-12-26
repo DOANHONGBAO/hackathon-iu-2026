@@ -1,0 +1,6 @@
+COMPACT k2 parts 386 start viol 0.0073 density 82.154 -> 82.523 in 2 steps 2.05s
+COMPACT k2 parts 386 start viol 0.0087 density 82.584 -> 82.813 in 2 steps 2.83s
+COMPACT k2 parts 386 start viol 0.0094 density 82.435 -> 82.571 in 2 steps 2.41s
+COMPACT k2 parts 386 start viol 0.0081 density 83.062 -> 83.203 in 2 steps 2.92s
+COMPACT k2 parts 386 start viol 0.0001 density 83.203 -> 83.205 in 8 steps 0.92s
+COMPACT k2 parts 386 start viol 0.0001 density 83.203 -> 83.205 in 8 steps 0.92s

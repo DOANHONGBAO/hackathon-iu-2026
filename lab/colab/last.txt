@@ -1,0 +1,1 @@
+03:03 19 results 9 pairs sets [180, 177] util [83.13, 81.79] dens [86.22, 86.51] wins 3 invalid 0

@@ -1,0 +1,8 @@
+set_000345-sched.json 575 pieces, length 5989.0 viol [-0.0141, 0.0]
+sched.    75s tr 2.50 shorter by 5.04 mm viol 0.0009
+sched.   125s tr 1.25 shorter by 5.71 mm viol 0.0002
+sched.   155s tr 0.62 shorter by 5.83 mm viol 0.0001
+sched.   181s tr 0.31 shorter by 5.88 mm viol 0.0000
+sched.   193s tr 0.16 shorter by 5.90 mm viol 0.0008
+sched.   204s tr 0.08 shorter by 5.91 mm viol 0.0002
+sched.   218s tr 0.04 shorter by 5.92 mm viol 0.0000

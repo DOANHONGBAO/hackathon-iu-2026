@@ -1,0 +1,72 @@
+  k2 669.6 cut 5892.7 same false over 181.4; pieces fixed+free 17+43 10+32
+  k2 669.6 cut 5898.6 same false over 187.3; pieces fixed+free 11+33 17+41
+  k2 669.6 cut 5904.3 same false over 193.0; pieces fixed+free 8+36 17+37
+  k2 671.9 cut 5908.4 same false over 197.1; pieces fixed+free 20+35 17+35
+  k2 669.6 cut 5909.6 same false over 198.3; pieces fixed+free 18+39 10+35
+  k2 671.9 cut 5914.6 same false over 203.3; pieces fixed+free 21+35 17+34
+  k2 669.6 cut 5915.4 same false over 204.1; pieces fixed+free 8+35 23+35
+  k2 669.6 cut 5917.4 same false over 206.1; pieces fixed+free 9+27 17+45
+  k2 669.6 cut 5918.6 same false over 207.3; pieces fixed+free 19+43 10+30
+  k2 671.9 cut 5923.5 same false over 212.2; pieces fixed+free 21+37 17+32
+  k2 669.6 cut 5924.5 same false over 213.2; pieces fixed+free 9+37 17+35
+  k2 669.6 cut 5930.0 same false over 218.7; pieces fixed+free 22+33 8+34
+SHORTEN pieces 44 by 25.55 in 14 steps 0.09s
+  0.1s k2 669.6 cut 5898.6 side 0 run 1 kind 2: -25.5 -> over 161.7
+SHORTEN pieces 60 by 34.81 in 14 steps 0.21s
+  0.2s k2 669.6 cut 5892.7 side 0 run 1 kind 2: -34.8 -> over 146.6
+SHORTEN pieces 58 by 35.08 in 14 steps 0.17s
+  0.3s k2 669.6 cut 5898.6 side 1 run 1 kind 2: -35.1 -> over 126.7
+SHORTEN pieces 42 by 19.65 in 14 steps 0.08s
+  0.3s k2 669.6 cut 5892.7 side 1 run 1 kind 2: -19.6 -> over 126.9
+SHORTEN pieces 60 by 10.15 in 12 steps 0.14s
+SHORTEN pieces 44 by 7.04 in 8 steps 0.04s
+  4.2s k2 669.6 cut 5892.7 side 0 run 2 kind 0: -16.2 -> over 110.8
+SHORTEN pieces 42 by 18.05 in 13 steps 0.07s
+SHORTEN pieces 44 by 0.00 in 0 steps 0.00s
+  5.7s k2 669.6 cut 5898.6 side 0 run 2 kind 0: -61.9 -> over 64.8
+  6.8s k2 669.6 cut 5892.7 side 1 run 2 kind 0: -54.0 -> over 56.8
+SHORTEN pieces 60 by 7.29 in 14 steps 0.15s
+SHORTEN pieces 60 by 10.76 in 14 steps 0.18s
+SHORTEN pieces 60 by 9.45 in 10 steps 0.08s
+SHORTEN pieces 58 by 10.50 in 12 steps 0.11s
+SHORTEN pieces 60 by 4.02 in 9 steps 0.14s
+SHORTEN pieces 60 by 2.06 in 7 steps 0.09s
+SHORTEN pieces 60 by 8.08 in 10 steps 0.09s
+  11.1s k2 669.6 cut 5898.6 side 1 run 2 kind 0: -24.3 -> over 40.5
+SHORTEN pieces 44 by 10.23 in 11 steps 0.07s
+SHORTEN pieces 44 by 3.55 in 8 steps 0.05s
+SHORTEN pieces 60 by 3.45 in 4 steps 0.07s
+HOPS 13 separated 7 better 7 in 5.4s
+  12.2s k2 669.6 cut 5892.7 side 0 run 3 kind 1: -21.9 -> over 34.8
+SHORTEN pieces 42 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 42 by 0.81 in 6 steps 0.04s
+SHORTEN pieces 42 by 13.37 in 12 steps 0.07s
+SHORTEN pieces 42 by 3.82 in 10 steps 0.05s
+SHORTEN pieces 42 by 5.03 in 8 steps 0.04s
+SHORTEN pieces 42 by 7.10 in 12 steps 0.08s
+SHORTEN pieces 42 by 2.07 in 11 steps 0.07s
+SHORTEN pieces 42 by 2.90 in 7 steps 0.03s
+SHORTEN pieces 42 by 7.12 in 12 steps 0.07s
+SHORTEN pieces 42 by 10.08 in 10 steps 0.06s
+SHORTEN pieces 42 by 0.60 in 7 steps 0.05s
+SHORTEN pieces 44 by 6.86 in 9 steps 0.06s
+SHORTEN pieces 42 by 4.86 in 9 steps 0.04s
+SHORTEN pieces 44 by 5.19 in 13 steps 0.08s
+SHORTEN pieces 44 by 2.28 in 2 steps 0.02s
+HOPS 15 separated 5 better 3 in 5.4s
+  16.5s k2 669.6 cut 5898.6 side 0 run 3 kind 1: -8.7 -> over 31.7
+SHORTEN pieces 42 by 6.60 in 8 steps 0.05s
+SHORTEN pieces 58 by 2.76 in 9 steps 0.10s
+SHORTEN pieces 42 by 0.45 in 6 steps 0.03s
+SHORTEN pieces 42 by 5.48 in 11 steps 0.06s
+SHORTEN pieces 42 by 6.38 in 6 steps 0.04s
+HOPS 25 separated 16 better 13 in 5.4s
+  17.6s k2 669.6 cut 5892.7 side 1 run 3 kind 1: -25.5 -> over 9.3
+SHORTEN pieces 58 by 0.21 in 6 steps 0.06s
+  SHEET 0.8s step 1 tr 4.00 shorter by 19.69
+  18.4s k2 669.6 cut 5892.7 whole sheet: over 9.3 -> -10.4
+SHORTEN pieces 58 by 0.33 in 1 steps 0.01s
+HOPS 5 separated 3 better 1 in 2.0s
+  18.5s k2 669.6 cut 5898.6 side 1 run 3 kind 1: -0.2 -> over 31.5
+  COST 29.2
+{"dens":86.63054228632159,"file":"set_000526.json","k":2,"l":5711.321516967774,"margin":0.35,"method":"caps","n":17,"nv":17,"ok":true,"sec":18.46025276184082,"seed":1}

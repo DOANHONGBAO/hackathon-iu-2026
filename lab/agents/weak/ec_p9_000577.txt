@@ -1,0 +1,704 @@
+  POOL k2 1007.6: 16 ends
+  16 ends, 42 pairs (0 with the same end twice), shortest over 97.2
+SHORTEN pieces 26 by 4.16 in 8 steps 0.04s
+  0.1s end 3 run 1 kind 2: -4.2 (kept 4.2) -> over 97.2
+SHORTEN pieces 27 by 4.16 in 8 steps 0.05s
+  0.1s end 0 run 1 kind 2: -4.2 (kept 4.2) -> over 93.0
+SHORTEN pieces 21 by 7.57 in 9 steps 0.05s
+  0.1s end 1 run 1 kind 2: -7.6 (kept 7.6) -> over 85.4
+SHORTEN pieces 22 by 17.89 in 12 steps 0.08s
+  0.1s end 2 run 1 kind 2: -17.9 (kept 17.9) -> over 85.4
+SHORTEN pieces 22 by 40.03 in 12 steps 0.11s
+  0.2s end 4 run 1 kind 2: -40.0 (kept 40.0) -> over 85.4
+SHORTEN pieces 21 by 6.26 in 10 steps 0.04s
+SHORTEN pieces 27 by 0.00 in 4 steps 0.03s
+SHORTEN pieces 22 by 3.39 in 6 steps 0.02s
+SHORTEN pieces 26 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 21 by 4.83 in 9 steps 0.03s
+  2.7s end 0 run 2 kind 0: -0.0 (kept 0.0) -> over 85.4
+SHORTEN pieces 24 by 2.92 in 6 steps 0.05s
+  2.7s end 8 run 1 kind 2: -2.9 (kept 2.9) -> over 85.4
+  2.8s end 3 run 2 kind 0: -0.0 (kept 0.0) -> over 85.4
+SHORTEN pieces 21 by 52.55 in 11 steps 0.04s
+  2.9s end 5 run 1 kind 2: -52.6 (kept 52.6) -> over 85.2
+  3.6s end 1 run 2 kind 0: -41.0 (kept 41.0) -> over 44.4
+SHORTEN pieces 21 by 0.74 in 8 steps 0.02s
+  3.6s end 2 run 2 kind 0: -17.2 (kept 17.2) -> over 44.4
+SHORTEN pieces 25 by 53.66 in 10 steps 0.05s
+  3.7s end 6 run 1 kind 2: -53.7 (kept 53.7) -> over 44.4
+SHORTEN pieces 21 by 2.57 in 9 steps 0.03s
+SHORTEN pieces 21 by 1.47 in 7 steps 0.04s
+SHORTEN pieces 22 by 5.40 in 9 steps 0.03s
+SHORTEN pieces 21 by 5.96 in 9 steps 0.04s
+SHORTEN pieces 21 by 7.43 in 7 steps 0.03s
+SHORTEN pieces 21 by 0.24 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.17 in 6 steps 0.02s
+SHORTEN pieces 21 by 5.91 in 7 steps 0.02s
+SHORTEN pieces 21 by 6.47 in 8 steps 0.03s
+SHORTEN pieces 21 by 4.97 in 10 steps 0.04s
+SHORTEN pieces 21 by 8.97 in 8 steps 0.02s
+SHORTEN pieces 21 by 5.39 in 11 steps 0.03s
+SHORTEN pieces 21 by 6.74 in 7 steps 0.03s
+SHORTEN pieces 21 by 4.81 in 7 steps 0.03s
+SHORTEN pieces 21 by 5.84 in 7 steps 0.02s
+  4.9s end 5 run 2 kind 0: -26.5 (kept 26.5) -> over 44.4
+SHORTEN pieces 21 by 5.74 in 8 steps 0.03s
+SHORTEN pieces 21 by 6.59 in 10 steps 0.04s
+SHORTEN pieces 21 by 4.58 in 7 steps 0.02s
+SHORTEN pieces 21 by 0.91 in 7 steps 0.01s
+SHORTEN pieces 21 by 8.03 in 9 steps 0.03s
+SHORTEN pieces 21 by 7.44 in 9 steps 0.03s
+  5.3s end 4 run 2 kind 0: -19.2 (kept 19.2) -> over 44.4
+SHORTEN pieces 21 by 0.81 in 7 steps 0.03s
+SHORTEN pieces 27 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 21 by 1.41 in 7 steps 0.03s
+SHORTEN pieces 21 by 9.68 in 8 steps 0.03s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 27 by 6.06 in 7 steps 0.04s
+SHORTEN pieces 21 by 4.32 in 10 steps 0.03s
+SHORTEN pieces 21 by 2.80 in 8 steps 0.03s
+SHORTEN pieces 21 by 9.33 in 10 steps 0.04s
+SHORTEN pieces 21 by 1.12 in 7 steps 0.02s
+SHORTEN pieces 21 by 5.32 in 12 steps 0.05s
+SHORTEN pieces 21 by 7.17 in 9 steps 0.04s
+SHORTEN pieces 21 by 5.30 in 8 steps 0.03s
+SHORTEN pieces 27 by 5.98 in 7 steps 0.03s
+SHORTEN pieces 21 by 4.99 in 8 steps 0.03s
+SHORTEN pieces 21 by 9.16 in 12 steps 0.03s
+SHORTEN pieces 27 by 3.09 in 6 steps 0.03s
+SHORTEN pieces 21 by 8.26 in 9 steps 0.03s
+SHORTEN pieces 27 by 6.29 in 14 steps 0.07s
+SHORTEN pieces 21 by 7.51 in 10 steps 0.03s
+SHORTEN pieces 21 by 0.71 in 7 steps 0.03s
+SHORTEN pieces 21 by 3.53 in 7 steps 0.03s
+SHORTEN pieces 21 by 2.53 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.24 in 5 steps 0.01s
+SHORTEN pieces 21 by 10.37 in 10 steps 0.05s
+SHORTEN pieces 21 by 5.90 in 7 steps 0.03s
+SHORTEN pieces 21 by 8.02 in 9 steps 0.04s
+SHORTEN pieces 21 by 0.23 in 6 steps 0.01s
+SHORTEN pieces 21 by 2.67 in 7 steps 0.03s
+SHORTEN pieces 21 by 7.21 in 6 steps 0.02s
+SHORTEN pieces 21 by 4.21 in 8 steps 0.03s
+SHORTEN pieces 27 by 4.13 in 7 steps 0.04s
+SHORTEN pieces 27 by 2.65 in 7 steps 0.03s
+SHORTEN pieces 21 by 4.65 in 9 steps 0.04s
+SHORTEN pieces 21 by 1.45 in 8 steps 0.04s
+SHORTEN pieces 27 by 3.63 in 7 steps 0.05s
+SHORTEN pieces 21 by 1.73 in 5 steps 0.01s
+SHORTEN pieces 21 by 9.95 in 10 steps 0.06s
+SHORTEN pieces 21 by 0.03 in 5 steps 0.01s
+SHORTEN pieces 21 by 7.87 in 6 steps 0.03s
+SHORTEN pieces 27 by 3.58 in 6 steps 0.04s
+SHORTEN pieces 21 by 2.98 in 5 steps 0.04s
+HOPS 51 separated 27 better 4 KICKS [0, 11, 8, 20, 12] [0, 7, 1, 16, 3] [0, 1, 0, 3, 0] secs separation 2.5 repair 0.3 compaction 0.8 in 3.6s
+  7.2s end 1 run 3 kind 1: -2.2 (kept 2.2) -> over 42.2
+SHORTEN pieces 21 by 4.11 in 9 steps 0.05s
+  7.3s end 6 run 2 kind 0: -0.0 (kept 0.0) -> over 42.2
+SHORTEN pieces 21 by 11.04 in 10 steps 0.04s
+SHORTEN pieces 25 by 8.47 in 6 steps 0.03s
+SHORTEN pieces 21 by 1.96 in 6 steps 0.03s
+SHORTEN pieces 25 by 1.94 in 5 steps 0.05s
+SHORTEN pieces 21 by 3.07 in 6 steps 0.08s
+SHORTEN pieces 21 by 4.82 in 8 steps 0.03s
+SHORTEN pieces 25 by 3.31 in 6 steps 0.02s
+SHORTEN pieces 21 by 0.22 in 6 steps 0.02s
+SHORTEN pieces 21 by 6.89 in 8 steps 0.03s
+SHORTEN pieces 21 by 4.14 in 7 steps 0.03s
+SHORTEN pieces 21 by 0.95 in 7 steps 0.03s
+SHORTEN pieces 25 by 1.46 in 6 steps 0.02s
+SHORTEN pieces 21 by 7.64 in 8 steps 0.03s
+SHORTEN pieces 21 by 0.00 in 5 steps 0.02s
+SHORTEN pieces 25 by 1.68 in 5 steps 0.03s
+SHORTEN pieces 27 by 0.11 in 5 steps 0.02s
+SHORTEN pieces 25 by 8.81 in 8 steps 0.03s
+SHORTEN pieces 21 by 2.60 in 6 steps 0.03s
+SHORTEN pieces 27 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 5.14 in 6 steps 0.03s
+SHORTEN pieces 21 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 6.52 in 7 steps 0.03s
+SHORTEN pieces 21 by 4.50 in 7 steps 0.03s
+SHORTEN pieces 25 by 0.70 in 5 steps 0.02s
+SHORTEN pieces 21 by 1.26 in 6 steps 0.02s
+SHORTEN pieces 21 by 5.28 in 8 steps 0.03s
+SHORTEN pieces 21 by 6.09 in 8 steps 0.04s
+SHORTEN pieces 25 by 9.69 in 8 steps 0.04s
+SHORTEN pieces 25 by 5.66 in 6 steps 0.04s
+SHORTEN pieces 27 by 8.48 in 8 steps 0.07s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.02s
+HOPS 48 separated 36 better 18 KICKS [0, 20, 8, 11, 9] [0, 17, 3, 10, 6] [0, 10, 3, 3, 2] secs separation 2.1 repair 0.3 compaction 1.3 in 3.6s
+  8.5s end 5 run 3 kind 1: -11.6 (kept 11.6) -> over 42.2
+SHORTEN pieces 27 by 0.00 in 5 steps 0.04s
+SHORTEN pieces 25 by 5.66 in 7 steps 0.04s
+SHORTEN pieces 27 by 2.27 in 5 steps 0.11s
+SHORTEN pieces 21 by 6.65 in 8 steps 0.04s
+SHORTEN pieces 25 by 5.54 in 7 steps 0.03s
+SHORTEN pieces 21 by 1.42 in 7 steps 0.03s
+SHORTEN pieces 27 by 0.20 in 5 steps 0.02s
+HOPS 24 separated 15 better 0 KICKS [0, 10, 5, 5, 4] [0, 8, 1, 4, 2] [0, 0, 0, 0, 0] secs separation 2.7 repair 0.2 compaction 0.7 in 3.6s
+  8.9s end 0 run 3 kind 1: -0.0 (kept 0.0) -> over 42.2
+SHORTEN pieces 25 by 5.08 in 8 steps 0.05s
+SHORTEN pieces 22 by 1.94 in 9 steps 0.05s
+SHORTEN pieces 22 by 1.92 in 5 steps 0.02s
+SHORTEN pieces 21 by 2.22 in 8 steps 0.03s
+SHORTEN pieces 22 by 0.64 in 5 steps 0.02s
+SHORTEN pieces 21 by 0.84 in 5 steps 0.01s
+SHORTEN pieces 25 by 0.22 in 5 steps 0.03s
+SHORTEN pieces 21 by 2.34 in 6 steps 0.01s
+SHORTEN pieces 21 by 2.91 in 10 steps 0.04s
+SHORTEN pieces 22 by 8.04 in 8 steps 0.04s
+SHORTEN pieces 25 by 2.28 in 8 steps 0.04s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 21 by 1.24 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.05 in 5 steps 0.02s
+SHORTEN pieces 21 by 2.98 in 7 steps 0.02s
+SHORTEN pieces 21 by 1.67 in 8 steps 0.02s
+SHORTEN pieces 21 by 7.43 in 8 steps 0.03s
+SHORTEN pieces 22 by 7.13 in 13 steps 0.06s
+SHORTEN pieces 21 by 5.79 in 8 steps 0.03s
+SHORTEN pieces 21 by 2.14 in 6 steps 0.02s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.04s
+SHORTEN pieces 21 by 5.86 in 8 steps 0.03s
+SHORTEN pieces 21 by 1.85 in 6 steps 0.03s
+SHORTEN pieces 21 by 5.82 in 7 steps 0.02s
+SHORTEN pieces 21 by 6.47 in 8 steps 0.02s
+SHORTEN pieces 21 by 6.44 in 7 steps 0.02s
+SHORTEN pieces 21 by 4.80 in 7 steps 0.02s
+SHORTEN pieces 25 by 5.21 in 5 steps 0.05s
+SHORTEN pieces 21 by 0.32 in 6 steps 0.02s
+SHORTEN pieces 22 by 4.61 in 6 steps 0.03s
+SHORTEN pieces 21 by 0.08 in 5 steps 0.01s
+SHORTEN pieces 22 by 4.24 in 13 steps 0.06s
+SHORTEN pieces 22 by 3.02 in 6 steps 0.02s
+SHORTEN pieces 21 by 0.05 in 6 steps 0.02s
+SHORTEN pieces 21 by 4.85 in 9 steps 0.03s
+SHORTEN pieces 21 by 8.71 in 7 steps 0.03s
+SHORTEN pieces 21 by 0.53 in 5 steps 0.01s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 21 by 0.18 in 6 steps 0.02s
+SHORTEN pieces 22 by 8.14 in 11 steps 0.03s
+SHORTEN pieces 21 by 5.50 in 8 steps 0.03s
+SHORTEN pieces 21 by 9.95 in 10 steps 0.03s
+SHORTEN pieces 21 by 9.38 in 9 steps 0.03s
+SHORTEN pieces 22 by 3.84 in 7 steps 0.02s
+SHORTEN pieces 21 by 0.99 in 6 steps 0.02s
+SHORTEN pieces 22 by 1.90 in 7 steps 0.02s
+SHORTEN pieces 21 by 2.08 in 6 steps 0.02s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 22 by 4.64 in 5 steps 0.02s
+SHORTEN pieces 21 by 6.31 in 6 steps 0.02s
+SHORTEN pieces 25 by 8.27 in 6 steps 0.03s
+SHORTEN pieces 21 by 6.27 in 6 steps 0.02s
+SHORTEN pieces 22 by 6.89 in 12 steps 0.06s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 22 by 0.05 in 5 steps 0.02s
+SHORTEN pieces 21 by 3.63 in 6 steps 0.02s
+SHORTEN pieces 22 by 0.44 in 5 steps 0.02s
+SHORTEN pieces 21 by 4.13 in 8 steps 0.03s
+SHORTEN pieces 21 by 3.04 in 7 steps 0.03s
+SHORTEN pieces 22 by 6.39 in 7 steps 0.03s
+SHORTEN pieces 21 by 6.40 in 7 steps 0.03s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 25 by 4.51 in 8 steps 0.03s
+SHORTEN pieces 21 by 0.09 in 6 steps 0.02s
+SHORTEN pieces 22 by 5.58 in 8 steps 0.03s
+SHORTEN pieces 21 by 2.25 in 7 steps 0.03s
+SHORTEN pieces 22 by 0.80 in 7 steps 0.03s
+HOPS 44 separated 26 better 2 KICKS [0, 12, 10, 12, 10] [0, 8, 2, 12, 4] [0, 0, 0, 1, 1] secs separation 2.5 repair 0.3 compaction 0.8 in 3.6s
+  10.8s end 1 run 4 kind 1: -0.2 (kept 0.2) -> over 42.0
+SHORTEN pieces 22 by 7.19 in 7 steps 0.02s
+SHORTEN pieces 21 by 9.55 in 8 steps 0.03s
+SHORTEN pieces 22 by 6.05 in 8 steps 0.02s
+SHORTEN pieces 21 by 4.88 in 8 steps 0.03s
+HOPS 33 separated 23 better 0 KICKS [0, 15, 5, 2, 11] [0, 12, 2, 2, 7] [0, 0, 0, 0, 0] secs separation 2.5 repair 0.3 compaction 0.8 in 3.6s
+  10.9s end 6 run 3 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 21 by 7.72 in 11 steps 0.04s
+SHORTEN pieces 22 by 7.51 in 6 steps 0.02s
+SHORTEN pieces 22 by 8.50 in 5 steps 0.02s
+SHORTEN pieces 22 by 0.36 in 5 steps 0.01s
+SHORTEN pieces 22 by 6.07 in 11 steps 0.05s
+SHORTEN pieces 22 by 6.79 in 6 steps 0.02s
+SHORTEN pieces 22 by 7.88 in 7 steps 0.03s
+SHORTEN pieces 21 by 2.75 in 8 steps 0.03s
+SHORTEN pieces 22 by 5.39 in 6 steps 0.01s
+SHORTEN pieces 22 by 0.01 in 5 steps 0.01s
+SHORTEN pieces 21 by 2.07 in 7 steps 0.02s
+SHORTEN pieces 22 by 1.38 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.01 in 5 steps 0.01s
+SHORTEN pieces 22 by 0.63 in 6 steps 0.02s
+SHORTEN pieces 21 by 0.21 in 5 steps 0.01s
+SHORTEN pieces 21 by 6.09 in 9 steps 0.03s
+SHORTEN pieces 22 by 5.00 in 7 steps 0.01s
+SHORTEN pieces 22 by 3.53 in 6 steps 0.01s
+SHORTEN pieces 22 by 5.69 in 6 steps 0.01s
+SHORTEN pieces 21 by 0.29 in 5 steps 0.02s
+SHORTEN pieces 22 by 8.22 in 9 steps 0.02s
+SHORTEN pieces 22 by 1.63 in 6 steps 0.02s
+SHORTEN pieces 22 by 7.04 in 14 steps 0.05s
+SHORTEN pieces 22 by 3.72 in 7 steps 0.02s
+SHORTEN pieces 21 by 5.46 in 7 steps 0.02s
+SHORTEN pieces 22 by 3.06 in 6 steps 0.01s
+SHORTEN pieces 21 by 4.62 in 10 steps 0.03s
+SHORTEN pieces 21 by 5.02 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.83 in 7 steps 0.01s
+SHORTEN pieces 22 by 6.46 in 9 steps 0.05s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 1.37 in 6 steps 0.02s
+SHORTEN pieces 21 by 3.93 in 8 steps 0.02s
+SHORTEN pieces 22 by 1.04 in 5 steps 0.01s
+SHORTEN pieces 22 by 7.25 in 6 steps 0.04s
+SHORTEN pieces 21 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 7.68 in 8 steps 0.02s
+SHORTEN pieces 22 by 3.53 in 7 steps 0.02s
+SHORTEN pieces 22 by 6.96 in 5 steps 0.02s
+SHORTEN pieces 21 by 0.77 in 6 steps 0.02s
+SHORTEN pieces 22 by 4.73 in 7 steps 0.02s
+SHORTEN pieces 21 by 2.93 in 7 steps 0.02s
+SHORTEN pieces 21 by 0.58 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.60 in 6 steps 0.01s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 22 by 2.74 in 9 steps 0.03s
+SHORTEN pieces 22 by 3.07 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.54 in 6 steps 0.02s
+SHORTEN pieces 22 by 10.03 in 9 steps 0.02s
+SHORTEN pieces 22 by 7.77 in 7 steps 0.02s
+SHORTEN pieces 22 by 11.16 in 10 steps 0.02s
+SHORTEN pieces 22 by 2.71 in 6 steps 0.01s
+SHORTEN pieces 22 by 9.55 in 8 steps 0.02s
+SHORTEN pieces 21 by 5.23 in 8 steps 0.03s
+SHORTEN pieces 21 by 8.05 in 8 steps 0.03s
+SHORTEN pieces 22 by 1.89 in 11 steps 0.04s
+SHORTEN pieces 22 by 6.44 in 7 steps 0.02s
+SHORTEN pieces 21 by 0.27 in 6 steps 0.02s
+SHORTEN pieces 21 by 5.24 in 5 steps 0.01s
+HOPS 46 separated 31 better 0 KICKS [0, 15, 13, 13, 5] [0, 13, 6, 10, 2] [0, 0, 0, 0, 0] secs separation 2.5 repair 0.3 compaction 0.8 in 3.6s
+  12.1s end 5 run 4 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 21 by 7.54 in 9 steps 0.03s
+SHORTEN pieces 21 by 0.20 in 5 steps 0.02s
+SHORTEN pieces 22 by 5.46 in 6 steps 0.02s
+SHORTEN pieces 21 by 7.55 in 10 steps 0.03s
+SHORTEN pieces 22 by 0.17 in 5 steps 0.01s
+SHORTEN pieces 21 by 3.01 in 8 steps 0.03s
+SHORTEN pieces 21 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 10.23 in 12 steps 0.05s
+SHORTEN pieces 22 by 3.56 in 7 steps 0.02s
+SHORTEN pieces 21 by 7.04 in 7 steps 0.02s
+SHORTEN pieces 22 by 2.18 in 7 steps 0.02s
+SHORTEN pieces 22 by 1.59 in 7 steps 0.02s
+SHORTEN pieces 21 by 4.43 in 9 steps 0.04s
+SHORTEN pieces 22 by 6.23 in 6 steps 0.02s
+SHORTEN pieces 22 by 7.33 in 7 steps 0.02s
+SHORTEN pieces 22 by 2.64 in 7 steps 0.02s
+SHORTEN pieces 21 by 0.05 in 5 steps 0.01s
+SHORTEN pieces 22 by 9.10 in 8 steps 0.03s
+SHORTEN pieces 21 by 1.55 in 6 steps 0.02s
+SHORTEN pieces 22 by 3.64 in 9 steps 0.03s
+SHORTEN pieces 22 by 0.53 in 5 steps 0.01s
+SHORTEN pieces 21 by 4.39 in 8 steps 0.02s
+SHORTEN pieces 22 by 0.01 in 5 steps 0.01s
+SHORTEN pieces 22 by 0.00 in 0 steps 0.00s
+HOPS 53 separated 43 better 7 KICKS [0, 20, 10, 13, 10] [0, 20, 4, 10, 9] [0, 1, 2, 2, 2] secs separation 1.9 repair 0.4 compaction 1.3 in 3.6s
+  12.5s end 4 run 3 kind 1: -7.9 (kept 7.9) -> over 42.0
+SHORTEN pieces 21 by 1.57 in 7 steps 0.03s
+SHORTEN pieces 22 by 7.80 in 9 steps 0.03s
+SHORTEN pieces 22 by 5.85 in 8 steps 0.02s
+SHORTEN pieces 21 by 5.15 in 7 steps 0.02s
+SHORTEN pieces 22 by 4.62 in 7 steps 0.02s
+SHORTEN pieces 22 by 2.01 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.91 in 7 steps 0.04s
+SHORTEN pieces 21 by 7.76 in 9 steps 0.03s
+SHORTEN pieces 21 by 4.97 in 14 steps 0.04s
+SHORTEN pieces 21 by 6.78 in 6 steps 0.02s
+SHORTEN pieces 22 by 0.01 in 5 steps 0.01s
+SHORTEN pieces 22 by 3.10 in 8 steps 0.02s
+SHORTEN pieces 22 by 0.93 in 5 steps 0.01s
+SHORTEN pieces 22 by 5.31 in 8 steps 0.02s
+SHORTEN pieces 22 by 1.31 in 6 steps 0.03s
+SHORTEN pieces 21 by 0.22 in 6 steps 0.02s
+SHORTEN pieces 21 by 4.37 in 6 steps 0.02s
+SHORTEN pieces 21 by 4.54 in 7 steps 0.02s
+SHORTEN pieces 21 by 2.05 in 6 steps 0.02s
+SHORTEN pieces 22 by 5.27 in 10 steps 0.04s
+SHORTEN pieces 22 by 5.00 in 7 steps 0.02s
+SHORTEN pieces 21 by 7.62 in 7 steps 0.02s
+SHORTEN pieces 21 by 1.74 in 6 steps 0.02s
+SHORTEN pieces 22 by 6.88 in 11 steps 0.05s
+SHORTEN pieces 22 by 1.55 in 7 steps 0.03s
+SHORTEN pieces 21 by 4.01 in 5 steps 0.01s
+SHORTEN pieces 21 by 0.09 in 5 steps 0.01s
+SHORTEN pieces 22 by 5.15 in 9 steps 0.03s
+SHORTEN pieces 21 by 5.11 in 7 steps 0.03s
+SHORTEN pieces 22 by 4.39 in 8 steps 0.03s
+SHORTEN pieces 21 by 1.61 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.94 in 9 steps 0.04s
+SHORTEN pieces 22 by 2.41 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.08 in 5 steps 0.01s
+SHORTEN pieces 22 by 4.96 in 11 steps 0.06s
+SHORTEN pieces 22 by 2.25 in 6 steps 0.02s
+SHORTEN pieces 22 by 4.50 in 7 steps 0.03s
+SHORTEN pieces 21 by 1.65 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.54 in 6 steps 0.02s
+SHORTEN pieces 22 by 5.22 in 8 steps 0.03s
+SHORTEN pieces 22 by 0.62 in 5 steps 0.02s
+SHORTEN pieces 21 by 4.22 in 6 steps 0.02s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 4.02 in 7 steps 0.02s
+SHORTEN pieces 22 by 3.53 in 7 steps 0.03s
+SHORTEN pieces 21 by 7.94 in 8 steps 0.03s
+SHORTEN pieces 21 by 7.66 in 6 steps 0.03s
+SHORTEN pieces 22 by 4.39 in 6 steps 0.02s
+SHORTEN pieces 21 by 7.34 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.06 in 5 steps 0.01s
+SHORTEN pieces 22 by 7.31 in 10 steps 0.04s
+SHORTEN pieces 22 by 7.55 in 8 steps 0.02s
+SHORTEN pieces 21 by 6.39 in 7 steps 0.02s
+SHORTEN pieces 22 by 3.30 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.06 in 8 steps 0.02s
+SHORTEN pieces 22 by 3.25 in 8 steps 0.02s
+SHORTEN pieces 22 by 0.49 in 6 steps 0.02s
+SHORTEN pieces 21 by 0.77 in 7 steps 0.02s
+SHORTEN pieces 22 by 6.14 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.43 in 5 steps 0.02s
+SHORTEN pieces 21 by 6.41 in 8 steps 0.02s
+SHORTEN pieces 22 by 2.19 in 5 steps 0.02s
+SHORTEN pieces 22 by 2.35 in 5 steps 0.01s
+SHORTEN pieces 21 by 3.70 in 7 steps 0.02s
+SHORTEN pieces 21 by 2.18 in 7 steps 0.01s
+SHORTEN pieces 22 by 9.83 in 8 steps 0.02s
+SHORTEN pieces 21 by 8.73 in 8 steps 0.02s
+SHORTEN pieces 21 by 6.59 in 8 steps 0.02s
+SHORTEN pieces 22 by 2.90 in 8 steps 0.04s
+SHORTEN pieces 21 by 4.89 in 7 steps 0.02s
+SHORTEN pieces 21 by 7.40 in 9 steps 0.02s
+SHORTEN pieces 22 by 9.91 in 8 steps 0.02s
+SHORTEN pieces 22 by 6.50 in 6 steps 0.03s
+SHORTEN pieces 22 by 3.08 in 13 steps 0.04s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+HOPS 52 separated 25 better 0 KICKS [0, 18, 9, 15, 10] [0, 11, 2, 10, 2] [0, 0, 0, 0, 0] secs separation 2.7 repair 0.3 compaction 0.6 in 3.6s
+  14.4s end 1 run 5 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 21 by 1.70 in 7 steps 0.02s
+SHORTEN pieces 25 by 79.00 in 11 steps 0.06s
+  14.4s end 11 run 1 kind 2: -79.0 (kept 79.0) -> over 42.0
+SHORTEN pieces 22 by 0.01 in 5 steps 0.02s
+HOPS 68 separated 54 better 4 KICKS [0, 26, 7, 24, 11] [0, 24, 3, 22, 5] [0, 1, 1, 2, 0] secs separation 2.1 repair 0.3 compaction 1.2 in 3.6s
+  14.5s end 2 run 3 kind 1: -10.9 (kept 10.9) -> over 42.0
+SHORTEN pieces 22 by 4.24 in 6 steps 0.04s
+SHORTEN pieces 21 by 4.79 in 8 steps 0.02s
+SHORTEN pieces 22 by 2.00 in 7 steps 0.06s
+SHORTEN pieces 22 by 3.28 in 6 steps 0.02s
+SHORTEN pieces 22 by 0.07 in 5 steps 0.01s
+SHORTEN pieces 22 by 2.68 in 5 steps 0.01s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 22 by 1.72 in 6 steps 0.03s
+SHORTEN pieces 22 by 8.67 in 7 steps 0.02s
+SHORTEN pieces 21 by 7.18 in 8 steps 0.03s
+SHORTEN pieces 22 by 5.87 in 7 steps 0.04s
+SHORTEN pieces 21 by 1.15 in 7 steps 0.03s
+SHORTEN pieces 22 by 9.65 in 8 steps 0.04s
+SHORTEN pieces 21 by 5.80 in 7 steps 0.02s
+SHORTEN pieces 22 by 3.33 in 6 steps 0.01s
+SHORTEN pieces 21 by 2.46 in 6 steps 0.02s
+SHORTEN pieces 22 by 7.39 in 8 steps 0.02s
+SHORTEN pieces 21 by 1.60 in 8 steps 0.03s
+SHORTEN pieces 22 by 2.99 in 5 steps 0.02s
+SHORTEN pieces 22 by 2.67 in 6 steps 0.02s
+SHORTEN pieces 22 by 3.61 in 6 steps 0.02s
+SHORTEN pieces 22 by 5.69 in 6 steps 0.02s
+SHORTEN pieces 22 by 0.03 in 5 steps 0.01s
+SHORTEN pieces 22 by 13.71 in 9 steps 0.03s
+SHORTEN pieces 22 by 2.72 in 5 steps 0.01s
+SHORTEN pieces 22 by 3.82 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.94 in 5 steps 0.02s
+SHORTEN pieces 22 by 5.99 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 7.52 in 8 steps 0.02s
+SHORTEN pieces 21 by 2.74 in 7 steps 0.02s
+SHORTEN pieces 22 by 0.02 in 5 steps 0.01s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 5.64 in 8 steps 0.03s
+SHORTEN pieces 21 by 5.22 in 8 steps 0.02s
+SHORTEN pieces 21 by 0.00 in 0 steps 0.00s
+HOPS 57 separated 42 better 9 KICKS [0, 19, 2, 14, 22] [0, 17, 1, 13, 11] [0, 6, 0, 3, 0] secs separation 2.2 repair 0.4 compaction 1.0 in 3.6s
+  15.7s end 5 run 5 kind 1: -3.9 (kept 3.9) -> over 42.0
+SHORTEN pieces 21 by 4.21 in 7 steps 0.02s
+SHORTEN pieces 21 by 1.96 in 6 steps 0.02s
+SHORTEN pieces 22 by 4.25 in 6 steps 0.02s
+SHORTEN pieces 22 by 2.61 in 5 steps 0.01s
+SHORTEN pieces 21 by 4.46 in 8 steps 0.04s
+SHORTEN pieces 22 by 5.67 in 6 steps 0.02s
+SHORTEN pieces 21 by 4.85 in 7 steps 0.03s
+SHORTEN pieces 21 by 8.76 in 8 steps 0.02s
+SHORTEN pieces 22 by 3.79 in 6 steps 0.02s
+SHORTEN pieces 21 by 7.94 in 9 steps 0.03s
+SHORTEN pieces 21 by 9.61 in 9 steps 0.02s
+SHORTEN pieces 22 by 0.00 in 0 steps 0.00s
+HOPS 45 separated 34 better 2 KICKS [0, 17, 11, 11, 6] [0, 15, 5, 9, 5] [0, 0, 0, 2, 0] secs separation 2.2 repair 0.4 compaction 1.0 in 3.6s
+  16.1s end 4 run 4 kind 1: -0.9 (kept 0.9) -> over 42.0
+SHORTEN pieces 22 by 9.54 in 8 steps 0.02s
+SHORTEN pieces 22 by 7.65 in 8 steps 0.02s
+SHORTEN pieces 21 by 6.19 in 8 steps 0.02s
+SHORTEN pieces 21 by 8.57 in 8 steps 0.03s
+SHORTEN pieces 21 by 4.96 in 7 steps 0.02s
+SHORTEN pieces 22 by 6.32 in 5 steps 0.02s
+SHORTEN pieces 21 by 6.09 in 9 steps 0.03s
+SHORTEN pieces 22 by 9.17 in 8 steps 0.02s
+SHORTEN pieces 21 by 7.43 in 8 steps 0.02s
+SHORTEN pieces 22 by 8.78 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.94 in 7 steps 0.03s
+SHORTEN pieces 22 by 5.38 in 7 steps 0.04s
+SHORTEN pieces 22 by 3.66 in 6 steps 0.03s
+SHORTEN pieces 21 by 1.99 in 7 steps 0.02s
+SHORTEN pieces 22 by 2.18 in 5 steps 0.01s
+SHORTEN pieces 21 by 0.09 in 5 steps 0.01s
+SHORTEN pieces 22 by 8.43 in 8 steps 0.02s
+SHORTEN pieces 22 by 7.09 in 8 steps 0.02s
+SHORTEN pieces 21 by 7.61 in 8 steps 0.04s
+SHORTEN pieces 22 by 7.40 in 8 steps 0.02s
+SHORTEN pieces 21 by 0.97 in 7 steps 0.03s
+SHORTEN pieces 22 by 5.96 in 8 steps 0.04s
+SHORTEN pieces 22 by 6.08 in 7 steps 0.02s
+SHORTEN pieces 22 by 5.62 in 6 steps 0.02s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 22 by 2.74 in 6 steps 0.03s
+SHORTEN pieces 22 by 9.28 in 8 steps 0.02s
+SHORTEN pieces 21 by 5.55 in 14 steps 0.06s
+SHORTEN pieces 22 by 4.38 in 6 steps 0.02s
+SHORTEN pieces 22 by 3.70 in 7 steps 0.02s
+SHORTEN pieces 21 by 5.81 in 6 steps 0.03s
+SHORTEN pieces 22 by 5.42 in 6 steps 0.02s
+SHORTEN pieces 22 by 3.87 in 6 steps 0.02s
+SHORTEN pieces 22 by 4.65 in 7 steps 0.02s
+SHORTEN pieces 22 by 8.83 in 5 steps 0.02s
+SHORTEN pieces 21 by 2.97 in 7 steps 0.03s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 7.01 in 7 steps 0.02s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 22 by 4.54 in 7 steps 0.02s
+SHORTEN pieces 21 by 5.53 in 9 steps 0.03s
+SHORTEN pieces 22 by 3.79 in 6 steps 0.02s
+SHORTEN pieces 22 by 4.89 in 7 steps 0.02s
+SHORTEN pieces 22 by 2.37 in 5 steps 0.01s
+SHORTEN pieces 21 by 3.11 in 7 steps 0.02s
+SHORTEN pieces 22 by 2.02 in 5 steps 0.01s
+SHORTEN pieces 22 by 9.59 in 8 steps 0.02s
+SHORTEN pieces 22 by 1.77 in 7 steps 0.03s
+SHORTEN pieces 22 by 4.24 in 9 steps 0.03s
+SHORTEN pieces 22 by 3.77 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.24 in 7 steps 0.03s
+SHORTEN pieces 22 by 1.88 in 7 steps 0.04s
+SHORTEN pieces 22 by 2.99 in 7 steps 0.03s
+SHORTEN pieces 22 by 0.50 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.28 in 7 steps 0.03s
+SHORTEN pieces 21 by 6.14 in 7 steps 0.03s
+SHORTEN pieces 22 by 5.68 in 8 steps 0.03s
+SHORTEN pieces 21 by 8.08 in 8 steps 0.03s
+SHORTEN pieces 22 by 1.73 in 6 steps 0.03s
+SHORTEN pieces 22 by 3.80 in 7 steps 0.03s
+SHORTEN pieces 22 by 3.41 in 5 steps 0.02s
+SHORTEN pieces 22 by 3.97 in 9 steps 0.03s
+SHORTEN pieces 22 by 3.02 in 6 steps 0.02s
+SHORTEN pieces 22 by 2.24 in 5 steps 0.02s
+SHORTEN pieces 22 by 5.60 in 5 steps 0.02s
+  18.0s end 11 run 2 kind 0: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 22 by 9.89 in 8 steps 0.02s
+HOPS 64 separated 45 better 0 KICKS [0, 18, 8, 29, 9] [0, 15, 1, 25, 4] [0, 0, 0, 0, 0] secs separation 2.3 repair 0.3 compaction 1.0 in 3.6s
+  18.1s end 2 run 4 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 25 by 4.61 in 6 steps 0.04s
+SHORTEN pieces 21 by 1.65 in 7 steps 0.02s
+SHORTEN pieces 25 by 5.66 in 7 steps 0.05s
+SHORTEN pieces 21 by 1.52 in 6 steps 0.02s
+SHORTEN pieces 22 by 1.50 in 5 steps 0.01s
+SHORTEN pieces 25 by 4.05 in 6 steps 0.02s
+SHORTEN pieces 21 by 3.86 in 5 steps 0.02s
+SHORTEN pieces 22 by 0.72 in 6 steps 0.03s
+SHORTEN pieces 21 by 2.48 in 7 steps 0.02s
+SHORTEN pieces 22 by 6.18 in 7 steps 0.04s
+SHORTEN pieces 21 by 9.16 in 9 steps 0.03s
+SHORTEN pieces 21 by 4.22 in 5 steps 0.02s
+SHORTEN pieces 22 by 9.77 in 8 steps 0.02s
+SHORTEN pieces 21 by 4.32 in 7 steps 0.02s
+SHORTEN pieces 25 by 5.13 in 5 steps 0.03s
+SHORTEN pieces 21 by 2.89 in 6 steps 0.02s
+SHORTEN pieces 22 by 8.46 in 8 steps 0.03s
+SHORTEN pieces 22 by 0.39 in 5 steps 0.02s
+SHORTEN pieces 21 by 0.34 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.92 in 6 steps 0.03s
+SHORTEN pieces 21 by 8.40 in 9 steps 0.03s
+SHORTEN pieces 22 by 4.72 in 7 steps 0.03s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.03s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 25 by 5.21 in 6 steps 0.03s
+SHORTEN pieces 22 by 1.52 in 5 steps 0.02s
+SHORTEN pieces 21 by 5.88 in 9 steps 0.03s
+SHORTEN pieces 22 by 2.52 in 5 steps 0.02s
+SHORTEN pieces 21 by 3.09 in 8 steps 0.03s
+SHORTEN pieces 25 by 7.88 in 6 steps 0.04s
+SHORTEN pieces 21 by 6.30 in 14 steps 0.07s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 22 by 7.78 in 8 steps 0.04s
+SHORTEN pieces 21 by 0.05 in 6 steps 0.02s
+SHORTEN pieces 22 by 3.12 in 6 steps 0.03s
+SHORTEN pieces 21 by 0.04 in 5 steps 0.02s
+SHORTEN pieces 22 by 5.64 in 7 steps 0.03s
+SHORTEN pieces 21 by 6.92 in 9 steps 0.02s
+SHORTEN pieces 22 by 0.00 in 4 steps 0.03s
+SHORTEN pieces 21 by 3.98 in 8 steps 0.03s
+SHORTEN pieces 25 by 7.16 in 5 steps 0.04s
+SHORTEN pieces 21 by 5.91 in 6 steps 0.07s
+HOPS 51 separated 35 better 5 KICKS [0, 23, 7, 12, 9] [0, 19, 0, 11, 5] [0, 2, 0, 3, 0] secs separation 2.2 repair 0.3 compaction 1.1 in 3.6s
+  19.3s end 5 run 7 kind 1: -1.1 (kept 1.1) -> over 42.0
+SHORTEN pieces 22 by 5.54 in 7 steps 0.06s
+SHORTEN pieces 21 by 0.81 in 6 steps 0.02s
+SHORTEN pieces 21 by 2.10 in 7 steps 0.02s
+SHORTEN pieces 22 by 4.11 in 6 steps 0.03s
+SHORTEN pieces 22 by 2.64 in 5 steps 0.02s
+SHORTEN pieces 21 by 9.13 in 6 steps 0.03s
+SHORTEN pieces 25 by 6.84 in 7 steps 0.03s
+SHORTEN pieces 22 by 5.53 in 6 steps 0.03s
+SHORTEN pieces 21 by 0.00 in 5 steps 0.07s
+HOPS 47 separated 34 better 0 KICKS [0, 22, 5, 14, 6] [0, 18, 1, 13, 2] [0, 0, 0, 0, 0] secs separation 2.2 repair 0.4 compaction 1.0 in 3.6s
+  19.7s end 4 run 5 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 25 by 9.48 in 8 steps 0.04s
+SHORTEN pieces 21 by 2.54 in 6 steps 0.03s
+SHORTEN pieces 25 by 2.13 in 6 steps 0.03s
+SHORTEN pieces 38 by 2.81 in 9 steps 0.23s
+SHORTEN pieces 21 by 6.70 in 6 steps 0.02s
+SHORTEN pieces 21 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 21 by 2.06 in 8 steps 0.03s
+SHORTEN pieces 25 by 1.51 in 6 steps 0.05s
+SHORTEN pieces 21 by 1.52 in 6 steps 0.03s
+SHORTEN pieces 21 by 1.11 in 5 steps 0.02s
+SHORTEN pieces 21 by 1.48 in 6 steps 0.02s
+SHORTEN pieces 21 by 1.83 in 7 steps 0.05s
+SHORTEN pieces 21 by 9.12 in 8 steps 0.04s
+SHORTEN pieces 21 by 6.34 in 7 steps 0.02s
+SHORTEN pieces 21 by 4.32 in 8 steps 0.03s
+SHORTEN pieces 21 by 9.13 in 7 steps 0.02s
+SHORTEN pieces 25 by 5.26 in 6 steps 0.03s
+SHORTEN pieces 25 by 2.65 in 6 steps 0.02s
+SHORTEN pieces 21 by 5.38 in 8 steps 0.02s
+SHORTEN pieces 21 by 8.51 in 8 steps 0.02s
+SHORTEN pieces 25 by 2.29 in 7 steps 0.02s
+SHORTEN pieces 21 by 9.71 in 9 steps 0.04s
+SHORTEN pieces 25 by 7.26 in 7 steps 0.02s
+SHORTEN pieces 21 by 1.22 in 5 steps 0.02s
+SHORTEN pieces 25 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 21 by 6.82 in 7 steps 0.02s
+HOPS 32 separated 20 better 0 KICKS [0, 12, 4, 6, 10] [0, 9, 1, 3, 7] [0, 0, 0, 0, 0] secs separation 2.7 repair 0.2 compaction 0.6 in 3.6s
+  21.6s end 11 run 3 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 21 by 0.00 in 0 steps 0.00s
+HOPS 49 separated 25 better 4 KICKS [0, 17, 12, 9, 11] [0, 12, 2, 7, 4] [0, 2, 0, 2, 0] secs separation 2.6 repair 0.3 compaction 0.7 in 3.6s
+  21.7s end 5 run 8 kind 1: -1.1 (kept 0.0) -> over 42.0
+SHORTEN pieces 28 by 6.50 in 9 steps 0.07s
+SHORTEN pieces 28 by 9.39 in 11 steps 0.07s
+SHORTEN pieces 21 by 1.81 in 6 steps 0.04s
+SHORTEN pieces 21 by 5.10 in 6 steps 0.03s
+SHORTEN pieces 21 by 6.23 in 7 steps 0.04s
+SHORTEN pieces 21 by 0.00 in 5 steps 0.03s
+SHORTEN pieces 21 by 2.13 in 7 steps 0.05s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.01s
+SHORTEN pieces 28 by 7.63 in 7 steps 0.05s
+SHORTEN pieces 38 by 6.89 in 8 steps 0.17s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 21 by 2.51 in 7 steps 0.06s
+SHORTEN pieces 21 by 0.02 in 5 steps 0.03s
+SHORTEN pieces 28 by 5.84 in 7 steps 0.04s
+SHORTEN pieces 28 by 4.91 in 6 steps 0.03s
+SHORTEN pieces 21 by 3.14 in 6 steps 0.02s
+HOPS 29 separated 15 better 0 KICKS [0, 9, 4, 7, 9] [0, 6, 0, 5, 4] [0, 0, 0, 0, 0] secs separation 2.8 repair 0.2 compaction 0.6 in 3.6s
+  22.9s end 5 run 8 kind 1: -0.0 (kept 0.0) -> over 42.0
+SHORTEN pieces 38 by 0.01 in 3 steps 0.07s
+HOPS 11 separated 3 better 2 KICKS [0, 2, 3, 3, 3] [0, 0, 0, 3, 0] [0, 0, 0, 2, 0] secs separation 2.9 repair 0.2 compaction 0.5 in 3.6s
+  23.3s end 0 run 4 kind 1: -3.3 (kept 3.3) -> over 38.7
+SHORTEN pieces 28 by 5.95 in 8 steps 0.07s
+SHORTEN pieces 38 by 3.53 in 7 steps 0.11s
+SHORTEN pieces 31 by 5.93 in 9 steps 0.14s
+SHORTEN pieces 38 by 5.66 in 7 steps 0.10s
+SHORTEN pieces 28 by 3.59 in 5 steps 0.05s
+SHORTEN pieces 28 by 2.56 in 6 steps 0.04s
+SHORTEN pieces 28 by 2.47 in 7 steps 0.11s
+SHORTEN pieces 38 by 5.82 in 7 steps 0.08s
+SHORTEN pieces 31 by 0.42 in 6 steps 0.06s
+SHORTEN pieces 28 by 5.34 in 7 steps 0.05s
+SHORTEN pieces 38 by 7.18 in 7 steps 0.09s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 31 by 3.92 in 7 steps 0.10s
+SHORTEN pieces 38 by 4.14 in 13 steps 0.17s
+SHORTEN pieces 28 by 0.48 in 6 steps 0.04s
+SHORTEN pieces 28 by 4.51 in 8 steps 0.08s
+SHORTEN pieces 31 by 4.26 in 6 steps 0.09s
+SHORTEN pieces 28 by 3.01 in 7 steps 0.05s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.03s
+SHORTEN pieces 28 by 3.81 in 6 steps 0.05s
+SHORTEN pieces 38 by 1.37 in 5 steps 0.06s
+SHORTEN pieces 31 by 2.93 in 6 steps 0.08s
+SHORTEN pieces 31 by 0.00 in 5 steps 0.07s
+HOPS 18 separated 9 better 5 KICKS [0, 7, 2, 3, 6] [0, 3, 1, 2, 3] [0, 1, 1, 1, 2] secs separation 2.9 repair 0.2 compaction 0.5 in 3.6s
+  25.2s end 6 run 4 kind 1: -8.4 (kept 8.4) -> over 33.6
+HOPS 19 separated 9 better 1 KICKS [0, 7, 5, 6, 1] [0, 3, 1, 4, 1] [0, 0, 0, 1, 0] secs separation 3.0 repair 0.2 compaction 0.4 in 3.6s
+  25.3s end 11 run 4 kind 1: -2.5 (kept 2.5) -> over 33.6
+SHORTEN pieces 28 by 6.16 in 6 steps 0.07s
+SHORTEN pieces 28 by 3.50 in 8 steps 0.05s
+SHORTEN pieces 28 by 0.98 in 5 steps 0.04s
+SHORTEN pieces 28 by 3.41 in 6 steps 0.04s
+SHORTEN pieces 28 by 1.47 in 5 steps 0.04s
+SHORTEN pieces 28 by 5.76 in 5 steps 0.04s
+SHORTEN pieces 28 by 0.56 in 6 steps 0.03s
+HOPS 11 separated 6 better 1 KICKS [0, 2, 4, 3, 2] [0, 2, 0, 2, 2] [0, 0, 0, 1, 0] secs separation 2.8 repair 0.2 compaction 0.6 in 3.6s
+  26.5s end 1 run 6 kind 1: -0.2 (kept 0.2) -> over 33.4
+SHORTEN pieces 28 by 7.91 in 7 steps 0.07s
+SHORTEN pieces 28 by 6.16 in 10 steps 0.06s
+SHORTEN pieces 38 by 6.12 in 8 steps 0.12s
+SHORTEN pieces 28 by 8.39 in 10 steps 0.06s
+HOPS 15 separated 7 better 1 KICKS [0, 5, 4, 5, 1] [0, 2, 0, 5, 0] [0, 0, 0, 1, 0] secs separation 2.6 repair 0.2 compaction 0.8 in 3.6s
+  26.9s end 0 run 5 kind 1: -0.2 (kept 0.2) -> over 33.4
+SHORTEN pieces 28 by 6.16 in 8 steps 0.05s
+SHORTEN pieces 38 by 1.61 in 6 steps 0.12s
+SHORTEN pieces 28 by 9.59 in 8 steps 0.08s
+SHORTEN pieces 38 by 7.64 in 11 steps 0.18s
+SHORTEN pieces 28 by 2.37 in 6 steps 0.03s
+SHORTEN pieces 28 by 2.27 in 6 steps 0.06s
+SHORTEN pieces 28 by 4.47 in 6 steps 0.04s
+SHORTEN pieces 28 by 0.47 in 6 steps 0.03s
+SHORTEN pieces 28 by 4.11 in 14 steps 0.24s
+SHORTEN pieces 28 by 3.73 in 7 steps 0.06s
+SHORTEN pieces 28 by 4.42 in 8 steps 0.09s
+SHORTEN pieces 28 by 8.88 in 8 steps 0.07s
+SHORTEN pieces 28 by 6.86 in 8 steps 0.18s
+SHORTEN pieces 28 by 3.62 in 6 steps 0.04s
+SHORTEN pieces 38 by 5.61 in 8 steps 0.14s
+SHORTEN pieces 28 by 0.05 in 6 steps 0.09s
+SHORTEN pieces 38 by 3.84 in 8 steps 0.13s
+HOPS 19 separated 8 better 1 KICKS [0, 3, 4, 10, 2] [0, 2, 0, 5, 1] [0, 0, 0, 1, 0] secs separation 2.9 repair 0.2 compaction 0.5 in 3.6s
+  28.8s end 6 run 6 kind 1: -0.6 (kept 0.6) -> over 32.8
+SHORTEN pieces 38 by 1.81 in 6 steps 0.08s
+HOPS 22 separated 13 better 0 KICKS [0, 7, 6, 8, 1] [0, 7, 1, 5, 0] [0, 0, 0, 0, 0] secs separation 2.6 repair 0.2 compaction 0.8 in 3.6s
+  28.9s end 11 run 5 kind 1: -0.0 (kept 0.0) -> over 32.8
+SHORTEN pieces 28 by 5.68 in 6 steps 0.07s
+SHORTEN pieces 28 by 5.31 in 10 steps 0.14s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.03s
+SHORTEN pieces 28 by 6.49 in 7 steps 0.08s
+SHORTEN pieces 28 by 0.27 in 5 steps 0.03s
+SHORTEN pieces 28 by 1.03 in 7 steps 0.04s
+SHORTEN pieces 28 by 2.08 in 6 steps 0.07s
+SHORTEN pieces 28 by 8.32 in 9 steps 0.12s
+SHORTEN pieces 28 by 4.68 in 7 steps 0.06s
+SHORTEN pieces 28 by 4.06 in 7 steps 0.06s
+SHORTEN pieces 38 by 3.68 in 7 steps 0.13s
+SHORTEN pieces 28 by 3.21 in 6 steps 0.06s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.02s
+SHORTEN pieces 28 by 0.52 in 6 steps 0.08s
+SHORTEN pieces 28 by 0.00 in 4 steps 0.04s
+SHORTEN pieces 38 by 2.30 in 6 steps 0.08s
+SHORTEN pieces 28 by 3.83 in 7 steps 0.04s
+HOPS 10 separated 7 better 1 KICKS [0, 3, 2, 4, 1] [0, 3, 0, 3, 1] [0, 0, 0, 0, 1] secs separation 0.6 repair 0.2 compaction 0.3 in 1.1s
+  30.0s end 11 run 6 kind 1: -0.4 (kept 0.4) -> over 32.8
+HOPS 19 separated 8 better 1 KICKS [0, 8, 2, 7, 2] [0, 5, 0, 3, 0] [0, 1, 0, 0, 0] secs separation 2.3 repair 0.3 compaction 0.8 in 3.5s
+  30.0s end 6 run 7 kind 1: -0.6 (kept 0.0) -> over 32.8
+HOPS 12 separated 7 better 2 KICKS [0, 5, 3, 2, 2] [0, 3, 0, 2, 2] [0, 1, 0, 1, 0] secs separation 2.0 repair 0.2 compaction 0.9 in 3.1s
+  30.0s end 0 run 6 kind 1: -6.6 (kept 6.6) -> over 31.7
+HOPS 5 separated 2 better 0 KICKS [0, 2, 2, 0, 1] [0, 2, 0, 0, 0] [0, 0, 0, 0, 0] secs separation 1.0 repair 0.0 compaction 0.1 in 1.2s
+  30.0s end 6 run 7 kind 1: -0.0 (kept 0.0) -> over 31.7
+  COST 37.2 pair 0 1
+{"dens":86.66281128959075,"file":"set_000577.json","k":2,"l":5547.52379333496,"margin":0.1,"method":"pool","n":11,"nv":null,"ok":false,"sec":30.003084182739258,"seed":1}
