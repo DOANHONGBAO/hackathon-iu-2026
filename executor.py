@@ -287,3 +287,114 @@ class HttpClusterExecutor(MarkerExecutor):
             for fut in as_completed(futs):
                 out.append(fut.result())
         return out
+
+
+class OrchestratorClient(MarkerExecutor):
+    """Lightweight client used by Planner to submit marker tasks to the standalone
+    Cluster Orchestrator (`orchestrator.py`) without knowing worker IPs or CPU load.
+
+    Automatically falls back to `local_fallback` if the Orchestrator is unreachable.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        local_fallback: LocalExecutor | None = None,
+    ) -> None:
+        self.base_url = base_url.strip().rstrip("/")
+        self.local_fallback = local_fallback or LocalExecutor()
+        self._lock = threading.Lock()
+        self._health_cache: dict[str, Any] | None = None
+        self._health_ts: float = 0.0
+
+    def get_health(self, max_age_sec: float = 3.0, timeout: float = 0.6) -> dict[str, Any] | None:
+        now = time.time()
+        with self._lock:
+            if self._health_cache is not None and (now - self._health_ts) < max_age_sec:
+                return dict(self._health_cache)
+        try:
+            req = urllib.request.Request(f"{self.base_url}/health", method="GET")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            with self._lock:
+                self._health_cache = data
+                self._health_ts = now
+            return data
+        except Exception:
+            with self._lock:
+                self._health_cache = None
+                self._health_ts = now
+            return None
+
+    def get_status(self, timeout: float = 1.5) -> dict[str, Any] | None:
+        try:
+            req = urllib.request.Request(f"{self.base_url}/status", method="GET")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return None
+
+    def is_available(self) -> bool:
+        h = self.get_health(max_age_sec=4.0, timeout=0.4)
+        return bool(h and h.get("ok") and int(h.get("total_max_threads", 0)) > 0)
+
+    def total_threads(self) -> int:
+        h = self.get_health(max_age_sec=3.0, timeout=0.5)
+        if not h or not h.get("ok"):
+            return 0
+        return max(0, int(h.get("total_max_threads", 0)))
+
+    def run_one(self, inp: dict[str, Any], job: MarkerJob, inp_str: str | None = None) -> MarkerResult:
+        payload = json.dumps({
+            "job_key": job.job_key,
+            "input": inp,
+            "ratio": job.ratio,
+            "mode": job.mode,
+            "time_sec": job.time_sec,
+            "threads": max(1, int(job.threads)),
+            "seed": job.seed,
+            "piece_angles": job.piece_angles,
+            "locked": job.locked,
+            "stitch_blocks": job.stitch_blocks,
+            "stale_sec": job.stale_sec,
+        }, separators=(",", ":")).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/dispatch",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        timeout = max(45.0, job.time_sec * 3.5 + 35.0)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return MarkerResult(
+                job_key=job.job_key,
+                ratio=dict(job.ratio),
+                placements=data["placements"],
+                length_mm=float(data["length_mm"]),
+                util_pct=float(data["util_pct"]),
+                piece_area_mm2=float(data["piece_area_mm2"]),
+                sparrow_len_mm=float(data["sparrow_len_mm"]),
+                squeezed_mm=float(data["squeezed_mm"]),
+                max_viol_mm=float(data["max_viol_mm"]),
+                sec=float(data["sec"]),
+                worker=str(data.get("worker") or self.base_url),
+            )
+        except Exception:
+            s = inp_str if inp_str is not None else json.dumps(inp, separators=(",", ":"))
+            return run_finals_nest_local(s, job, self.local_fallback.bin_path)
+
+    def run_batch(self, inp: dict[str, Any], jobs: list[MarkerJob]) -> list[MarkerResult]:
+        if not jobs:
+            return []
+        inp_str = json.dumps(inp, separators=(",", ":"))
+        tot_th = self.total_threads()
+        avg_th = max(1, int(jobs[0].threads or 1))
+        conc = max(1, min(len(jobs), max(4, tot_th // avg_th)))
+        out: list[MarkerResult] = []
+        with ThreadPoolExecutor(max_workers=conc) as ex:
+            futs = [ex.submit(self.run_one, inp, j, inp_str) for j in jobs]
+            for fut in as_completed(futs):
+                out.append(fut.result())
+        return out

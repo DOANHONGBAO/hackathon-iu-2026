@@ -28,6 +28,8 @@ from backend.spade_engine import (
     get_active_engine_name,
     get_cluster_workers,
     get_cpu_count,
+    get_orchestrator_status,
+    get_orchestrator_url,
     renest_with_locked,
 )
 from backend.validator import (
@@ -117,18 +119,34 @@ def _prune_old_jobs() -> None:
 def api_health() -> dict[str, Any]:
     with _JOBS_LOCK:
         running_jobs = sum(1 for j in _JOBS.values() if j.get("status") == "running")
+    orch_status = get_orchestrator_status()
     return {
         "status": "ok",
-        "version": "2.1.0-hybrid",
+        "version": "2.2.0-orchestrated",
         "cpu_count": get_cpu_count(),
         "spade_binary_ready": SPADE_STRIP_BIN.is_file(),
         "finals_nest_ready": FINALS_NEST_BIN.is_file(),
         "engine": get_active_engine_name(),
         "cluster_workers": get_cluster_workers(),
+        "orchestrator_url": get_orchestrator_url(),
+        "orchestrator": orch_status,
         "running_jobs": running_jobs,
         "direction_modes": DIRECTION_LABELS_VI,
         "team": _load_team_config(),
     }
+
+
+@app.get("/api/cluster/status")
+def api_cluster_status() -> dict[str, Any]:
+    st = get_orchestrator_status()
+    if st is None:
+        return {
+            "ok": False,
+            "connected": False,
+            "orchestrator_url": get_orchestrator_url(),
+            "message": "Orchestrator chưa bật — đang chạy chế độ local fallback.",
+        }
+    return {"connected": True, **st}
 
 
 @app.get("/api/team-config")

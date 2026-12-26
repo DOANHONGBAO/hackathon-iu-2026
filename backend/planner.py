@@ -29,6 +29,7 @@ from backend.spade_engine import (
     get_cached_marker,
     get_cluster_workers,
     get_cpu_count,
+    get_orchestrator_client,
     nest_markers_batch,
     nest_one_marker_direct,
     nest_single_marker,
@@ -401,6 +402,8 @@ def run_cut_order_plan(
     polish_time_sec: float = 3.0,
     piece_angles: dict[str, int] | None = None,
     progress_cb: Callable[[str, int, str], None] | None = None,
+    seed_base: int | None = None,
+    continue_search: bool = False,
 ) -> dict[str, Any]:
     """Execute the full 3-Phase Cut Order Planning Engine and return 3 validated plans."""
     t_start = time.perf_counter()
@@ -530,14 +533,18 @@ def run_cut_order_plan(
     pattern_hash = compute_pattern_hash(inp)
     inp_str = json.dumps(inp, separators=(",", ":"))
     cpu = get_cpu_count()
-    worker_urls = get_cluster_workers()
+    orch_client = get_orchestrator_client()
     cluster_ex: HttpClusterExecutor | None = None
-    total_slots = cpu
-    if worker_urls:
-        local_ex = LocalExecutor(bin_path=str(FINALS_NEST_BIN), max_concurrent=cpu, threads_per_job=1)
-        cluster_ex = HttpClusterExecutor(worker_urls, local_fallback=local_ex, include_local=True)
-        remote_slots = sum(cluster_ex._cap.values())
-        total_slots = max(cpu, cpu + remote_slots)
+    if orch_client is not None:
+        total_slots = max(1, orch_client.total_threads())
+    else:
+        worker_urls = get_cluster_workers()
+        total_slots = cpu
+        if worker_urls:
+            local_ex = LocalExecutor(bin_path=str(FINALS_NEST_BIN), max_concurrent=cpu, threads_per_job=1)
+            cluster_ex = HttpClusterExecutor(worker_urls, local_fallback=local_ex, include_local=True)
+            remote_slots = sum(cluster_ex._cap.values())
+            total_slots = max(cpu, cpu + remote_slots)
 
     pool_best: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
     runs_count: dict[tuple[tuple[str, int], ...], int] = {}
@@ -562,13 +569,17 @@ def run_cut_order_plan(
                 pool_best[rt] = hit
                 runs_count[rt] = 1
 
+    # Dynamic seed_base prevents repeated/distributed runs from replaying identical trajectories
+    seed_eff = int(seed_base) if seed_base is not None else (int(time.time() * 1000) % 100000)
+
     # Compute barrier-free Stage 1 wall-clock budget:
     # - Fast unit tests (fast<0.5, polish<1.2): only run uncached init_queue (~0.5s)
-    # - Fast preset (0.85/3.0): ~7-12s async LP exploration + ~5s polish
-    # - Deep preset (1.8/8.0): ~19-24s async LP exploration (65-90 runs on 16T!) + ~10s polish
+    # - Cached pool with enough LP-discovered mixes & continue_search=False: instant MILP re-plan
+    # - Otherwise: run barrier-free async LP-pricing loop from cached/fresh pool!
     all_cached = len(init_queue) == 0 and cached_init_hits == len(init_rts)
+    pool_already_rich = all_cached and (len(pool_best) >= len(init_rts) + (0 if D == 1 else 8))
     enable_lp_loop = (
-        not all_cached
+        (continue_search or not pool_already_rich)
         and effective_max_sets >= 2
         and not (fast_time_sec < 0.5 and polish_time_sec < 1.2)
     )
@@ -695,12 +706,13 @@ def run_cut_order_plan(
                         direction_mode,
                         t_job,
                         1,
-                        1000 + seed_seq * 17,
+                        seed_eff + 1000 + seed_seq * 17,
                         piece_angles,
                         st_blocks,
                         "fast",
                         True,
                         cluster_ex,
+                        orch_client,
                     )
                     active_futs[fut] = rt
 
@@ -742,6 +754,45 @@ def run_cut_order_plan(
                 f"Không thể lập kế hoạch với chiều dài bàn cắt {max_table_length:g} mm: "
                 f"chỉ riêng 1 bộ cỡ {sz} đã dài tối thiểu {single_L:.1f} mm."
             )
+
+    # LP-price pre-MILP filter (`keep=50`): when pool grows large (>50 mixes), retain all 1-set
+    # feasibility mixes + top-scoring reduced-cost mixes so HiGHS MILP solves in <0.05s!
+    if len(valid_rt_list) > 50:
+        lp_filt = linprog(
+            np.array(valid_lengths, dtype=np.float64),
+            A_eq=np.array(valid_vecs, dtype=np.float64).T,
+            b_eq=np.array(ord_vec, dtype=np.float64),
+            method="highs",
+        )
+        if lp_filt.status == 0 and lp_filt.eqlin is not None and lp_filt.eqlin.marginals is not None:
+            pr = np.asarray(lp_filt.eqlin.marginals, dtype=np.float64)
+            if float(np.sum(pr)) < 0.0:
+                pr = -pr
+            ratios_lp = [
+                valid_lengths[i] / max(float(np.dot(pr, valid_vecs[i])), 1e-9)
+                for i in range(len(valid_rt_list))
+            ]
+            keep_set: list[int] = []
+            # 1. Always keep all 1-set mixes (exact-order feasibility guarantee)
+            for i in range(len(valid_rt_list)):
+                if sum(valid_vecs[i]) == 1:
+                    keep_set.append(i)
+            # 2. Keep top 4 full-size-coverage mixes (supports Plan 3 Minimal Markers)
+            full_idxs = sorted(
+                (i for i in range(len(valid_rt_list)) if i not in keep_set and all(x > 0 for x in valid_vecs[i])),
+                key=lambda i: ratios_lp[i],
+            )
+            keep_set.extend(full_idxs[:4])
+            # 3. Fill remaining slots up to 50 strictly by best LP reduced-cost ratio!
+            seen_k = set(keep_set)
+            rest_idxs = sorted(
+                (i for i in range(len(valid_rt_list)) if i not in seen_k),
+                key=lambda i: ratios_lp[i],
+            )
+            keep_set.extend(rest_idxs[: max(0, 50 - len(keep_set))])
+            valid_rt_list = [valid_rt_list[i] for i in keep_set]
+            valid_vecs = [valid_vecs[i] for i in keep_set]
+            valid_lengths = [valid_lengths[i] for i in keep_set]
 
     # ------------------------------------------------------------------
     # PHASE B2: MILP Optimization for 3 Distinct Cutting Plan Strategies
@@ -980,21 +1031,25 @@ def run_cut_order_plan(
                         stitch_src = [pool_best[a_rt]["placements"], pool_best[b_rt]["placements"]]
         stitch_map[rt] = stitch_src
 
-    # Always allocate >= 2 threads/job when cpu >= 4 so finals-nest activates Hybrid Warm-Start
-    # (even threads) + Fresh LBF (odd threads) AND utilizes 100% of CPU cores!
-    cpu = get_cpu_count()
+    # Always allocate >= 2 threads/job when effective cluster/local threads >= 4 so finals-nest
+    # activates Hybrid Warm-Start (even threads) + Fresh LBF (odd threads) at 100% cluster utilization!
+    eff_threads = orch_client.total_threads() if orch_client is not None else get_cpu_count()
+    eff_threads = max(1, eff_threads)
     n_win = max(1, len(winning_rts))
-    if cpu >= 4:
+    if eff_threads >= 12:
+        pol_threads_per_job = 4
+        pol_pool_threads = max(1, min(n_win, eff_threads // 4))
+    elif eff_threads >= 4:
         if n_win == 1:
-            pol_threads_per_job = min(4, cpu)
+            pol_threads_per_job = min(4, eff_threads)
         elif n_win == 2:
-            pol_threads_per_job = min(4, max(2, cpu // 2))
+            pol_threads_per_job = min(4, max(2, eff_threads // 2))
         else:
-            pol_threads_per_job = min(4, max(2, cpu // min(n_win, 3)))
-        pol_pool_threads = max(1, cpu // pol_threads_per_job)
+            pol_threads_per_job = min(4, max(2, eff_threads // min(n_win, 3)))
+        pol_pool_threads = max(1, eff_threads // pol_threads_per_job)
     else:
         pol_threads_per_job = 1
-        pol_pool_threads = max(1, min(n_win, cpu))
+        pol_pool_threads = max(1, min(n_win, eff_threads))
 
     _emit(
         "phase_c",
@@ -1013,7 +1068,7 @@ def run_cut_order_plan(
         pool_threads=pol_pool_threads,
         piece_angles=piece_angles,
         stitch_map=stitch_map or None,
-        seed_offset=500,
+        seed_offset=seed_eff + 500,
     )
 
     # Keep strictly better valid layout between pool_best & polish (and merge for post-polish MILP!)

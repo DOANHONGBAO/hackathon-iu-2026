@@ -28,7 +28,13 @@ from backend.validator import (
     sort_sizes,
     validate_marker_placements,
 )
-from executor import HttpClusterExecutor, LocalExecutor, MarkerJob, run_finals_nest_local
+from executor import (
+    HttpClusterExecutor,
+    LocalExecutor,
+    MarkerJob,
+    OrchestratorClient,
+    run_finals_nest_local,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FINALS_NEST_BIN = REPO_ROOT / "solver" / "target" / "release" / (
@@ -43,10 +49,47 @@ CACHE_DIR = REPO_ROOT / ".spade_cache"
 
 _MEM_CACHE: dict[str, dict[str, Any]] = {}
 _CACHE_LOCK = threading.Lock()
+_ORCH_LOCK = threading.Lock()
+_ORCH_CLIENTS: dict[str, OrchestratorClient] = {}
 
 
 def get_cpu_count() -> int:
     return max(1, os.cpu_count() or 1)
+
+
+def get_orchestrator_url() -> str | None:
+    raw = os.environ.get("SPADE_ORCHESTRATOR", "http://127.0.0.1:8700").strip()
+    if not raw or raw.lower() in ("0", "off", "false", "none", "disabled"):
+        return None
+    return raw.rstrip("/")
+
+
+def get_orchestrator_client() -> OrchestratorClient | None:
+    """Return an active OrchestratorClient if the Orchestrator service is online and
+    has >=1 healthy worker thread; otherwise return None for seamless local fallback."""
+    url = get_orchestrator_url()
+    if not url:
+        return None
+    with _ORCH_LOCK:
+        client = _ORCH_CLIENTS.get(url)
+        if client is None:
+            local_fb = LocalExecutor(bin_path=str(FINALS_NEST_BIN), max_concurrent=get_cpu_count(), threads_per_job=1)
+            client = OrchestratorClient(url, local_fallback=local_fb)
+            _ORCH_CLIENTS[url] = client
+    return client if client.is_available() else None
+
+
+def get_orchestrator_status() -> dict[str, Any] | None:
+    url = get_orchestrator_url()
+    if not url:
+        return None
+    with _ORCH_LOCK:
+        client = _ORCH_CLIENTS.get(url)
+        if client is None:
+            local_fb = LocalExecutor(bin_path=str(FINALS_NEST_BIN), max_concurrent=get_cpu_count(), threads_per_job=1)
+            client = OrchestratorClient(url, local_fallback=local_fb)
+            _ORCH_CLIENTS[url] = client
+    return client.get_status(timeout=1.0)
 
 
 def get_cluster_workers() -> list[str]:
@@ -58,8 +101,12 @@ def get_cluster_workers() -> list[str]:
 
 def get_active_engine_name() -> str:
     if FINALS_NEST_BIN.is_file():
-        workers = get_cluster_workers()
+        orch = get_orchestrator_client()
         base = "finals-nest (AVX2 SIMD + NFP180 + FastLBF + LP2)"
+        if orch is not None:
+            h = orch.get_health(max_age_sec=3.0) or {}
+            return f"{base} + Orchestrator({h.get('online_nodes', 0)} nodes / {h.get('total_max_threads', 0)}T)"
+        workers = get_cluster_workers()
         return f"{base} + Cluster({len(workers)} nodes)" if workers else base
     if SPADE_STRIP_LEGACY_BIN.is_file():
         return "spade_strip (legacy fallback)"
@@ -373,10 +420,11 @@ def nest_one_marker_direct(
     quality: str = "fast",
     use_cache: bool = True,
     cluster_ex: HttpClusterExecutor | None = None,
+    orch_client: OrchestratorClient | None = None,
 ) -> dict[str, Any]:
     """Thread-safe single-marker invocation for barrier-free async LP-pricing loops.
 
-    Calls `finals-nest` directly (or dispatches via `cluster_ex` if `SPADE_WORKERS` is active),
+    Dispatches via Orchestrator (preferred) -> legacy `SPADE_WORKERS` -> local `finals-nest`,
     validates strictly through `backend/validator.py` (eps = 0.01 mm), and updates cache if shorter.
     """
     rt = ratio_to_tuple(ratio)
@@ -398,7 +446,9 @@ def nest_one_marker_direct(
 
     mres = None
     try:
-        if cluster_ex is not None:
+        if orch_client is not None:
+            mres = orch_client.run_one(inp, job, inp_str=inp_str)
+        elif cluster_ex is not None:
             res_list = cluster_ex.run_batch(inp, [job])
             mres = res_list[0] if res_list else None
         else:
@@ -427,9 +477,13 @@ def _run_jobs_via_finals_nest(
     pool_threads: int,
     threads_per_job: int,
 ) -> dict[str, Any]:
-    """Execute MarkerJob batch using `finals-nest` locally or across Tailscale workers."""
+    """Execute MarkerJob batch via Orchestrator (preferred) -> SPADE_WORKERS -> local `finals-nest`."""
     if not jobs:
         return {}
+    orch = get_orchestrator_client()
+    if orch is not None:
+        return {res.job_key: res for res in orch.run_batch(inp, jobs)}
+
     bin_path = str(FINALS_NEST_BIN)
     local_ex = LocalExecutor(
         bin_path=bin_path,
@@ -654,7 +708,11 @@ def renest_with_locked(
     )
     inp_str = json.dumps(inp, separators=(",", ":"))
     try:
-        mres = run_finals_nest_local(inp_str, job, bin_path=str(FINALS_NEST_BIN))
+        orch = get_orchestrator_client()
+        if orch is not None:
+            mres = orch.run_one(inp, job, inp_str=inp_str)
+        else:
+            mres = run_finals_nest_local(inp_str, job, bin_path=str(FINALS_NEST_BIN))
         raw_pls = mres.placements
     except Exception:
         # Fallback: preserve locked pieces + deterministic shelf for unlocked

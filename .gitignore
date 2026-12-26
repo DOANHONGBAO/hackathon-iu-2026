@@ -7,3 +7,6 @@ bench_cop_out/
 .DS_Store
 .spade_cache/
 .pytest_cache/
+
+.cluster_logs/
+reports/super_bench/
