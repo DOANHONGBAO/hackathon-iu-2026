@@ -1,27 +1,27 @@
 //! IT Hackathon 2026 Finals — 0°/180° Strip-Packing Marker Solver (`finals-nest`).
 //!
 //! Combines our vendored AVX2 SIMD Sparrow GLS separator + 2-angle lazy NFP tables
-//! (`nfp45` extended to 256 types) + adaptive fast-shrink / Swap+LNS exploration +
-//! exact-polygon 2-DOF banded Cholesky LP compaction (`lp2`) with zero knife gap.
+//! (`nfp45` extended to 256 types) + Fast LBF + Bottom-Up Seam-Zipping (`--stitch`) +
+//! adaptive Swap/LNS exploration + exact-polygon 2-DOF banded Cholesky LP compaction (`lp2`)
+//! with zero required knife gap and optional stagnation early-stop (`--stale-sec`).
 mod lp2;
 mod model;
 
 use anyhow::{Context, Result};
 use jagua_rs::entities::PItemKey;
 use jagua_rs::geometry::DTransformation;
-use jagua_rs::probs::spp::entities::{SPPlacement, SPSolution};
+use jagua_rs::probs::spp::entities::{SPPlacement, SPProblem, SPSolution};
 use jagua_rs::Instant;
 use lp2::{max_violation, squeeze_exact, ExactPiece};
-use model::{LockedInput, MarkerTask, OrientMode, RawInput, SolveTelemetry, PAD_CD};
+use model::{LockedInput, MarkerTask, OrientMode, RawInput, SolveTelemetry, StitchBlock, VariantPlan, PAD_CD};
 use rand::rngs::Xoshiro256PlusPlus;
 use rand::{RngExt, SeedableRng};
 use rand_distr::{Distribution, Normal};
 use sparrow::config::DEFAULT_SPARROW_CONFIG;
-use sparrow::consts::LBF_SAMPLE_CONFIG;
 use sparrow::optimizer::explore::disrupt_solution;
 use sparrow::optimizer::lbf::LBFBuilder;
 use sparrow::optimizer::separator::Separator;
-use sparrow::sample::search::search_item;
+use sparrow::sample::search::{search_item, SampleConfig};
 use sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible;
 use sparrow::util::listener::DummySolListener;
 use sparrow::util::terminator::Terminator;
@@ -76,7 +76,6 @@ fn lns_disrupt(task: &MarkerTask, sep: &mut Separator) {
         let dt = convert_sample_to_closest_feasible(raw_dt, item);
         pks.push(sep.move_item(k, dt));
     }
-    // Largest convex hull first
     pks.sort_by(|a, b| {
         let fa = sep.prob.layout().placed_items()[*a].item().area();
         let fb = sep.prob.layout().placed_items()[*b].item().area();
@@ -105,22 +104,29 @@ struct WorkerResult {
 
 fn run_single_worker(
     task: &MarkerTask,
+    stitch_blocks: Option<&[StitchBlock]>,
+    allow_stitch_flip: bool,
     worker_id: usize,
     seed: u64,
     budget_sec: f32,
+    stale_sec: Option<f32>,
 ) -> Result<WorkerResult> {
     let t0 = Instant::now();
-    let plan = task.variant_plan(worker_id);
+    let has_locked = !task.locked.is_empty();
+    let use_stitch = stitch_blocks.is_some() && !has_locked;
 
-    // Reserve 12% of time (clamped 0.25s..2.0s) for exact-polygon 2-DOF LP2 compaction
-    let lp_reserve = (budget_sec * 0.12).clamp(0.25, 2.0).min(budget_sec * 0.35);
+    // Reserve time for exact-polygon 2-DOF LP2 compaction (larger markers get up to 2.5s)
+    let lp_reserve = if task.total_pieces >= 160 {
+        (budget_sec * 0.16).clamp(0.4, 2.5).min(budget_sec * 0.35)
+    } else {
+        (budget_sec * 0.12).clamp(0.25, 1.8).min(budget_sec * 0.35)
+    };
     let search_budget = (budget_sec - lp_reserve).max(0.05);
     let expl_end = t0 + Duration::from_secs_f32(search_budget * 0.78);
     let cmpr_end = t0 + Duration::from_secs_f32(search_budget);
     let total_end = t0 + Duration::from_secs_f32(budget_sec);
 
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-    let has_locked = !task.locked.is_empty();
     let min_locked_x = task.locked.iter()
         .map(|lk| {
             let p = ExactPiece { shape_id: lk.shape_id, rot180: lk.rot180, t: lk.t, locked: true };
@@ -128,30 +134,63 @@ fn run_single_worker(
         })
         .fold(0.0f64, f64::max) as f32;
 
-    // Initial generous strip width estimate (~1.55x theoretical area lower bound)
     let area_lb = (task.total_piece_area / task.w_fabric) as f32;
-    let init_w = (area_lb * 1.55).max(min_locked_x + 50.0).max(500.0);
+    let width_lb = area_lb.max(min_locked_x);
 
-    // Stage 1: LBF construction (placing locked pieces first so unlocked pieces build around them!)
-    let mut lbf = LBFBuilder::new(task.sp_instance(&plan, init_w), Xoshiro256PlusPlus::seed_from_u64(rng.random()), LBF_SAMPLE_CONFIG)?;
-    let mut locked_pks: Vec<PItemKey> = Vec::with_capacity(task.locked.len());
-    for lk in &task.locked {
-        let pk = lbf.prob.place_item(SPPlacement {
-            item_idx: lk.marker_item_idx,
-            d_transf: lk.d_transf,
-        });
-        locked_pks.push(pk);
-    }
-    let lbf = lbf.construct()?;
-    let mut prob = lbf.prob;
-    if has_locked && prob.strip_width() < min_locked_x {
-        let _ = prob.change_strip_width(min_locked_x + 1.0);
+    // Build initial problem either via Seam-Zipping `--stitch` (0.0s LBF!) or Fast LBF!
+    let plan: VariantPlan;
+    let mut prob: SPProblem;
+    let mut locked_pks: Vec<PItemKey> = vec![];
+    let mut seam_xs: Vec<f32> = vec![];
+    // Guaranteed exact floor from stitched sub-blocks so stitch NEVER degrades below L(A) + L(B)!
+    let mut stitch_floor: Option<(Vec<ExactPiece>, Vec<usize>, f64)> = None;
+
+    if use_stitch {
+        let blks = stitch_blocks.unwrap();
+        let (vp, jagua_pls, ex_pcs, ex_sids, init_w, seams) =
+            task.build_stitched_start(blks, worker_id, allow_stitch_flip);
+        let floor_len = ex_pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[2]).fold(0.0f64, f64::max);
+        let floor_viol = max_violation(&task.exact_shapes, &ex_pcs, task.w_fabric, floor_len, 0.0);
+        if floor_viol < 5e-3 {
+            stitch_floor = Some((ex_pcs, ex_sids, floor_len));
+        }
+        plan = vp;
+        seam_xs = seams;
+        prob = SPProblem::new(task.sp_instance(&plan, init_w))?;
+        for (item_idx, d_transf) in jagua_pls {
+            prob.place_item(SPPlacement { item_idx, d_transf });
+        }
+    } else {
+        plan = task.variant_plan(worker_id);
+        let init_w = (area_lb * 1.55).max(min_locked_x + 50.0).max(500.0);
+        // Fast LBF: 10x faster startup on big markers (100 samples + 1 coord descent instead of 1000 + 3!)
+        let lbf_cfg = if task.total_pieces <= 45 {
+            SampleConfig { n_container_samples: 250, n_focussed_samples: 0, n_coord_descents: 2 }
+        } else {
+            SampleConfig { n_container_samples: 100, n_focussed_samples: 0, n_coord_descents: 1 }
+        };
+        let mut lbf = LBFBuilder::new(
+            task.sp_instance(&plan, init_w),
+            Xoshiro256PlusPlus::seed_from_u64(rng.random()),
+            lbf_cfg,
+        )?;
+        for lk in &task.locked {
+            let pk = lbf.prob.place_item(SPPlacement {
+                item_idx: lk.marker_item_idx,
+                d_transf: lk.d_transf,
+            });
+            locked_pks.push(pk);
+        }
+        let lbf = lbf.construct()?;
+        prob = lbf.prob;
+        if has_locked && prob.strip_width() < min_locked_x {
+            let _ = prob.change_strip_width(min_locked_x + 1.0);
+        }
     }
 
     let mut cfg = DEFAULT_SPARROW_CONFIG.expl_cfg;
     cfg.separator_config.n_workers = 1;
     cfg.separator_config.log_level = log::Level::Error;
-    // Tighter iter limits on short budgets so exploration completes many shrink/disrupt cycles
     if search_budget < 8.0 {
         cfg.separator_config.iter_no_imprv_limit = 90;
         cfg.separator_config.strike_limit = 2;
@@ -166,52 +205,99 @@ fn run_single_worker(
     }
 
     let mut listener = DummySolListener;
-    let mut best_sol: SPSolution = sep.prob.save();
-    let mut best_width = best_sol.strip_width();
-    let width_lb = area_lb.max(min_locked_x);
+    let expl_term = DeadlineTerm { end: expl_end };
 
-    // Stage 2: Adaptive Fast-Shrink + Sparrow GLS Exploration + Swap/LNS hybrid
-    let mut step = 0.015f32; // start with brisk 1.5% shrinks, halve on first failure down to 0.1%
+    // For stitched starts, resolve any tiny residual CD grazing loss quickly before shrinking
+    if use_stitch && sep.ct.get_total_loss() > 0.0 {
+        let init_sep_dl = Instant::now() + Duration::from_secs_f32((search_budget * 0.15).min(1.5));
+        let init_term = DeadlineTerm { end: init_sep_dl.min(expl_end) };
+        let (s0, ct0) = sep.separate(&init_term, &mut listener);
+        if ct0.get_total_loss() == 0.0 {
+            sep.rollback(&s0, Some(&ct0));
+        } else {
+            // Try a tiny right-wall pad and separate
+            let cur_w = sep.prob.strip_width();
+            let _ = sep.change_strip_width(cur_w * 1.008, Some(cur_w));
+            let (s1, ct1) = sep.separate(&init_term, &mut listener);
+            if ct1.get_total_loss() == 0.0 {
+                sep.rollback(&s1, Some(&ct1));
+            }
+        }
+    }
+
+    let mut best_sol: SPSolution = sep.prob.save();
+    let mut best_feasible = sep.ct.get_total_loss() == 0.0;
+    let mut best_width = best_sol.strip_width();
+    let mut last_improv = Instant::now();
+
+    // Stage 2: Seam-Targeted + Adaptive Shrink + Sparrow GLS Exploration + Swap/LNS hybrid
+    let mut step = if use_stitch { 0.008f32 } else { 0.015f32 };
     let mut current_width = best_width;
     let mut infeas_pool: Vec<(SPSolution, f32)> = vec![];
     let mut fail_streak = 0usize;
-    let expl_term = DeadlineTerm { end: expl_end };
+    let mut seam_step_idx = 0usize;
 
-    // Immediately try first shrink from LBF
+    let pick_split = |seam_xs: &mut [f32], seam_idx: &mut usize, cur_w: f32, next_w: f32, has_locked: bool| -> Option<f32> {
+        if has_locked {
+            return Some(cur_w);
+        }
+        // First 10 shrink steps target the internal seam(s) directly so A & B zip together cleanly!
+        if !seam_xs.is_empty() && *seam_idx < 10 {
+            let k = *seam_idx % seam_xs.len();
+            let sx = seam_xs[k].clamp(cur_w * 0.1, cur_w * 0.9);
+            let delta = cur_w - next_w;
+            for x in seam_xs.iter_mut().skip(k + 1) {
+                *x = (*x - delta).max(0.0);
+            }
+            seam_xs[k] = (seam_xs[k] - 0.5 * delta).max(0.0);
+            *seam_idx += 1;
+            return Some(sx);
+        }
+        None
+    };
+
+    // Immediately try first shrink
     let first_next = (current_width * (1.0 - step)).max(width_lb);
-    if first_next < current_width && Instant::now() < expl_end {
-        let split = if has_locked { Some(current_width) } else { None };
+    if best_feasible && first_next < current_width && Instant::now() < expl_end {
+        let split = pick_split(&mut seam_xs, &mut seam_step_idx, current_width, first_next, has_locked);
         if sep.change_strip_width(first_next, split).is_ok() {
             current_width = first_next;
         }
     }
 
     while !expl_term.kill() {
+        if let Some(st) = stale_sec {
+            if best_feasible && last_improv.elapsed().as_secs_f32() >= st && fail_streak >= 6 {
+                break;
+            }
+        }
         let (cand_sol, ct_snap) = sep.separate(&expl_term, &mut listener);
         let loss = ct_snap.get_total_loss();
         if loss == 0.0 {
-            if current_width < best_width {
+            if !best_feasible || current_width < best_width - 1e-3 {
+                best_feasible = true;
                 best_width = current_width;
                 best_sol = cand_sol;
+                last_improv = Instant::now();
             }
             infeas_pool.clear();
             fail_streak = 0;
             let next_w = (current_width * (1.0 - step)).max(width_lb);
             if next_w >= current_width - 1e-3 { break; }
-            let split = if has_locked { Some(current_width) } else { None };
+            let split = pick_split(&mut seam_xs, &mut seam_step_idx, current_width, next_w, has_locked);
             if sep.change_strip_width(next_w, split).is_err() { break; }
             current_width = next_w;
         } else {
             fail_streak += 1;
-            // During fast coarse warm-up, halve step immediately on first failure so we don't stall at an overly aggressive jump
-            if step > 0.0012 && fail_streak >= 2 {
+            if step > 0.0012 && fail_streak >= 2 && best_feasible {
                 step = (step * 0.5).max(0.001);
                 infeas_pool.clear();
                 fail_streak = 0;
                 let next_w = (best_width * (1.0 - step)).max(width_lb);
                 if sep.change_strip_width(best_width, if has_locked { Some(best_width) } else { None }).is_ok() {
                     sep.rollback(&best_sol, None);
-                    if next_w < best_width - 1e-3 && sep.change_strip_width(next_w, if has_locked { Some(best_width) } else { None }).is_ok() {
+                    let split = pick_split(&mut seam_xs, &mut seam_step_idx, best_width, next_w, has_locked);
+                    if next_w < best_width - 1e-3 && sep.change_strip_width(next_w, split).is_ok() {
                         current_width = next_w;
                         continue;
                     }
@@ -226,7 +312,6 @@ fn run_single_worker(
             let idx = (s * infeas_pool.len() as f32) as usize;
             let chosen = infeas_pool[idx].0.clone();
             sep.rollback(&chosen, None);
-            // Alternate Sparrow large-item Swap and localized LNS destroy-repair
             if fail_streak % 3 == 0 {
                 lns_disrupt(task, &mut sep);
             } else {
@@ -240,7 +325,13 @@ fn run_single_worker(
     sep.config.iter_no_imprv_limit = if search_budget < 8.0 { 60 } else { 100 };
     sep.config.strike_limit = if search_budget < 8.0 { 3 } else { 4 };
     let mut r_shrink = 0.0025f32;
-    while !cmpr_term.kill() && r_shrink >= 0.0001 {
+    let mut cmpr_improv = Instant::now();
+    while best_feasible && !cmpr_term.kill() && r_shrink >= 0.0001 {
+        if let Some(st) = stale_sec {
+            if cmpr_improv.elapsed().as_secs_f32() >= (st * 0.5).max(2.0) {
+                break;
+            }
+        }
         let next_w = best_width * (1.0 - r_shrink);
         if next_w < width_lb || next_w >= best_width - 1e-3 { break; }
         let split_reset = if has_locked { Some(best_width) } else { None };
@@ -256,12 +347,13 @@ fn run_single_worker(
         if ct_snap.get_total_loss() == 0.0 {
             best_width = next_w;
             best_sol = comp_sol;
+            cmpr_improv = Instant::now();
         } else {
             r_shrink *= 0.65;
         }
     }
 
-    // Extract unlocked placements from `best_sol` (excluding locked items if any)
+    // Extract unlocked placements from `best_sol`
     let mut unlocked_pls: Vec<(usize, DTransformation)> = Vec::with_capacity(task.total_pieces);
     let mut locked_remaining: Vec<(usize, DTransformation)> = task.locked.iter().map(|lk| (lk.marker_item_idx, lk.d_transf)).collect();
     for pi in best_sol.layout_snapshot().placed_items().values() {
@@ -283,45 +375,61 @@ fn run_single_worker(
     let raw_len = raw_pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[2]).fold(0.0f64, f64::max);
     let raw_viol = max_violation(&task.exact_shapes, &raw_pcs, task.w_fabric, raw_len, 0.0);
 
-    // Stage 4: Exact-polygon 2-DOF banded Cholesky LP compaction (gap = 0.001 mm, pad = 0.001 mm!)
-    let (sq_pcs, sq_len) = squeeze_exact(
-        &task.exact_shapes,
-        &raw_pcs,
-        task.w_fabric,
-        0.001,
-        0.001,
-        seed.wrapping_add(997),
-        total_end,
-    );
-    let sq_viol = max_violation(&task.exact_shapes, &sq_pcs, task.w_fabric, sq_len, 0.0);
+    // Stage 4: Exact-polygon 2-DOF banded Cholesky LP compaction (gap = 0.001 mm, pad = 0.001 mm)
+    let lp_dl = total_end.max(Instant::now() + Duration::from_millis(250));
+    let (mut best_pcs, mut best_sids, mut best_len, mut best_viol) = if best_feasible && raw_viol < 5e-2 {
+        let (sq_pcs, sq_len) = squeeze_exact(&task.exact_shapes, &raw_pcs, task.w_fabric, 0.001, 0.001, seed.wrapping_add(997), lp_dl);
+        let sq_viol = max_violation(&task.exact_shapes, &sq_pcs, task.w_fabric, sq_len, 0.0);
+        if sq_viol < 2e-3 && (sq_len <= raw_len + 1e-3 || raw_viol >= 2e-3) {
+            (sq_pcs, set_ids.clone(), sq_len, sq_viol)
+        } else if raw_viol < 2e-3 {
+            let mut pcs = raw_pcs;
+            if !has_locked {
+                let min_x = pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[0]).fold(f64::MAX, f64::min);
+                if min_x.is_finite() && min_x > 1e-6 {
+                    for p in &mut pcs { p.t[0] -= min_x; }
+                }
+            }
+            let len = pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[2]).fold(0.0f64, f64::max);
+            (pcs, set_ids.clone(), len, raw_viol)
+        } else {
+            (vec![], vec![], f64::INFINITY, f64::INFINITY)
+        }
+    } else {
+        (vec![], vec![], f64::INFINITY, f64::INFINITY)
+    };
 
-    // Stage 5: Pick the best 100%-verified exact f64 result (< 0.002 mm viol; spec allows 0.01 mm)
-    if sq_viol < 2e-3 && (sq_len <= raw_len + 1e-3 || raw_viol >= 2e-3) {
-        return Ok(WorkerResult {
-            pcs: sq_pcs,
-            set_ids,
-            length_mm: sq_len,
-            sparrow_len_mm: raw_len,
-            max_viol_mm: sq_viol,
-        });
-    }
-    if raw_viol < 2e-3 {
-        let mut pcs = raw_pcs;
-        if !has_locked {
-            let min_x = pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[0]).fold(f64::MAX, f64::min);
-            if min_x.is_finite() && min_x > 1e-6 {
-                for p in &mut pcs { p.t[0] -= min_x; }
+    // Monotonicity guarantee for `--stitch`: also check LP2 directly on the stitched floor!
+    if let Some((fl_pcs, fl_sids, fl_len)) = stitch_floor {
+        let fl_dl = Instant::now() + Duration::from_millis(800);
+        let (sq_fl, sq_fl_len) = squeeze_exact(&task.exact_shapes, &fl_pcs, task.w_fabric, 0.001, 0.001, seed.wrapping_add(1337), fl_dl);
+        let sq_fl_viol = max_violation(&task.exact_shapes, &sq_fl, task.w_fabric, sq_fl_len, 0.0);
+        if sq_fl_viol < 2e-3 && sq_fl_len < best_len {
+            best_pcs = sq_fl;
+            best_sids = fl_sids;
+            best_len = sq_fl_len;
+            best_viol = sq_fl_viol;
+        } else if fl_len < best_len {
+            let fl_viol = max_violation(&task.exact_shapes, &fl_pcs, task.w_fabric, fl_len, 0.0);
+            if fl_viol < 2e-3 {
+                best_pcs = fl_pcs;
+                best_sids = fl_sids;
+                best_len = fl_len;
+                best_viol = fl_viol;
             }
         }
-        let len = pcs.iter().map(|p| p.world_bb(&task.exact_shapes)[2]).fold(0.0f64, f64::max);
+    }
+
+    if best_viol < 2e-3 && !best_pcs.is_empty() {
         return Ok(WorkerResult {
-            pcs,
-            set_ids,
-            length_mm: len,
-            sparrow_len_mm: raw_len,
-            max_viol_mm: raw_viol,
+            pcs: best_pcs,
+            set_ids: best_sids,
+            length_mm: best_len,
+            sparrow_len_mm: raw_len.min(best_len + 1e9),
+            max_viol_mm: best_viol,
         });
     }
+
     // Ultra-safe fallback: exact f64 shelf packer
     let (sh_pcs, sh_sids, sh_len) = task.exact_shelves(&plan);
     let sh_viol = max_violation(&task.exact_shapes, &sh_pcs, task.w_fabric, sh_len, 0.0);
@@ -336,13 +444,15 @@ fn run_single_worker(
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    anyhow::ensure!(args.len() >= 2, "usage: finals-nest <input.json> --ratio '{{\"S\":1}}' [--mode free_180|set_one_way|all_one_way] [--time 10] [--threads 4] [--seed 1] [--marker-id 1] [--spreads '[1]'] [--piece-angles '{{}}'] [--locked locked.json] [--out out.json]");
+    anyhow::ensure!(
+        args.len() >= 2,
+        "usage: finals-nest <input.json> --ratio '{{\"S\":1}}' [--mode free_180|set_one_way|all_one_way] [--time 10] [--stale-sec 4] [--threads 4] [--seed 1] [--marker-id 1] [--spreads '[1]'] [--piece-angles '{{}}'] [--locked locked.json] [--stitch a.json,b.json] [--out out.json]"
+    );
     let get = |k: &str| -> Option<String> {
         args.iter().position(|x| x == k).and_then(|i| args.get(i + 1)).cloned()
     };
 
     let t0 = Instant::now();
-    // Enable AVX2 SIMD fast evaluator + opt fast paths
     #[cfg(feature = "simd")]
     sparrow::eval::fast::ON.store(true, Ordering::Relaxed);
     sparrow::sample::QUICK.store(true, Ordering::Relaxed);
@@ -352,6 +462,7 @@ fn main() -> Result<()> {
     let raw: RawInput = serde_json::from_str(&std::fs::read_to_string(input_path).with_context(|| format!("reading {input_path}"))?)?;
     let mode = OrientMode::parse(&get("--mode").unwrap_or_else(|| "free_180".into()))?;
     let time_sec: f32 = get("--time").unwrap_or_else(|| "8.0".into()).parse()?;
+    let stale_sec: Option<f32> = get("--stale-sec").and_then(|s| s.parse().ok());
     let threads: usize = get("--threads").unwrap_or_else(|| "4".into()).parse::<usize>()?.max(1);
     let seed: u64 = get("--seed").unwrap_or_else(|| "1".into()).parse()?;
     let marker_id: usize = get("--marker-id").unwrap_or_else(|| "1".into()).parse()?;
@@ -371,11 +482,20 @@ fn main() -> Result<()> {
         Some(p) => serde_json::from_str(&std::fs::read_to_string(&p)?)?,
         None => vec![],
     };
+    let stitch_paths: Vec<String> = match get("--stitch") {
+        Some(s) => s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        None => vec![],
+    };
     let out_path = get("--out");
 
     let task = MarkerTask::build(&raw, &ratio, mode, &piece_angles, &locked_in)?;
+    let stitch_blocks: Option<Vec<StitchBlock>> = if !stitch_paths.is_empty() && locked_in.is_empty() {
+        Some(task.parse_stitch_blocks(&stitch_paths)?)
+    } else {
+        None
+    };
+    let allow_stitch_flip = piece_angles.is_empty();
 
-    // Build shared lazy 2-angle (0°/180°) NFP tables across all threads (supports up to 256 buckets!)
     #[cfg(feature = "simd")]
     if std::env::var("NFP").map_or(true, |v| v != "0") {
         let shapes: Vec<_> = task.marker_items.iter().map(|m| m.item.shape_cd().as_ref()).collect();
@@ -385,13 +505,13 @@ fn main() -> Result<()> {
         }
     }
 
-    // Launch `threads` independent parallel multi-start workers (zero synchronization!)
     let results: Vec<WorkerResult> = std::thread::scope(|s| {
         let task_ref = &task;
+        let sb_ref = stitch_blocks.as_deref();
         let handles: Vec<_> = (0..threads)
             .map(|wid| {
                 let wseed = seed.wrapping_mul(10007).wrapping_add(wid as u64 * 997 + 1);
-                s.spawn(move || run_single_worker(task_ref, wid, wseed, time_sec))
+                s.spawn(move || run_single_worker(task_ref, sb_ref, allow_stitch_flip, wid, wseed, time_sec, stale_sec))
             })
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok().and_then(|r| r.ok())).collect()

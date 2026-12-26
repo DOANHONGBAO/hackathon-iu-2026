@@ -31,6 +31,8 @@ class MarkerJob:
     seed: int = 1
     piece_angles: dict[str, int] | None = None
     locked: list[dict[str, Any]] | None = None
+    stitch_blocks: list[list[dict[str, Any]]] | None = None
+    stale_sec: float | None = None
 
 
 @dataclass
@@ -74,6 +76,16 @@ def run_finals_nest_local(
             with open(lk_p, "w", encoding="utf-8") as f:
                 f.write(json.dumps(job.locked))
             cmd += ["--locked", lk_p]
+        if job.stitch_blocks:
+            sb_paths = []
+            for bi, pls in enumerate(job.stitch_blocks):
+                bp = os.path.join(td, f"blk_{bi}.json")
+                with open(bp, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"placements": pls}, separators=(",", ":")))
+                sb_paths.append(bp)
+            cmd += ["--stitch", ",".join(sb_paths)]
+        if job.stale_sec is not None:
+            cmd += ["--stale-sec", f"{job.stale_sec:.3f}"]
 
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
         telem = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -130,6 +142,8 @@ class LocalExecutor(MarkerExecutor):
                 seed=j.seed,
                 piece_angles=j.piece_angles,
                 locked=j.locked,
+                stitch_blocks=j.stitch_blocks,
+                stale_sec=j.stale_sec,
             )
             return run_finals_nest_local(inp_str, eff, self.bin_path)
 
@@ -205,6 +219,8 @@ class HttpClusterExecutor(MarkerExecutor):
             "seed": job.seed,
             "piece_angles": job.piece_angles,
             "locked": job.locked,
+            "stitch_blocks": job.stitch_blocks,
+            "stale_sec": job.stale_sec,
         }, separators=(",", ":")).encode("utf-8")
         req = urllib.request.Request(
             f"{url}/solve",
@@ -260,6 +276,8 @@ class HttpClusterExecutor(MarkerExecutor):
                     seed=job.seed,
                     piece_angles=job.piece_angles,
                     locked=job.locked,
+                    stitch_blocks=job.stitch_blocks,
+                    stale_sec=job.stale_sec,
                 )
                 return run_finals_nest_local(inp_str, eff, self.local_fallback.bin_path)
 

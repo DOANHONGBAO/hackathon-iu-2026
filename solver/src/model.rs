@@ -68,6 +68,20 @@ pub struct LockedInput {
     pub vertices: Vec<P2>,
 }
 
+/// Official placement JSON container read by `--stitch`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BlockFile {
+    pub placements: Vec<LockedInput>,
+}
+
+/// Parsed sub-block shifted to `min_x == 0`, ready to stitch into a larger marker.
+#[derive(Clone)]
+pub struct StitchBlock {
+    pub len_mm: f64,
+    /// `(local_set_id, shape_id, rot180, t)`
+    pub pieces: Vec<(usize, usize, bool, P2)>,
+}
+
 /// Unique `(size, piece_id)` template in the marker.
 pub struct PieceType {
     pub size: String,
@@ -352,6 +366,163 @@ impl MarkerTask {
             total_piece_area,
             total_pieces,
         })
+    }
+
+    /// Parse sub-block JSON files for `--stitch` seam-zipping warm-start.
+    pub fn parse_stitch_blocks(&self, paths: &[String]) -> Result<Vec<StitchBlock>> {
+        let mut shape_lookup: HashMap<(String, String), usize> = HashMap::new();
+        for (i, sh) in self.shapes.iter().enumerate() {
+            shape_lookup.insert((sh.size.clone(), sh.id.clone()), i);
+        }
+        let mut blocks: Vec<StitchBlock> = Vec::with_capacity(paths.len());
+        let mut total_by_shape: Vec<usize> = vec![0; self.shapes.len()];
+
+        for path in paths {
+            let txt = std::fs::read_to_string(path).with_context(|| format!("reading stitch block {path}"))?;
+            let bf: BlockFile = serde_json::from_str(&txt).with_context(|| format!("parsing stitch block {path}"))?;
+            let mut raw_pcs: Vec<(usize, usize, bool, P2)> = Vec::with_capacity(bf.placements.len());
+            let mut min_x = f64::MAX;
+            let mut max_x = f64::MIN;
+            for pl in &bf.placements {
+                let &sid = shape_lookup.get(&(pl.size.clone(), pl.piece_id.clone()))
+                    .with_context(|| format!("stitch piece {}:{} not in target ratio", pl.size, pl.piece_id))?;
+                let (rot180, t) = fit_rigid_0_or_180(&self.shapes[sid].orig_verts, &pl.vertices, 0.02)
+                    .with_context(|| format!("stitch piece {}:{} invalid 0/180 transform", pl.size, pl.piece_id))?;
+                if self.mode == OrientMode::AllOneWay && rot180 {
+                    bail!("stitch block has 180° piece in all_one_way mode");
+                }
+                let ep = ExactPiece { shape_id: sid, rot180, t, locked: false };
+                let bb = ep.world_bb(&self.exact_shapes);
+                min_x = min_x.min(bb[0]);
+                max_x = max_x.max(bb[2]);
+                total_by_shape[sid] += 1;
+                raw_pcs.push((pl.set_id, sid, rot180, t));
+            }
+            anyhow::ensure!(!raw_pcs.is_empty(), "empty stitch block {path}");
+            let len_mm = (max_x - min_x).max(1.0);
+            for p in &mut raw_pcs {
+                p.3[0] -= min_x;
+            }
+            blocks.push(StitchBlock { len_mm, pieces: raw_pcs });
+        }
+
+        for (sid, sh) in self.shapes.iter().enumerate() {
+            let want = sh.qty_per_set * self.ratio[&sh.size];
+            anyhow::ensure!(
+                total_by_shape[sid] == want,
+                "stitch blocks count mismatch for {}:{}: got {}, want {}",
+                sh.size, sh.id, total_by_shape[sid], want
+            );
+        }
+        Ok(blocks)
+    }
+
+    /// Combine stitched sub-blocks into a concrete `(VariantPlan, jagua_pls, exact_pcs, set_ids, init_w, seam_xs)`
+    /// for a given worker variant (diversifying block order and 180° flips when allowed!).
+    pub fn build_stitched_start(
+        &self,
+        blocks: &[StitchBlock],
+        variant: usize,
+        allow_flip: bool,
+    ) -> (VariantPlan, Vec<(usize, DTransformation)>, Vec<ExactPiece>, Vec<usize>, f32, Vec<f32>) {
+        let nb = blocks.len();
+        let mut order: Vec<usize> = (0..nb).collect();
+        if nb == 2 && (variant % 4 == 3) {
+            order.swap(0, 1);
+        } else if nb > 2 && variant % 2 == 1 {
+            order.reverse();
+        }
+        let flips: Vec<bool> = (0..nb).map(|pos| {
+            if !allow_flip || self.mode == OrientMode::AllOneWay {
+                false
+            } else if nb == 2 {
+                match variant % 4 {
+                    0 => false,       // A + B
+                    1 => pos == 1,    // A + rot180(B)
+                    2 => pos == 0,    // rot180(A) + B
+                    _ => pos == 1,    // B + rot180(A)
+                }
+            } else {
+                (pos + variant) % 2 == 1
+            }
+        }).collect();
+
+        let mut sets: Vec<(usize, String, Option<bool>)> = vec![];
+        let mut demands = vec![0usize; self.marker_items.len()];
+        let mut jagua_pls: Vec<(usize, DTransformation)> = Vec::with_capacity(self.total_pieces);
+        let mut exact_pcs: Vec<ExactPiece> = Vec::with_capacity(self.total_pieces);
+        let mut exact_sids: Vec<usize> = Vec::with_capacity(self.total_pieces);
+        let mut seam_xs: Vec<f32> = vec![];
+
+        let mut x_off = 0.0f64;
+        let mut next_set_id = 1usize;
+        let seam_pad = 0.02f64;
+
+        for (pos, &b_idx) in order.iter().enumerate() {
+            if pos > 0 {
+                seam_xs.push((x_off - PAD_CD) as f32);
+            }
+            let blk = &blocks[b_idx];
+            let flip = flips[pos];
+
+            let mut local_sets: BTreeMap<usize, (String, Option<bool>)> = BTreeMap::new();
+            for &(loc_sid, shape_id, rot180, _) in &blk.pieces {
+                let eff_rot = if flip { !rot180 } else { rot180 };
+                local_sets.entry(loc_sid).or_insert_with(|| {
+                    let sz = self.shapes[shape_id].size.clone();
+                    let ori = match self.mode {
+                        OrientMode::AllOneWay => Some(false),
+                        OrientMode::SetOneWay => Some(eff_rot),
+                        OrientMode::Free180 => None,
+                    };
+                    (sz, ori)
+                });
+            }
+            let mut sid_map: HashMap<usize, (usize, Option<bool>)> = HashMap::new();
+            for (loc_sid, (sz, ori)) in local_sets {
+                let gid = next_set_id;
+                next_set_id += 1;
+                sets.push((gid, sz, ori));
+                sid_map.insert(loc_sid, (gid, ori));
+            }
+
+            for &(loc_sid, shape_id, rot180, t) in &blk.pieces {
+                let eff_rot = if flip { !rot180 } else { rot180 };
+                let eff_t = if flip {
+                    [x_off + (blk.len_mm - t[0]), self.w_fabric - t[1]]
+                } else {
+                    [x_off + t[0], t[1]]
+                };
+                let (gid, set_ori) = sid_map[&loc_sid];
+                let fixed_rot = match self.mode {
+                    OrientMode::AllOneWay => Some(false),
+                    OrientMode::SetOneWay => set_ori,
+                    OrientMode::Free180 => self.marker_items.iter().find(|m| m.shape_id == shape_id).unwrap().fixed_rot180,
+                };
+                let b = self.bucket_lookup[&(shape_id, fixed_rot)];
+                demands[b] += 1;
+                let pre = self.marker_items[b].item.shape_orig().pre_transform.translation();
+                // Slight uniform x-stretch (1.005x) on Jagua initial poses clears tiny CD-shape
+                // inflation grazing inside post-LP2 sub-blocks so Sparrow starts clean and zips seams fast!
+                let x_scale = 1.005f64;
+                let (dx, dy) = if !eff_rot {
+                    (eff_t[0] * x_scale - PAD_CD - pre.0 as f64, eff_t[1] - PAD_CD - pre.1 as f64)
+                } else {
+                    (eff_t[0] * x_scale - PAD_CD + pre.0 as f64, eff_t[1] - PAD_CD + pre.1 as f64)
+                };
+                let rot_rad = if eff_rot { std::f32::consts::PI } else { 0.0 };
+                jagua_pls.push((b, DTransformation::new(rot_rad, (dx as f32, dy as f32))));
+                exact_pcs.push(ExactPiece { shape_id, rot180: eff_rot, t: eff_t, locked: false });
+                exact_sids.push(gid);
+            }
+            x_off += blk.len_mm + seam_pad;
+        }
+
+        let init_w = ((x_off - seam_pad) * 1.005 - 2.0 * PAD_CD + 2.0).max(10.0) as f32;
+        for sx in &mut seam_xs {
+            *sx *= 1.005;
+        }
+        (VariantPlan { sets, demands }, jagua_pls, exact_pcs, exact_sids, init_w, seam_xs)
     }
 
     /// Build a concrete set-orientation variant (diversifies `set_one_way` splits across threads).
