@@ -200,31 +200,6 @@ class ClusterOrchestrator:
             self._cond.notify_all()
             return removed
 
-    def set_node_enabled(self, name: str, enabled: bool) -> dict[str, Any] | None:
-        """Pause (`enabled=False`) or resume (`enabled=True`) dispatching to a single node
-        gracefully: inflight jobs finish cleanly and no new jobs are routed while paused."""
-        with self._cond:
-            n = self._nodes.get(name)
-            if n is None:
-                return None
-            n.enabled = bool(enabled)
-            if enabled:
-                n.cooldown_until = 0.0
-            self._cond.notify_all()
-        if enabled:
-            self._probe_one(name)
-        with self._lock:
-            n = self._nodes.get(name)
-            return n.to_public_dict() if n is not None else None
-
-    def toggle_node_enabled(self, name: str) -> dict[str, Any] | None:
-        with self._lock:
-            n = self._nodes.get(name)
-            if n is None:
-                return None
-            target = not n.enabled
-        return self.set_node_enabled(name, target)
-
     def start_monitor(self) -> None:
         if self._monitor_thread is not None and self._monitor_thread.is_alive():
             return
@@ -246,7 +221,7 @@ class ClusterOrchestrator:
 
     def probe_all(self) -> None:
         with self._lock:
-            names = list(self._nodes.keys())
+            names = [n.name for n in self._nodes.values() if n.enabled]
         if not names:
             return
         with ThreadPoolExecutor(max_workers=min(12, len(names))) as ex:
@@ -255,7 +230,7 @@ class ClusterOrchestrator:
     def _probe_one(self, name: str) -> None:
         with self._lock:
             node = self._nodes.get(name)
-            if node is None:
+            if node is None or not node.enabled:
                 return
             url = node.url
         t0 = time.perf_counter()
@@ -658,12 +633,6 @@ _MONITOR_HTML = """<!doctype html>
   h1{margin:0;font-size:16px;letter-spacing:.3px}
   .btn{background:#1b264a;border:1px solid var(--bd);color:var(--txt);padding:5px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:12px}
   .btn:hover{border-color:var(--acc)}
-  .btn-sm{padding:3px 8px;font-size:11px;border-radius:5px}
-  .btn-pause{background:#2d2112;border-color:#784a12;color:#fbbf24}
-  .btn-pause:hover{border-color:#f59e0b;background:#3b2a14}
-  .btn-resume{background:#0f2b1d;border-color:#1c643b;color:#4ade80}
-  .btn-resume:hover{border-color:#22c55e;background:#133825}
-  tr.is-paused{opacity:.68}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
   .card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px}
   .k{color:var(--mut);font-size:11px;text-transform:uppercase}.v{font-size:20px;font-weight:700;margin-top:2px}
@@ -671,7 +640,7 @@ _MONITOR_HTML = """<!doctype html>
   th,td{padding:8px 10px;border-bottom:1px solid #1b2546;text-align:left;white-space:nowrap}
   th{color:var(--mut);font-size:11px;text-transform:uppercase;background:#0f162c}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
-  .online{background:var(--ok)}.degraded,.paused{background:var(--warn)}.offline,.unknown{background:var(--err)}
+  .online{background:var(--ok)}.degraded{background:var(--warn)}.offline,.unknown{background:var(--err)}
   .bar{width:110px;height:8px;background:#1e2948;border-radius:4px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}
   .fill{height:100%;background:linear-gradient(90deg,#38bdf8,#22c55e)}
   .fill.hot{background:linear-gradient(90deg,#f59e0b,#ef4444)}
@@ -682,7 +651,7 @@ _MONITOR_HTML = """<!doctype html>
 <div class="top">
   <h1>SPaDe Worker Observer · Orchestrator :8700 <span id="stamp" class="mut" style="font-weight:400;font-size:12px"></span></h1>
   <div>
-    <button class="btn" id="pauseBtn" onclick="togglePause()">Dừng refresh</button>
+    <button class="btn" id="pauseBtn" onclick="togglePause()">Tạm dừng</button>
     <button class="btn" onclick="tick()">Làm mới</button>
   </div>
 </div>
@@ -694,20 +663,14 @@ _MONITOR_HTML = """<!doctype html>
   <div class="card"><div class="k">Retry / Fallback</div><div class="v" id="gErr">-</div></div>
 </div>
 <table>
-  <thead><tr><th>Node</th><th>Trạng thái</th><th>Điều khiển</th><th>OS</th><th>Prio</th><th>Luồng (Active/Max)</th><th>CPU%</th><th>RAM trống</th><th>RTT</th><th>Done / Fail</th><th>TB/job</th><th>URL</th></tr></thead>
+  <thead><tr><th>Node</th><th>Trạng thái</th><th>OS</th><th>Prio</th><th>Luồng (Active/Max)</th><th>CPU%</th><th>RAM trống</th><th>RTT</th><th>Done / Fail</th><th>TB/job</th><th>URL</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
 <div id="errBox" class="errbox" style="display:none"></div>
 <script>
 let paused=false;
-function togglePause(){paused=!paused;document.getElementById('pauseBtn').textContent=paused?'Bật refresh':'Dừng refresh';}
+function togglePause(){paused=!paused;document.getElementById('pauseBtn').textContent=paused?'Tiếp tục':'Tạm dừng';}
 function pct(a,b){return b>0?Math.min(100,Math.round(a*100/b)):0;}
-async function setNode(name,action){
-  try{
-    await fetch('/nodes/'+encodeURIComponent(name)+'/'+action,{method:'POST'});
-    await tick();
-  }catch(e){}
-}
 async function tick(){
   try{
     const r=await fetch('/status',{cache:'no-store'}); const d=await r.json();
@@ -722,15 +685,8 @@ async function tick(){
       const tp=pct(n.inflight_threads,n.max_threads), cp=Math.min(100,Math.round(n.cpu_pct));
       const ram=n.ram_total_mb?Math.round(n.ram_free_mb/1024*10)/10+' / '+Math.round(n.ram_total_mb/1024*10)/10+' GB':'-';
       const rtt=n.latency_ms>0?n.latency_ms.toFixed(1)+'ms':'-';
-      const isPaused=!n.enabled;
-      const stCls=isPaused?'paused':n.status;
-      const stTxt=isPaused?(n.inflight_threads>0?'draining ('+n.inflight_threads+'T)':'paused'):n.status;
-      const actBtn=isPaused
-        ?'<button class="btn btn-sm btn-resume" onclick="setNode(\''+n.name+'\',\'resume\')">▶ Tiếp tục</button>'
-        :'<button class="btn btn-sm btn-pause" onclick="setNode(\''+n.name+'\',\'pause\')">⏸ Tạm dừng</button>';
-      return '<tr class="'+(isPaused?'is-paused':'')+'"><td><b>'+n.name+'</b></td>'
-        +'<td><span class="dot '+stCls+'"></span>'+stTxt+'</td>'
-        +'<td>'+actBtn+'</td>'
+      return '<tr><td><b>'+n.name+'</b></td>'
+        +'<td><span class="dot '+n.status+'"></span>'+n.status+'</td>'
         +'<td class="mut">'+n.os+'</td>'
         +'<td>'+n.priority+'</td>'
         +'<td><span class="bar"><span class="fill'+(tp>=85?' hot':'')+'" style="width:'+tp+'%"></span></span>'+n.inflight_threads+'/'+n.max_threads+' <span class="mut">('+n.cpus+'c)</span></td>'
@@ -782,33 +738,6 @@ def api_delete_node(name: str) -> dict[str, Any]:
     if not orchestrator.unregister_node(name):
         raise HTTPException(status_code=404, detail=f"Không tìm thấy node '{name}'.")
     return {"deleted": True, "name": name}
-
-
-@app.post("/nodes/{name}/pause")
-async def api_pause_node(name: str) -> dict[str, Any]:
-    loop = asyncio.get_running_loop()
-    node = await loop.run_in_executor(_API_EXECUTOR, orchestrator.set_node_enabled, name, False)
-    if node is None:
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy node '{name}'.")
-    return {"ok": True, "paused": True, "node": node}
-
-
-@app.post("/nodes/{name}/resume")
-async def api_resume_node(name: str) -> dict[str, Any]:
-    loop = asyncio.get_running_loop()
-    node = await loop.run_in_executor(_API_EXECUTOR, orchestrator.set_node_enabled, name, True)
-    if node is None:
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy node '{name}'.")
-    return {"ok": True, "paused": False, "node": node}
-
-
-@app.post("/nodes/{name}/toggle")
-async def api_toggle_node(name: str) -> dict[str, Any]:
-    loop = asyncio.get_running_loop()
-    node = await loop.run_in_executor(_API_EXECUTOR, orchestrator.toggle_node_enabled, name)
-    if node is None:
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy node '{name}'.")
-    return {"ok": True, "paused": not node["enabled"], "node": node}
 
 
 @app.post("/probe")
