@@ -8,13 +8,15 @@ import argparse
 import glob
 import json
 import os
+from pathlib import Path
 import time
 
 from executor import HttpClusterExecutor, LocalExecutor
 from planner import solve_cutting_plan
 from validator import aggregate_multi_dataset, validate_cutting_plan
 
-DATASET_DIR = "./data/dataset-FinalHackathon-main"
+REPO_ROOT = Path(__file__).resolve().parent
+DATASET_DIR = str(REPO_ROOT / "data" / "dataset-FinalHackathon-main")
 
 
 def main() -> None:
@@ -25,7 +27,7 @@ def main() -> None:
     p.add_argument("--concurrent", type=int, default=2)
     p.add_argument("--threads-per-job", type=int, default=2)
     p.add_argument("--workers", type=str, default="")
-    p.add_argument("--out-dir", type=str, default="./bench_cop_out")
+    p.add_argument("--out-dir", type=str, default=str(REPO_ROOT / "bench_cop_out"))
     a = p.parse_args()
 
     os.makedirs(a.out_dir, exist_ok=True)

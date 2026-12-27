@@ -275,6 +275,13 @@ export interface SingleMarkerResult {
   direction_mode: DirectionMode;
   min_gap_mm?: number;
   piece_angles?: Record<string, number>;
+  applied_constraints?: {
+    max_sets_per_marker: number | null;
+    max_table_length: number | null;
+    min_gap_mm?: number;
+    max_time_sec?: number;
+    piece_angles?: Record<string, number>;
+  };
   dataset_name: string;
   ratio: Record<string, number>;
   total_sets: number;

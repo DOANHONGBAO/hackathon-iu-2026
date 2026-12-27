@@ -1,74 +1,130 @@
-# SpaDe — IT Hackathon 2026 Finals (Cutting Plan & 0°/180° Marker Nesting)
+# SPaDe Cutting Plan Studio — IT Hackathon 2026 Finals
 
-Automated **Cut Order Planning (COP)** and **2D Irregular Strip-Packing Marker Nesting** system for garment cutting, built for the IT Hackathon 2026 Finals.
+Automated **Cut Order Planning (COP)** and **2D Irregular Strip-Packing Marker Nesting** application for industrial garment cutting, built by team **`UIT.BTTN.SPaDe`** for the **IT Hackathon 2026 Final Round**.
 
-## Architecture (MVP)
+## Highlights
 
-```
+- **High-Performance Rust Nesting Core (`solver/`):**
+  - 0° / 180° rigid strip-packing solver (`finals-nest`) with AVX2 SIMD overlap evaluation, 256-type shared lock-free NFP180 lookup tables, Fast LBF, 180°-rotational symmetry search (`FLAT_SYM`), bottom-up seam-zipping (`--stitch`), per-piece angle locks (`--piece-angles`), bit-frozen manual locks (`--locked`), configurable clearance (`--min-gap`), and exact-polygon 2-DOF banded Cholesky LP compaction (`lp2.rs`).
+  - Cross-platform (Linux + Windows) in-process HTTP worker (`finals-worker`) with shared RAM dataset/NFP cache and cooperative per-`run_id` cancellation (`POST /cancel`).
+- **3-Phase Cut Order Planning & Distributed Cluster (`backend/`, `orchestrator.py`):**
+  - Adaptive LP shadow-price column generation + size-template borrowing (`dress`) + HiGHS MILP selecting **3 distinct, 100% validated Cutting Plans** (*Pure Efficiency*, *Balanced*, *Minimal Markers*).
+  - Strict Hard Wall-Clock Deadline enforcement across multi-node clusters (`orchestrator.py`: EMA RTT/overhead dynamic clamping, Straggler Quarantine, 2-level Circuit Breaker, and cooperative cancellation).
+  - Independent geometric validator (`backend/validator.py`, `eps = 0.01 mm`) verifying zero overlap, boundary containment, exact rigid 0°/180° transforms, complete sets, exact order counts, and all 8 official competition KPIs.
+- **Desktop-Grade Industrial CAD Web Studio (`frontend/`):**
+  - React 19 + TypeScript + Tailwind CSS v4 split-pane CAD interface with self-hosted IBM Plex Sans & IBM Plex Mono fonts (100% offline-ready).
+  - Real-scale interactive SVG marker viewport (Y-axis up, zoom/pan/fit, keyboard nudge, piece drag/rotate/lock/delete/restore, live completeness & clearance checks, and live re-nesting of unlocked pieces).
+  - Real-time optimization telemetry (progress bar, live KPIs, sparkline) + official JSON, SVG, CSV, and printable HTML/PDF report exports.
+
+---
+
+## Repository Structure
+
+```text
 finals/
-├── validator.py        # Independent spec validator (Sections 1-7) + 8 official KPIs + independent spreads
-├── test_validator.py   # Full verification suite (official examples + 11/11 datasets + negative tests)
-├── solver/             # Rust 0°/180° strip-packing marker solver (`finals-nest`, gap = 0 mm)
-│   ├── src/main.rs     # Fast LBF + `--stitch` Seam-Zipping + AVX2 SIMD Sparrow GLS + `--stale-sec`
-│   ├── src/model.rs    # Official JSON I/O, 3 orientation modes, piece locks, stitched warm-starts
-│   ├── src/lp2.rs      # Pure-translation 2-DOF banded Cholesky exact-polygon compactor
-│   └── vendor/sparrow/ # Vendored Sparrow + jagua-rs (MIT License) with 256-type NFP & frozen resize fix
-├── executor.py         # Pluggable MarkerExecutor (LocalExecutor + HttpClusterExecutor with fallback)
-├── worker.py           # Zero-dependency remote HTTP worker daemon for Tailscale worker nodes
-├── planner.py          # Two-Level Ray-Corridor Beam DP + Seam-Zipping Cut Order Planner (>=3 plans)
-├── test_planner.py     # Unit & integration tests (constrained COP + live HTTP cluster worker)
-├── bench_marker.py     # Single-marker 11-dataset benchmark
-└── bench_cop_11.py     # Full end-to-end 11-dataset Cut Order Planning benchmark
+├── backend/                      # FastAPI single-port server, 3-strategy MILP planner, validator, reports
+│   ├── main.py                   # REST APIs (/api/*) + static SPA hosting (port 8000)
+│   ├── planner.py                # 3-Phase Cut Order Planning Engine + Single-Marker mode (1.3)
+│   ├── spade_engine.py           # Rust finals-nest / Orchestrator bridge + validation & cache
+│   ├── validator.py              # Strict competition checker (eps = 0.01 mm) + 8 official metrics
+│   ├── report_gen.py             # Printable HTML/PDF & CSV Cutting Plan report generator
+│   └── requirements.txt          # Backend Python dependencies
+├── frontend/                     # React 19 + TypeScript + Tailwind CSS v4 CAD Web Studio
+│   ├── public/fonts/             # Self-hosted IBM Plex Sans & Mono (.woff2 + SIL OFL 1.1)
+│   └── src/                      # App, Header, MarkerSvgViewport, BottomPlanPanel, EmptyCadBlueprint
+├── solver/                       # Rust 0°/180° Strip-Packing Solver & Cluster Worker
+│   ├── src/                      # lib.rs, main.rs (finals-nest), lp2.rs, model.rs, bin/finals-worker.rs
+│   ├── vendor/sparrow/           # Vendored Sparrow 0.3.0 (MIT License) with team SIMD/NFP/sym extensions
+│   └── build.sh                  # Release build script (--features simd)
+├── orchestrator.py               # CPU/RTT-aware cluster control plane (port 8700 + /monitor)
+├── executor.py                   # Local, HTTP, and Orchestrator marker executors
+├── worker.py                     # Lightweight Python fallback HTTP worker wrapper
+├── manh_nhat/                    # CLI multi-seed short-mix & layout pool utilities
+├── data/
+│   └── sample_demo.json          # Self-authored synthetic demo fixture (4 sizes, ready out-of-the-box)
+├── cluster.sh                    # Cluster management script (reads local cluster.env)
+├── cluster.env.example           # Example node inventory template for cluster.sh
+├── cluster_nodes.example.json    # Example Orchestrator node list template
+├── start_server.sh               # One-command build & launch script (Linux/macOS; .ps1/.bat for Windows)
+├── LICENSE                       # Apache License 2.0
+├── NOTICE                        # Attribution & Sparrow modification summary
+└── THIRD_PARTY_LICENSES.md       # Full dependency license audit & compliance transparency
 ```
 
-## Quick Start
+---
 
-### 1. Build the Rust Marker Solver (`finals-nest`)
+## Quick Start (Local Single-Machine Demo)
+
+### 1. Build the Rust Solver
+Requires Rust nightly (`rustup toolchain install nightly`):
 ```bash
 cd solver
 ./build.sh
+cd ..
 ```
 
-### 2. Install Python Dependencies
+### 2. Install Python & Frontend Dependencies
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r backend/requirements.txt
+
+cd frontend
+npm install
+npm run build
+cd ..
 ```
 
-### 3. Run Tests & Planner
+### 3. (Optional) Download Official Competition Datasets
+Official IT Hackathon 2026 Final Round datasets are hosted separately by the competition organizers and are not redistributed in this repository. Without them, the studio automatically loads `data/sample_demo.json` so you can test immediately. To load all 11 official datasets:
+
 ```bash
-# Verify independent validator (official examples + 11 datasets + negative tests)
-.venv/bin/python test_validator.py
-
-# Verify planner (constrained limits + HTTP worker cluster)
-.venv/bin/python test_planner.py
-
-# Run Cut Order Planner on an official dataset JSON
-.venv/bin/python planner.py /path/to/228.json --mode free_180 --out plan_out.json
-
-# Validate output JSON independently
-.venv/bin/python validator.py /path/to/228.json plan_out.json --mode free_180
+git clone https://github.com/miqua2308/dataset-FinalHackathon.git data/dataset-FinalHackathon-main
 ```
 
-### 4. Distributed Worker Mode (Optional)
-On remote worker nodes (e.g., over Tailscale):
+### 4. Launch the Web Application (Single Port `8000`)
 ```bash
-python3 worker.py --host 0.0.0.0 --port 8765 --slots 2 --threads-per-slot 4
+./start_server.sh
 ```
-On the coordinator node:
+Open **`http://127.0.0.1:8000`** in your browser. For remote access over Cloudflare Tunnel:
 ```bash
-.venv/bin/python planner.py /path/to/228.json --workers http://100.x.x.x:8765 --out plan_out.json
+cloudflared tunnel --url http://localhost:8000
 ```
 
-## Benchmark Summary (Official Finals Datasets, 4 Local Threads, `free_180`)
-- **Single-marker (`finals-nest`, 5s/dataset):** **11/11 VALID** (`0.0000 mm` violation), **86.50%** combined utilization (`282626` 89.62%, `IN51` 89.29%, `Z80252` 89.27%).
-- **MVP Full COP (`0d4ea3e`, ~30s/dataset):** **11/11 VALID** (55/55 candidate plans valid), **85.72%** combined Section 7 utilization, 36 total independent spreads.
-- **Two-Level Beam DP + `--stitch` Seam-Zipping (~45s/dataset vs MVP 30s & 3-min):**
-  - `228.json`: **84.29%** in 50s (3 spreads; beats MVP 30s `82.89%` by `+1.40%` and MVP 191s `84.16%`)
-  - `IN51.json`: **88.38%** in 43s (2 spreads; beats MVP 30s `87.60%` and MVP 156s `87.71%` by `+0.67%`)
-  - `44720.json`: **88.85%** in 49s (2 spreads; beats MVP 30s `85.99%` by **`+2.86%`**)
-  - `9968.json` (`W=1390`): **82.25%** in 42s (2 spreads; beats MVP 30s `81.74%` by `+0.51%`)
-  - `dev3-105-pcs.json`: **95.15%** in 15.6s (1 marker / 1 spread; beats MVP `93.15%` by **`+2.00%`**)
+### 5. Run Automated Tests
+```bash
+# Rust solver & cooperative-cancel unit tests
+cd solver && cargo +nightly test --features simd && cd ..
 
-## Third-Party Licenses & Attribution
-- **Sparrow** (`vendor/sparrow`, MIT License, Jeroen Gardeyn) and **jagua-rs** (MIT/Apache-2.0): used as the collision-detection and GLS separation foundation, extended with AVX2 SIMD evaluation, 256-type 0°/180° NFP lookup, frozen-piece strip resizing, and exact-polygon 2-DOF LP compaction.
+# Python validator & API tests
+.venv/bin/pytest tests/
+```
+
+---
+
+## Distributed Multi-Node Cluster (Optional)
+
+To distribute nesting jobs across multiple Linux/Windows machines over LAN or Tailscale:
+
+1. Copy the example configuration files locally (both target files are gitignored):
+   ```bash
+   cp cluster.env.example cluster.env
+   cp cluster_nodes.example.json cluster_nodes.json
+   ```
+2. Edit `cluster.env` with your own worker SSH targets, private IPs, and thread caps.
+3. Deploy or start the cluster and Orchestrator (port `8700`, live monitor at `http://127.0.0.1:8700/monitor`):
+   ```bash
+   ./cluster.sh start
+   ./cluster.sh status
+   ```
+
+---
+
+## License & Third-Party Attribution
+
+- **Project License:** All original code authored by team `UIT.BTTN.SPaDe` in this repository is licensed under the **Apache License, Version 2.0** — see [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
+- **Third-Party Components:** See [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) for the complete license audit. Key upstream components include:
+  - **Sparrow** (`solver/vendor/sparrow/`, **MIT License**, Copyright (c) 2025 Jeroen Gardeyn, KU Leuven): collision-detection and GLS separation foundation, extended by our team with AVX2 SIMD evaluation, 256-type 0°/180° NFP lookup, frozen-piece strip resizing, and 180°-rotational symmetry search.
+  - **jagua-rs** (`2.0.0`, **MPL-2.0**, Jeroen Gardeyn): consumed as an unmodified upstream crate dependency from crates.io under MPL-2.0 Section 3.3 (*Larger Work*).
+  - **SciPy** (**BSD-3-Clause**) with **HiGHS** MILP solver (**MIT**), and **Shapely** (**BSD-3-Clause**) with dynamically linked **GEOS** (**LGPL-2.1**).
+  - **IBM Plex Sans & IBM Plex Mono** (`frontend/public/fonts/`, **SIL Open Font License 1.1**, Copyright © 2017 IBM Corp., see [OFL.txt](./frontend/public/fonts/OFL.txt)).
+  - **Competition Datasets:** Official datasets from `https://github.com/miqua2308/dataset-FinalHackathon` belong to the IT Hackathon 2026 organizers and are excluded from this repository's Apache-2.0 license.

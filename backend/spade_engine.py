@@ -24,6 +24,7 @@ import numpy as np
 
 from backend.validator import (
     EPS,
+    _resolve_piece_angle,
     detect_rigid_0_or_180,
     polygon_area_mm2,
     sort_sizes,
@@ -291,54 +292,100 @@ def _deterministic_shelf_fallback(
     items: list[dict[str, Any]],
     locked_placements: list[dict[str, Any]] | None = None,
     min_gap_mm: float = 0.0,
+    direction_mode: str = "free_180",
+    piece_angles: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Guaranteed-valid 0° shelf packer in pure Python as ultimate safety net."""
+    """Guaranteed-valid shelf packer in pure Python as ultimate safety net.
+
+    Honors `direction_mode` (`all_one_way`, `per_set_one_way`, `free_180`), user-locked
+    per-piece 180° angles (`piece_angles`), and bit-frozen `locked_placements`.
+    """
     W = float(inp["W"])
     pad = 0.02
     gap = max(0.05, max(0.0, float(min_gap_mm or 0.0)) + 0.05)
     start_x = pad
     out_pls: list[dict[str, Any]] = []
+    locked_counts: dict[tuple[int, str, str], int] = {}
+    locked_set_angle: dict[int, int] = {}
+    tmpl_lookup: dict[tuple[str, str], np.ndarray] = {
+        (str(p["size"]), str(p["id"])): np.asarray(p["vertices"], dtype=np.float64)
+        for p in inp.get("pieces", [])
+    }
 
     for lp in locked_placements or []:
         arr = np.asarray(lp["vertices"], dtype=np.float64)
         start_x = max(start_x, float(arr[:, 0].max()) + gap)
+        sid = int(lp["set_id"])
+        sz = str(lp["size"])
+        pid = str(lp["piece_id"])
+        ang_lp = lp.get("angle_deg")
+        if ang_lp is None and (sz, pid) in tmpl_lookup:
+            det, _, _ = detect_rigid_0_or_180(tmpl_lookup[(sz, pid)], arr, eps=0.05)
+            ang_lp = 180 if det == 180 else 0
+        ang_val = 180 if int(ang_lp or 0) == 180 else 0
+        locked_counts[(sid, sz, pid)] = locked_counts.get((sid, sz, pid), 0) + 1
+        locked_set_angle.setdefault(sid, ang_val)
         out_pls.append(
             {
-                "set_id": int(lp["set_id"]),
-                "size": str(lp["size"]),
-                "piece_id": str(lp["piece_id"]),
-                "angle_deg": int(lp.get("angle_deg", 0)),
+                "set_id": sid,
+                "size": sz,
+                "piece_id": pid,
+                "angle_deg": ang_val,
                 "locked": True,
                 "vertices": lp["vertices"],
             }
         )
 
-    flat: list[tuple[dict[str, Any], float, float, float, float]] = []
+    flat: list[tuple[dict[str, Any], float, float, float, float, float, float, int]] = []
     for it in items:
+        sid = int(it["set_id"])
+        sz = str(it["size"])
+        pid = str(it["piece_id"])
+        key = (sid, sz, pid)
+        already = locked_counts.get(key, 0)
+        rem_qty = max(0, int(it["quantity"]) - already)
+        if already > 0:
+            locked_counts[key] = max(0, already - int(it["quantity"]))
+        if rem_qty == 0:
+            continue
+
+        if direction_mode == "all_one_way":
+            ang = 0
+        elif direction_mode == "per_set_one_way":
+            ang = locked_set_angle.get(sid, 0)
+        else:
+            req = _resolve_piece_angle(piece_angles, sz, pid)
+            ang = 180 if req == 180 else 0
+
         arr = np.asarray(it["vertices"], dtype=np.float64)
         x0, y0 = float(arr[:, 0].min()), float(arr[:, 1].min())
         x1, y1 = float(arr[:, 0].max()), float(arr[:, 1].max())
-        for _ in range(int(it["quantity"])):
-            flat.append((it, x0, y0, x1 - x0, y1 - y0))
-    flat.sort(key=lambda t: (-t[3], -t[4]))
+        for _ in range(rem_qty):
+            flat.append((it, x0, y0, x1, y1, x1 - x0, y1 - y0, ang))
+    flat.sort(key=lambda t: (-t[5], -t[6]))
 
     cur_x = start_x
     col_w = 0.0
     cur_y = pad
-    for it, x0, y0, pw, ph in flat:
+    for it, x0, y0, x1, y1, pw, ph, ang in flat:
         if cur_y + ph > W - pad and cur_y > pad:
             cur_x += col_w + gap
             col_w = 0.0
             cur_y = pad
-        tx = round(cur_x - x0, 6)
-        ty = round(cur_y - y0, 6)
-        verts = [[round(tx + float(x), 6), round(ty + float(y), 6)] for x, y in it["vertices"]]
+        if ang == 180:
+            tx = round(cur_x + x1, 6)
+            ty = round(cur_y + y1, 6)
+            verts = [[round(tx - float(x), 6), round(ty - float(y), 6)] for x, y in it["vertices"]]
+        else:
+            tx = round(cur_x - x0, 6)
+            ty = round(cur_y - y0, 6)
+            verts = [[round(tx + float(x), 6), round(ty + float(y), 6)] for x, y in it["vertices"]]
         out_pls.append(
             {
                 "set_id": int(it["set_id"]),
                 "size": str(it["size"]),
                 "piece_id": str(it["piece_id"]),
-                "angle_deg": 0,
+                "angle_deg": ang,
                 "locked": False,
                 "vertices": verts,
             }
@@ -398,7 +445,14 @@ def _validate_and_finalize(
             "ratio": dict(ratio),
         }
     items = _build_items_for_ratio(inp, ratio)
-    fb = _deterministic_shelf_fallback(inp, items, locked_payload, min_gap_mm=min_gap_mm)
+    fb = _deterministic_shelf_fallback(
+        inp,
+        items,
+        locked_payload,
+        min_gap_mm=min_gap_mm,
+        direction_mode=direction_mode,
+        piece_angles=piece_angles,
+    )
     fb["ratio"] = dict(ratio)
     return fb
 
@@ -445,12 +499,22 @@ def nest_one_marker_direct(
     min_gap_mm: float = 0.0,
     warm_step: float | None = None,
     stale_sec: float | None = None,
-) -> dict[str, Any]:
+    run_id: str | None = None,
+    max_wall_sec: float | None = None,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any] | None:
     """Thread-safe single-marker invocation for barrier-free async LP-pricing loops.
 
     Dispatches via Orchestrator (preferred) -> legacy `SPADE_WORKERS` -> local `finals-nest`,
     validates strictly through `backend/validator.py` (eps = 0.01 mm), and updates cache if shorter.
+    Returns None cleanly if cancelled or deadline expired before result arrived.
     """
+    if cancel_event is not None and cancel_event.is_set():
+        return None
+    if max_wall_sec is not None and float(max_wall_sec) < 0.8:
+        return None
+
+    t_call = time.monotonic()
     rt = ratio_to_tuple(ratio)
     rd = {s: c for s, c in rt}
     pa = _normalize_piece_angles(piece_angles) if direction_mode == "free_180" else None
@@ -471,9 +535,12 @@ def nest_one_marker_direct(
         symmetry=symmetry,
         min_gap_mm=gap_mm,
         warm_step=warm_step,
+        run_id=run_id,
+        max_wall_sec=max_wall_sec,
     )
 
     mres = None
+    timed_out_or_cancelled = False
     try:
         if orch_client is not None:
             mres = orch_client.run_one(inp, job, inp_str=inp_str)
@@ -481,9 +548,19 @@ def nest_one_marker_direct(
             res_list = cluster_ex.run_batch(inp, [job])
             mres = res_list[0] if res_list else None
         else:
-            mres = run_finals_nest_local(inp_str, job, str(FINALS_NEST_BIN))
+            mres = run_finals_nest_local(inp_str, job, str(FINALS_NEST_BIN), timeout_sec=max_wall_sec)
+    except (TimeoutError, subprocess.TimeoutExpired):
+        timed_out_or_cancelled = True
+        mres = None
     except Exception:
         mres = None
+
+    if cancel_event is not None and cancel_event.is_set():
+        return None
+    if timed_out_or_cancelled and mres is None:
+        return None
+    if mres is None and max_wall_sec is not None and (time.monotonic() - t_call) >= max(0.5, float(max_wall_sec) - 0.3):
+        return None
 
     if mres is not None and mres.placements:
         clean = _validate_and_finalize(
@@ -493,10 +570,16 @@ def nest_one_marker_direct(
             clean["sym_placements"] = mres.sym_placements
     else:
         items = _build_items_for_ratio(inp, rd)
-        clean = _deterministic_shelf_fallback(inp, items, min_gap_mm=gap_mm)
+        clean = _deterministic_shelf_fallback(
+            inp,
+            items,
+            min_gap_mm=gap_mm,
+            direction_mode=direction_mode,
+            piece_angles=pa,
+        )
         clean["ratio"] = rd
 
-    if use_cache:
+    if use_cache and (cancel_event is None or not cancel_event.is_set()):
         ck = _cache_key(pattern_hash, rt, direction_mode, quality, pa, min_gap_mm=gap_mm)
         prev = _cache_get(ck)
         if prev is None or clean["length_mm"] < prev.get("length_mm", float("inf")):
@@ -554,6 +637,8 @@ def nest_markers_batch(
     symmetry: str | None = "mix",
     min_gap_mm: float = 0.0,
     warm_step: float | None = None,
+    run_id: str | None = None,
+    max_wall_sec: float | None = None,
 ) -> dict[tuple[tuple[str, int], ...], dict[str, Any]]:
     """Nest a batch of candidate ratios in parallel via `finals-nest` (NFP180 + Fast LBF + LP2)
     + optional Tailscale cluster workers + disk/memory cache."""
@@ -616,13 +701,18 @@ def nest_markers_batch(
                 symmetry=symmetry,
                 min_gap_mm=gap_mm,
                 warm_step=warm_step,
+                run_id=run_id,
+                max_wall_sec=max_wall_sec,
             )
         )
 
     if pending_jobs:
         eff_pool = pool_threads or max(1, cpu // max(1, threads_per_job))
         eff_pool = min(eff_pool, len(pending_jobs), cpu)
-        raw_map = _run_jobs_via_finals_nest(inp, pending_jobs, eff_pool, threads_per_job)
+        try:
+            raw_map = _run_jobs_via_finals_nest(inp, pending_jobs, eff_pool, threads_per_job)
+        except Exception:
+            raw_map = {}
         for jkey, rt in pending_rts.items():
             mres = raw_map.get(jkey)
             rd = {s: c for s, c in rt}
@@ -634,7 +724,13 @@ def nest_markers_batch(
                     clean["sym_placements"] = mres.sym_placements
             else:
                 items = _build_items_for_ratio(inp, rd)
-                clean = _deterministic_shelf_fallback(inp, items, min_gap_mm=gap_mm)
+                clean = _deterministic_shelf_fallback(
+                    inp,
+                    items,
+                    min_gap_mm=gap_mm,
+                    direction_mode=direction_mode,
+                    piece_angles=pa,
+                )
                 clean["ratio"] = rd
             results[rt] = clean
             if use_cache:
@@ -658,6 +754,8 @@ def nest_single_marker(
     use_cache: bool = True,
     piece_angles: dict[str, int] | None = None,
     min_gap_mm: float = 0.0,
+    run_id: str | None = None,
+    max_wall_sec: float | None = None,
 ) -> dict[str, Any]:
     rt = ratio_to_tuple(ratio)
     batch_res = nest_markers_batch(
@@ -673,6 +771,8 @@ def nest_single_marker(
         use_cache=use_cache,
         piece_angles=piece_angles,
         min_gap_mm=min_gap_mm,
+        run_id=run_id,
+        max_wall_sec=max_wall_sec,
     )
     return batch_res[rt]
 

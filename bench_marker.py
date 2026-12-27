@@ -6,14 +6,22 @@ from __future__ import annotations
 import glob
 import json
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 import time
 
 from validator import validate_cutting_plan
 
-BIN = "./solver/target/release/finals-nest"
-DATASET_DIR = "./data/dataset-FinalHackathon-main"
+REPO_ROOT = Path(__file__).resolve().parent
+BIN = str(
+    REPO_ROOT
+    / "solver"
+    / "target"
+    / "release"
+    / ("finals-nest.exe" if os.name == "nt" else "finals-nest")
+)
+DATASET_DIR = str(REPO_ROOT / "data" / "dataset-FinalHackathon-main")
 
 
 def run_nest(

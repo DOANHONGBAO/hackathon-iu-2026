@@ -927,7 +927,16 @@ impl MarkerTask {
             for (shape_id, sh) in self.shapes.iter().enumerate() {
                 if &sh.size != sz { continue; }
                 let rem = need[&(set_id, shape_id)];
-                let rot180 = set_ori.unwrap_or(false);
+                let rot180 = match self.mode {
+                    OrientMode::AllOneWay => false,
+                    OrientMode::SetOneWay => set_ori.unwrap_or(false),
+                    OrientMode::Free180 => self
+                        .marker_items
+                        .iter()
+                        .find(|m| m.shape_id == shape_id)
+                        .and_then(|m| m.fixed_rot180)
+                        .unwrap_or(false),
+                };
                 let ri = if rot180 { 1 } else { 0 };
                 let bb = self.exact_shapes[shape_id].bb[ri];
                 let pw = bb[2] - bb[0];
@@ -995,4 +1004,49 @@ pub struct SolveTelemetry {
     pub squeezed_mm: f64,
     pub max_viol_mm: f64,
     pub sec: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_shelves_respects_free180_piece_angles() {
+        let raw = RawInput {
+            w: 1500.0,
+            order: BTreeMap::from([("S".to_string(), 10)]),
+            pieces: vec![
+                RawPiece {
+                    id: "P1".to_string(),
+                    size: "S".to_string(),
+                    quantity: 1,
+                    vertices: vec![[0.0, 0.0], [100.0, 0.0], [80.0, 60.0], [0.0, 60.0]],
+                },
+                RawPiece {
+                    id: "P2".to_string(),
+                    size: "S".to_string(),
+                    quantity: 1,
+                    vertices: vec![[0.0, 0.0], [90.0, 0.0], [90.0, 50.0], [10.0, 50.0]],
+                },
+            ],
+        };
+        let ratio = BTreeMap::from([("S".to_string(), 2)]);
+        let piece_angles = HashMap::from([("P1".to_string(), 180), ("P2".to_string(), 0)]);
+        let task = MarkerTask::build(&raw, &ratio, OrientMode::Free180, &piece_angles, &[], 1.0)
+            .expect("build task");
+        let plan = task.variant_plan(0);
+        let (pcs, _sids, len) = task.exact_shelves(&plan);
+        assert_eq!(pcs.len(), 4);
+        assert!(len > 0.0);
+        for p in &pcs {
+            let sh = &task.shapes[p.shape_id];
+            if sh.id == "P1" {
+                assert!(p.rot180, "P1 must stay locked at 180° in exact_shelves");
+            } else if sh.id == "P2" {
+                assert!(!p.rot180, "P2 must stay locked at 0° in exact_shelves");
+            }
+            let bb = p.world_bb(&task.exact_shapes);
+            assert!(bb[0] >= -1e-4 && bb[1] >= -1e-4 && bb[3] <= 1500.0 + 1e-4);
+        }
+    }
 }

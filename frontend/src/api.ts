@@ -125,6 +125,7 @@ export async function runSingleMarkerApi(params: {
   max_table_length?: number | null;
   min_gap_mm?: number;
   piece_angles?: Record<string, number> | null;
+  max_time_sec?: number;
   time_limit_sec?: number;
 }): Promise<SingleMarkerResult> {
   return parseJson(

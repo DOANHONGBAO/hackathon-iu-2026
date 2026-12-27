@@ -8,9 +8,10 @@
 //! Endpoints:
 //!   GET  /health -> Live OS CPU%, free/total RAM, active_jobs, used_threads, max_threads
 //!   POST /solve  -> Executes in-process `finals_nest` with warm shared NFP180 tables
+//!   POST /cancel -> Cooperative per-`run_id` cancellation (never global!)
 //!
 //! Usage:
-//!   finals-worker --host 0.0.0.0 --port 8765 --max-threads 14 [--name worker-7]
+//!   finals-worker --host 0.0.0.0 --port 8765 --max-threads 14 [--name worker-1]
 
 use finals_nest::model::{DatasetPrepared, LockedInput, MarkerTask, OrientMode, RawInput};
 use finals_nest::{
@@ -26,7 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -247,6 +248,12 @@ struct ThreadBudget {
     cv: Condvar,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AcquireError {
+    Cancelled,
+    Timeout(String),
+}
+
 impl ThreadBudget {
     fn new(max_threads: usize) -> Self {
         Self {
@@ -256,11 +263,22 @@ impl ThreadBudget {
         }
     }
 
-    fn acquire(self: &Arc<Self>, want: usize, timeout: Duration) -> Result<BudgetGuard, String> {
+    fn acquire(
+        self: &Arc<Self>,
+        want: usize,
+        timeout: Duration,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<BudgetGuard, AcquireError> {
         let need = want.clamp(1, self.max_threads);
         let deadline = Instant::now() + timeout;
-        let mut guard = self.state.lock().map_err(|_| "budget lock poisoned".to_string())?;
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| AcquireError::Timeout("budget lock poisoned".to_string()))?;
         loop {
+            if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
+                return Err(AcquireError::Cancelled);
+            }
             if guard.0 == 0 || guard.0 + need <= self.max_threads {
                 guard.0 += need;
                 guard.1 += 1;
@@ -271,18 +289,125 @@ impl ThreadBudget {
             }
             let now = Instant::now();
             if now >= deadline {
-                return Err("worker thread budget saturated (timeout)".to_string());
+                return Err(AcquireError::Timeout(
+                    "worker thread budget saturated (timeout)".to_string(),
+                ));
             }
+            let wait_slice = (deadline - now).min(Duration::from_millis(50));
             let (g, _) = self
                 .cv
-                .wait_timeout(guard, deadline - now)
-                .map_err(|_| "budget condvar poisoned".to_string())?;
+                .wait_timeout(guard, wait_slice)
+                .map_err(|_| AcquireError::Timeout("budget condvar poisoned".to_string()))?;
             guard = g;
+        }
+    }
+
+    fn notify_all(&self) {
+        if let Ok(_g) = self.state.lock() {
+            self.cv.notify_all();
         }
     }
 
     fn snapshot(&self) -> (usize, usize) {
         self.state.lock().map(|g| *g).unwrap_or((0, 0))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Strict Per-`run_id` Cooperative Cancel Registry (NEVER global!)
+// ---------------------------------------------------------------------------
+
+const CANCEL_ENTRY_TTL: Duration = Duration::from_secs(180);
+
+struct RunCancelEntry {
+    flag: Arc<AtomicBool>,
+    active_jobs: usize,
+    last_touched: Instant,
+}
+
+struct RunCancelRegistry {
+    entries: Mutex<HashMap<String, RunCancelEntry>>,
+}
+
+struct RunJobGuard {
+    registry: Arc<RunCancelRegistry>,
+    run_id: String,
+}
+
+impl Drop for RunJobGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.registry.entries.lock() {
+            let now = Instant::now();
+            let remove = if let Some(entry) = map.get_mut(&self.run_id) {
+                entry.active_jobs = entry.active_jobs.saturating_sub(1);
+                entry.last_touched = now;
+                // Keep cancelled run_ids around for TTL so late-arriving /solve rejects cleanly;
+                // remove normal finished run_ids immediately when active_jobs drops to 0.
+                entry.active_jobs == 0 && !entry.flag.load(Ordering::Acquire)
+            } else {
+                false
+            };
+            if remove {
+                map.remove(&self.run_id);
+            }
+        }
+    }
+}
+
+impl RunCancelRegistry {
+    fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn prune_locked(map: &mut HashMap<String, RunCancelEntry>, now: Instant) {
+        map.retain(|_, e| e.active_jobs > 0 || now.saturating_duration_since(e.last_touched) < CANCEL_ENTRY_TTL);
+    }
+
+    fn register_job(self: &Arc<Self>, run_id: &str) -> (Arc<AtomicBool>, RunJobGuard) {
+        let now = Instant::now();
+        let flag = if let Ok(mut map) = self.entries.lock() {
+            Self::prune_locked(&mut map, now);
+            let entry = map
+                .entry(run_id.to_string())
+                .or_insert_with(|| RunCancelEntry {
+                    flag: Arc::new(AtomicBool::new(false)),
+                    active_jobs: 0,
+                    last_touched: now,
+                });
+            entry.active_jobs += 1;
+            entry.last_touched = now;
+            Arc::clone(&entry.flag)
+        } else {
+            Arc::new(AtomicBool::new(false))
+        };
+        (
+            flag,
+            RunJobGuard {
+                registry: Arc::clone(self),
+                run_id: run_id.to_string(),
+            },
+        )
+    }
+
+    fn cancel_run(&self, run_id: &str) -> usize {
+        let now = Instant::now();
+        if let Ok(mut map) = self.entries.lock() {
+            Self::prune_locked(&mut map, now);
+            let entry = map
+                .entry(run_id.to_string())
+                .or_insert_with(|| RunCancelEntry {
+                    flag: Arc::new(AtomicBool::new(true)),
+                    active_jobs: 0,
+                    last_touched: now,
+                });
+            entry.flag.store(true, Ordering::Release);
+            entry.last_touched = now;
+            entry.active_jobs
+        } else {
+            0
+        }
     }
 }
 
@@ -351,6 +476,7 @@ struct WorkerState {
     cpus: usize,
     max_threads: usize,
     budget: Arc<ThreadBudget>,
+    cancels: Arc<RunCancelRegistry>,
     stats: Mutex<SysStats>,
     raw_inputs: Mutex<HashMap<String, (u64, Arc<RawInput>)>>,
     prepared_cache: Mutex<HashMap<PreparedKey, Arc<PreparedSlot>>>,
@@ -411,6 +537,13 @@ struct SolveRequest {
     min_gap_mm: Option<f64>,
     #[serde(default)]
     warm_step: Option<f64>,
+    #[serde(default)]
+    run_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CancelRequest {
+    run_id: String,
 }
 
 fn default_mode() -> String {
@@ -432,6 +565,7 @@ fn default_seed() -> u64 {
 
 enum SolveError {
     CacheMiss(String),
+    Cancelled(String),
     Failed(String),
 }
 
@@ -575,6 +709,18 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
 
     let seq = state.req_seq.fetch_add(1, Ordering::Relaxed) + 1;
 
+    // Bind strictly to this request's `run_id` cancel flag (if supplied) BEFORE acquiring budget
+    let cancel_binding: Option<(Arc<AtomicBool>, RunJobGuard)> = req
+        .run_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|rid| state.cancels.register_job(rid));
+    let cancel_ref: Option<&AtomicBool> = cancel_binding.as_ref().map(|(f, _)| f.as_ref());
+    if cancel_ref.is_some_and(|c| c.load(Ordering::Acquire)) {
+        return Err(SolveError::Cancelled("run cancelled before start".to_string()));
+    }
+
     // Check/populate in-RAM input_hash cache BEFORE acquiring thread permit so a cache miss returns 409 immediately!
     let (inp_key, raw) = resolve_raw_input(state, &req, seq)?;
 
@@ -644,8 +790,15 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
     let req_threads = req.threads.clamp(1, state.max_threads);
     let _permit = state
         .budget
-        .acquire(req_threads, Duration::from_secs(90))
-        .map_err(SolveError::Failed)?;
+        .acquire(req_threads, Duration::from_secs(90), cancel_ref)
+        .map_err(|e| match e {
+            AcquireError::Cancelled => SolveError::Cancelled("cancelled while waiting for slot".to_string()),
+            AcquireError::Timeout(msg) => SolveError::Failed(msg),
+        })?;
+
+    if cancel_ref.is_some_and(|c| c.load(Ordering::Acquire)) {
+        return Err(SolveError::Cancelled("cancelled after slot acquire".to_string()));
+    }
 
     let t_exec = Instant::now();
     let angles_key = if effective_mode == OrientMode::Free180 && !piece_angles.is_empty() {
@@ -715,6 +868,7 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
             allow_stitch_flip: piece_angles.is_empty(),
             marker_id: 1,
             spreads: &spreads,
+            cancel: cancel_ref,
         };
 
         let sol = solve_marker_task(&task, stitch_blocks.as_deref(), &cfg, shared_tab.as_ref())
@@ -740,7 +894,13 @@ fn execute_solve(state: &Arc<WorkerState>, body: &[u8]) -> Result<Value, SolveEr
 
     match solve_res {
         Ok(Ok(val)) => Ok(val),
-        Ok(Err(msg)) => Err(SolveError::Failed(msg)),
+        Ok(Err(msg)) => {
+            if cancel_ref.is_some_and(|c| c.load(Ordering::Acquire)) || msg.contains("cancelled") {
+                Err(SolveError::Cancelled("cancelled".to_string()))
+            } else {
+                Err(SolveError::Failed(msg))
+            }
+        }
         Err(_) => Err(SolveError::Failed("in-process solver panicked".to_string())),
     }
 }
@@ -886,6 +1046,85 @@ fn handle_client(mut stream: TcpStream, state: Arc<WorkerState>) {
             continue;
         }
 
+        if method == "POST" && path == "/cancel" {
+            if content_len > 64 * 1024 {
+                write_http_json(
+                    &mut stream,
+                    413,
+                    "Payload Too Large",
+                    &serde_json::json!({"error": "payload too large"}),
+                    false,
+                    false,
+                );
+                return;
+            }
+            let mut raw_body = vec![0u8; content_len];
+            if content_len > 0 {
+                if let Err(e) = reader.read_exact(&mut raw_body) {
+                    write_http_json(
+                        &mut stream,
+                        400,
+                        "Bad Request",
+                        &serde_json::json!({"error": format!("read body: {e}")}),
+                        false,
+                        false,
+                    );
+                    return;
+                }
+            }
+            let body = if req_gzip {
+                let mut dec = GzDecoder::new(&raw_body[..]);
+                let mut out = Vec::new();
+                if dec.read_to_end(&mut out).is_err() {
+                    write_http_json(
+                        &mut stream,
+                        400,
+                        "Bad Request",
+                        &serde_json::json!({"error": "invalid gzip body"}),
+                        false,
+                        false,
+                    );
+                    return;
+                }
+                out
+            } else {
+                raw_body
+            };
+
+            let stay = match serde_json::from_slice::<CancelRequest>(&body) {
+                Ok(creq) if !creq.run_id.trim().is_empty() => {
+                    let rid = creq.run_id.trim();
+                    let active = state.cancels.cancel_run(rid);
+                    state.budget.notify_all();
+                    write_http_json(
+                        &mut stream,
+                        200,
+                        "OK",
+                        &serde_json::json!({
+                            "ok": true,
+                            "run_id": rid,
+                            "cancelled_active_jobs": active,
+                            "host": state.host,
+                        }),
+                        accept_gzip,
+                        keep_alive,
+                    )
+                }
+                _ => write_http_json(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    &serde_json::json!({"error": "missing valid run_id"}),
+                    false,
+                    keep_alive,
+                ),
+            };
+            if !stay {
+                return;
+            }
+            continue;
+        }
+
         if method == "POST" && path == "/solve" {
             if content_len > 64 * 1024 * 1024 {
                 write_http_json(
@@ -941,6 +1180,14 @@ fn handle_client(mut stream: TcpStream, state: Arc<WorkerState>) {
                     409,
                     "Conflict",
                     &serde_json::json!({"error": "input_cache_miss", "input_hash": h}),
+                    false,
+                    keep_alive,
+                ),
+                Err(SolveError::Cancelled(reason)) => write_http_json(
+                    &mut stream,
+                    499,
+                    "Client Closed Request",
+                    &serde_json::json!({"cancelled": true, "reason": reason}),
                     false,
                     keep_alive,
                 ),
@@ -1019,6 +1266,7 @@ fn main() {
         cpus,
         max_threads,
         budget: Arc::new(ThreadBudget::new(max_threads)),
+        cancels: Arc::new(RunCancelRegistry::new()),
         stats: Mutex::new(SysStats::default()),
         raw_inputs: Mutex::new(HashMap::new()),
         prepared_cache: Mutex::new(HashMap::new()),
@@ -1075,5 +1323,72 @@ fn main() {
                 eprintln!("[finals-worker] accept error: {e}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_registry_isolates_run_ids_and_handles_late_cancel() {
+        let reg = Arc::new(RunCancelRegistry::new());
+        let (flag_a, guard_a) = reg.register_job("run_alpha");
+        let (flag_b, guard_b) = reg.register_job("run_beta");
+
+        assert!(!flag_a.load(Ordering::Acquire));
+        assert!(!flag_b.load(Ordering::Acquire));
+
+        // Cancel strictly run_alpha
+        let active_a = reg.cancel_run("run_alpha");
+        assert_eq!(active_a, 1);
+        assert!(flag_a.load(Ordering::Acquire));
+        assert!(!flag_b.load(Ordering::Acquire), "run_beta must remain uncancelled");
+
+        // Late-arriving job for run_alpha immediately sees cancelled = true
+        let (flag_a2, guard_a2) = reg.register_job("run_alpha");
+        assert!(flag_a2.load(Ordering::Acquire));
+
+        // Brand-new run_gamma is completely unaffected
+        let (flag_c, guard_c) = reg.register_job("run_gamma");
+        assert!(!flag_c.load(Ordering::Acquire));
+
+        // Pre-cancel run_delta before any job arrives
+        assert_eq!(reg.cancel_run("run_delta"), 0);
+        let (flag_d, guard_d) = reg.register_job("run_delta");
+        assert!(flag_d.load(Ordering::Acquire));
+
+        drop(guard_a);
+        drop(guard_a2);
+        drop(guard_b);
+        drop(guard_c);
+        drop(guard_d);
+    }
+
+    #[test]
+    fn thread_budget_wakes_and_releases_cleanly_on_cancel() {
+        let budget = Arc::new(ThreadBudget::new(1));
+        let holder = budget
+            .acquire(1, Duration::from_secs(2), None)
+            .expect("initial acquire");
+        assert_eq!(budget.snapshot(), (1, 1));
+
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let b_clone = Arc::clone(&budget);
+        let c_clone = Arc::clone(&cancel_flag);
+        let waiter = std::thread::spawn(move || {
+            b_clone.acquire(1, Duration::from_secs(5), Some(&c_clone))
+        });
+
+        std::thread::sleep(Duration::from_millis(40));
+        cancel_flag.store(true, Ordering::Release);
+        budget.notify_all();
+
+        let res = waiter.join().expect("waiter thread should not panic");
+        assert!(matches!(res, Err(AcquireError::Cancelled)));
+        assert_eq!(budget.snapshot(), (1, 1));
+
+        drop(holder);
+        assert_eq!(budget.snapshot(), (0, 0));
     }
 }

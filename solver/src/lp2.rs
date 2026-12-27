@@ -6,6 +6,7 @@
 //!   angle = 180°: Q = T - P
 //! Supports locked (frozen) pieces that never move (`dx = dy = 0`).
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 pub type P2 = [f64; 2];
@@ -93,6 +94,14 @@ thread_local! {
 
 impl Lp2 {
     pub fn solve(&self, tol: f64) -> Option<(Vec<f64>, usize)> {
+        self.solve_cancellable(tol, None)
+    }
+
+    pub fn solve_cancellable(
+        &self,
+        tol: f64,
+        cancel: Option<&AtomicBool>,
+    ) -> Option<(Vec<f64>, usize)> {
         let nn = 2 * self.n + 2;
         let max_diff = self.rows.iter()
             .filter(|r| r.j != NONE)
@@ -103,14 +112,20 @@ impl Lp2 {
         LP2_WORK.with(|cell| {
             let mut wk = cell.borrow_mut();
             if band + 32 < nn {
-                self.solve_as::<true>(tol, band, &mut wk)
+                self.solve_as::<true>(tol, band, &mut wk, cancel)
             } else {
-                self.solve_as::<false>(tol, band, &mut wk)
+                self.solve_as::<false>(tol, band, &mut wk, cancel)
             }
         })
     }
 
-    fn solve_as<const BAND: bool>(&self, tol: f64, band: usize, wk: &mut Lp2Work) -> Option<(Vec<f64>, usize)> {
+    fn solve_as<const BAND: bool>(
+        &self,
+        tol: f64,
+        band: usize,
+        wk: &mut Lp2Work,
+        cancel: Option<&AtomicBool>,
+    ) -> Option<(Vec<f64>, usize)> {
         let (m, nn) = (self.rows.len(), 2 * self.n + 2);
         if m == 0 {
             return Some((vec![0.0; nn], 0));
@@ -200,6 +215,9 @@ impl Lp2 {
         };
 
         for it in 0..45 {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return None;
+            }
             mul_ax(x, ax);
             let mut pinf = 0.0f64;
             for (((r, row), &a), &sv) in rp.iter_mut().zip(&self.rows).zip(ax.iter()).zip(s.iter()) {
@@ -757,9 +775,29 @@ pub fn squeeze_exact(
     seed: u64,
     deadline: Instant,
 ) -> (Vec<ExactPiece>, f64) {
+    squeeze_exact_cancellable(shapes, init_pcs, w_fabric, gap, pad, seed, deadline, None)
+}
+
+/// Cooperative-cancellable variant of `squeeze_exact`. Checks `cancel` at every LP & shrink step.
+#[allow(clippy::too_many_arguments)]
+pub fn squeeze_exact_cancellable(
+    shapes: &[ExactShape],
+    init_pcs: &[ExactPiece],
+    w_fabric: f64,
+    gap: f64,
+    pad: f64,
+    seed: u64,
+    deadline: Instant,
+    cancel: Option<&AtomicBool>,
+) -> (Vec<ExactPiece>, f64) {
+    let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let n_all = init_pcs.len();
     if n_all == 0 {
         return (vec![], 0.0);
+    }
+    if is_cancelled() {
+        let len = init_pcs.iter().map(|p| p.world_bb(shapes)[2]).fold(0.0f64, f64::max);
+        return (init_pcs.to_vec(), len);
     }
     // Sort pieces left-to-right so adjacent pieces get adjacent variable indices (tight band!).
     let mut ord: Vec<usize> = (0..n_all).collect();
@@ -869,7 +907,7 @@ pub fn squeeze_exact(
         q[nn - 1] = 1000.0;
 
         let lp = Lp2 { n: n_free as usize, rows, q };
-        let (x, _) = lp.solve(1e-3)?;
+        let (x, _) = lp.solve_cancellable(1e-3, cancel)?;
         let mut next = ps.to_vec();
         for (idx, p) in next.iter_mut().enumerate() {
             let v = var_of[idx];
@@ -887,7 +925,7 @@ pub fn squeeze_exact(
         let check_gap = (gap - 0.001).max(0.0);
         let mut v = max_violation(shapes, &ps, w_fabric, wl, check_gap);
         for _ in 0..4 {
-            if v < 1.5e-3 || Instant::now() >= dl { break; }
+            if v < 1.5e-3 || Instant::now() >= dl || is_cancelled() { break; }
             let (nps, nwl) = step_lp(&ps, wl, (2.5 * v).max(0.05), false, None)?;
             ps = nps;
             wl = nwl;
@@ -899,9 +937,10 @@ pub fn squeeze_exact(
     let shrink_loop = |ps: &mut Vec<ExactPiece>, wl: &mut f64, tr0: f64, tr1: f64, dl: Instant| {
         let check_gap = (gap - 0.001).max(0.0);
         let mut tr = tr0;
-        while tr > tr1 && Instant::now() < dl {
+        while tr > tr1 && Instant::now() < dl && !is_cancelled() {
             let cand = step_lp(ps, *wl, tr, true, None)
                 .and_then(|(c, cw)| {
+                    if is_cancelled() { return None; }
                     let v = max_violation(shapes, &c, w_fabric, cw, check_gap);
                     if v < 1.5e-3 { Some((c, cw)) } else { fix_state(c, cw, dl) }
                 });
@@ -929,7 +968,7 @@ pub fn squeeze_exact(
         (rng >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
     };
     for &jtr in &[4.0, 2.0, 6.0] {
-        if Instant::now() >= deadline { break; }
+        if Instant::now() >= deadline || is_cancelled() { break; }
         let d: Vec<f64> = (0..2 * n_free as usize).map(|_| 0.04 * rnd()).collect();
         if let Some((mut c, mut cw)) = step_lp(&pcs, cur_len, jtr, true, Some(&d))
             .and_then(|(c, cw)| fix_state(c, cw, deadline))

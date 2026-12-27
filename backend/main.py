@@ -8,6 +8,7 @@ Serves:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
@@ -28,6 +29,7 @@ from backend.spade_engine import (
     get_active_engine_name,
     get_cluster_workers,
     get_cpu_count,
+    get_orchestrator_client,
     get_orchestrator_status,
     get_orchestrator_url,
     renest_with_locked,
@@ -43,8 +45,15 @@ from backend.validator import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATASETS_DIR = REPO_ROOT / "data" / "dataset-FinalHackathon-main"
+FALLBACK_DATA_DIR = REPO_ROOT / "data"
 FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
 TEAM_CONFIG_PATH = Path(__file__).resolve().parent / "team_config.json"
+
+
+def _active_datasets_dir() -> Path:
+    if DATASETS_DIR.is_dir() and any(DATASETS_DIR.glob("*.json")):
+        return DATASETS_DIR
+    return FALLBACK_DATA_DIR
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
 MAX_STORED_JOBS = 25
@@ -84,8 +93,9 @@ def _load_dataset_by_name(name: str) -> tuple[str, dict[str, Any]]:
     clean = Path(name).name
     if not clean.endswith(".json"):
         clean += ".json"
-    path = (DATASETS_DIR / clean).resolve()
-    if not str(path).startswith(str(DATASETS_DIR.resolve())) or not path.is_file():
+    active_dir = _active_datasets_dir().resolve()
+    path = (active_dir / clean).resolve()
+    if not str(path).startswith(str(active_dir)) or not path.is_file():
         raise HTTPException(status_code=404, detail=f"Không tìm thấy bộ dữ liệu '{name}'.")
     return clean, json.loads(path.read_text(encoding="utf-8"))
 
@@ -175,8 +185,9 @@ async def api_update_team_config(request: Request) -> dict[str, Any]:
 @app.get("/api/datasets")
 def api_list_datasets() -> dict[str, Any]:
     items: list[dict[str, Any]] = []
-    if DATASETS_DIR.is_dir():
-        for p in sorted(DATASETS_DIR.glob("*.json")):
+    active_dir = _active_datasets_dir()
+    if active_dir.is_dir():
+        for p in sorted(active_dir.glob("*.json")):
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
                 summary = summarize_input(data)
@@ -312,7 +323,7 @@ async def api_plan_run(request: Request) -> JSONResponse:
         "status": "running",
         "phase": "phase_a",
         "percent": 5,
-        "message": "Đang khởi tạo bộ lập kế hoạch cắt (manh_nhat)...",
+        "message": "Đang khởi tạo bộ lập kế hoạch cắt...",
         "dataset_name": dataset_name,
         "direction_mode": direction_mode,
         "started_at": time.time(),
@@ -358,6 +369,7 @@ async def api_plan_run(request: Request) -> JSONResponse:
                 stop_event=stop_ev,
                 time_budget_sec=max_time_sec,
                 use_cache=False,
+                run_id=job_id,
             )
             with _JOBS_LOCK:
                 job_rec["status"] = "completed"
@@ -380,6 +392,7 @@ async def api_plan_run(request: Request) -> JSONResponse:
 
 @app.post("/api/plan/stop/{job_id}")
 def api_plan_stop(job_id: str) -> dict[str, Any]:
+    should_cancel = False
     with _JOBS_LOCK:
         rec = _JOBS.get(job_id)
         if rec is None:
@@ -389,7 +402,19 @@ def api_plan_stop(job_id: str) -> dict[str, Any]:
             ev.set()
             rec["stopping"] = True
             rec["message"] = "Đang dừng sớm và chốt 3 phương án tốt nhất hiện có..."
-        return {"job_id": job_id, "stopping": True, "status": rec["status"]}
+            should_cancel = True
+        status_now = rec["status"]
+    if should_cancel:
+        # Immediately fire best-effort cooperative cancel to Orchestrator (<= 0.45s)
+        orch = get_orchestrator_client()
+        if orch is not None:
+            threading.Thread(
+                target=orch.cancel_run,
+                args=(job_id, 0.45),
+                name=f"cancel-{job_id}",
+                daemon=True,
+            ).start()
+    return {"job_id": job_id, "stopping": True, "status": status_now}
 
 
 @app.get("/api/plan/status/{job_id}")
@@ -439,17 +464,19 @@ async def api_marker_single(request: Request) -> dict[str, Any]:
     max_table_len = _parse_optional_float(body.get("max_table_length"), "max_table_length")
     min_gap_mm = _parse_nonneg_float(body.get("min_gap_mm"), "min_gap_mm")
     piece_angles = body.get("piece_angles") if isinstance(body.get("piece_angles"), dict) else None
-    time_limit = float(body.get("time_limit_sec") or 2.5)
+    raw_t = body.get("max_time_sec") if body.get("max_time_sec") is not None else body.get("time_limit_sec")
+    time_limit = float(raw_t) if (raw_t is not None and raw_t != "") else 15.0
 
     try:
-        res = run_single_marker(
+        res = await asyncio.to_thread(
+            run_single_marker,
             inp=inp,
             mode=mode,
             ratio=ratio,
             direction_mode=direction_mode,
             max_sets_per_marker=max_sets,
             max_table_length=max_table_len,
-            time_limit_sec=min(max(0.5, time_limit), 15.0),
+            time_limit_sec=min(max(0.5, time_limit), 300.0),
             piece_angles=piece_angles,
             min_gap_mm=min_gap_mm,
         )

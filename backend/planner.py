@@ -15,6 +15,7 @@ import itertools
 import math
 import threading
 import time
+import uuid
 from collections import defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import reduce
@@ -26,6 +27,8 @@ from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 
 from backend.spade_engine import (
     FINALS_NEST_BIN,
+    _build_items_for_ratio,
+    _deterministic_shelf_fallback,
     compute_pattern_hash,
     get_cached_marker,
     get_cluster_workers,
@@ -283,6 +286,7 @@ def _solve_milp_instance(
     max_fabric: float | None = None,
     max_markers: int | None = None,
     excluded_marker_sets: list[frozenset[int]] | None = None,
+    banned_indices: set[int] | None = None,
     time_limit: float = 3.0,
     mip_rel_gap: float = 1e-5,
 ) -> tuple[list[int], float, int] | None:
@@ -295,6 +299,9 @@ def _solve_milp_instance(
     # Upper bound U_k on plies for each candidate
     U = []
     for k in range(K):
+        if banned_indices and k in banned_indices:
+            U.append(0)
+            continue
         ub = min(ord_vec[s] // cand_vecs[k][s] for s in range(D) if cand_vecs[k][s] > 0)
         U.append(max(0, int(ub)))
 
@@ -370,10 +377,15 @@ def _solve_milp_instance(
         constraints=LinearConstraint(A, row_lb, row_ub),
         options={"time_limit": float(time_limit), "mip_rel_gap": float(mip_rel_gap)},
     )
-    if not res.success or res.x is None:
+    # Accept valid integer incumbents even when HiGHS hits `time_limit` (status=1, res.success=False)
+    if res.x is None:
+        return None
+    if not res.success and getattr(res, "status", None) != 1:
         return None
 
     plies = [int(round(res.x[k])) for k in range(K)]
+    if any(p < 0 or p > U[k] for k, p in enumerate(plies)):
+        return None
     # Verify exact order equality after rounding
     for s in range(D):
         got = sum(cand_vecs[k][s] * plies[k] for k in range(K))
@@ -382,6 +394,14 @@ def _solve_milp_instance(
 
     total_fab = sum(cand_lengths[k] * plies[k] for k in range(K))
     n_markers = sum(1 for p in plies if p > 0)
+    if max_fabric is not None and total_fab > float(max_fabric) + 1e-3:
+        return None
+    if max_markers is not None and n_markers > int(max_markers):
+        return None
+    sup = frozenset(k for k, p in enumerate(plies) if p > 0)
+    for ex_set in excluded_marker_sets or []:
+        if ex_set and sup == ex_set:
+            return None
     return plies, total_fab, n_markers
 
 
@@ -578,11 +598,15 @@ def run_cut_order_plan(
     continue_search: bool = False,
     time_budget_sec: float | None = None,
     use_cache: bool = False,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute the `manh_nhat` 3-Phase Cut Order Planning Engine (Short-Mix + Adaptive LP
     Shadow-Pricing + 180° Symmetry for free_180 & per_set_one_way + Size-Template Borrowing
     `dress` + `--warm-step` + 3-Strategy HiGHS MILP) and return 3 validated plans."""
     t_start = time.perf_counter()
+    t_start_mono = time.monotonic()
+    run_id = run_id or f"run_{uuid.uuid4().hex[:10]}"
+    run_cancelled = threading.Event()
     min_gap_mm = max(0.0, float(min_gap_mm or 0.0))
 
     def _emit(phase: str, pct: int, msg: str) -> None:
@@ -628,18 +652,19 @@ def run_cut_order_plan(
                 f"chỉ riêng 1 bộ cỡ {s} đã cần tối thiểu {max(longest, set_mm_vec[i]):.1f} mm."
             )
 
-    # Exact `manh_nhat/short_mix.py` limits: auto_sets = 24 if D == 1 else 6, max_pieces = 130
-    auto_sets = 24 if D == 1 else 6
+    # Dynamic piece-count & set-count caps (no artificial hard-clamp to 6/8 on small-piece
+    # datasets or large user-specified limits; always allow single-set markers regardless of piece count).
+    max_pieces_cap = 160 if (max_sets_per_marker is not None and int(max_sets_per_marker) > 6) else 130
+    min_pcs = max(1, min(pcs_vec))
+    min_set_mm = max(1.0, min(set_mm_vec))
+    cap_by_pcs = max(1, max_pieces_cap // min_pcs)
+    cap_by_len = max(1, int(limit_mm / min_set_mm)) if max_table_length is not None else total_order
+
     if max_sets_per_marker is not None:
         effective_max_sets = max(1, min(int(max_sets_per_marker), total_order))
     else:
-        effective_max_sets = max(1, min(auto_sets, total_order))
-        if max_table_length is not None:
-            min_set_mm = min(set_mm_vec)
-            cap_by_len = max(1, int(limit_mm / max(min_set_mm, 1.0)))
-            effective_max_sets = max(1, min(effective_max_sets, cap_by_len))
-
-    max_pieces_cap = 130
+        auto_sets = min(24, cap_by_pcs)
+        effective_max_sets = max(1, min(auto_sets, total_order, cap_by_len))
 
     # Detect fast unit-test mode vs real `manh_nhat` timed optimization
     fast_test_mode = (
@@ -655,43 +680,65 @@ def run_cut_order_plan(
     else:
         budget_sec = 60.0
 
-    # Reserve ~2.0s at the end for final 3-strategy HiGHS MILP + strict Shapely validation
-    milp_reserve_sec = 0.5 if fast_test_mode else min(3.5, max(1.8, budget_sec * 0.04))
-    search_budget = max(3.0, budget_sec - milp_reserve_sec)
+    # Single unified Hard Wall-Clock Deadline (includes setup + search + MILP + validate)
+    if fast_test_mode:
+        finalization_reserve = 0.5
+    elif budget_sec <= 40.0:
+        finalization_reserve = 3.2
+    elif budget_sec <= 90.0:
+        finalization_reserve = 3.6
+    else:
+        finalization_reserve = 4.0
+    hard_deadline = t_start_mono + budget_sec
+    dispatch_deadline = hard_deadline - finalization_reserve
+    search_budget = max(2.0, dispatch_deadline - t_start_mono)
 
-    # Build candidate universe matching `manh_nhat/short_mix.py` (supports arbitrary D >= 1)
+    def _rem_dispatch() -> float:
+        return dispatch_deadline - time.monotonic()
+
+    def _rem_hard() -> float:
+        return hard_deadline - time.monotonic()
+
+    def _elapsed_wall() -> float:
+        return time.monotonic() - t_start_mono
+
+    # Build candidate universe (supports arbitrary D >= 1 without combinatorial explosion)
     universe_vecs: list[tuple[int, ...]] = []
     seen_u: set[tuple[int, ...]] = set()
+
+    def _try_add_vec(v: tuple[int, ...]) -> bool:
+        s_tot = sum(v)
+        if s_tot < 1 or s_tot > effective_max_sets:
+            return False
+        if any(v[i] < 0 or v[i] > ord_vec[i] for i in range(D)):
+            return False
+        # Always allow single-set markers (s_tot == 1) even if 1 set has > max_pieces_cap pieces
+        if s_tot > 1 and sum(v[i] * pcs_vec[i] for i in range(D)) > max_pieces_cap:
+            return False
+        if s_tot > 1 and sum(v[i] * set_mm_vec[i] for i in range(D)) > limit_mm:
+            return False
+        if v in seen_u:
+            return False
+        seen_u.add(v)
+        universe_vecs.append(v)
+        return True
+
+    enum_max_sets = effective_max_sets
     if D == 1:
         for m_tot in range(1, effective_max_sets + 1):
-            v = (m_tot,)
-            if m_tot > ord_vec[0]:
-                continue
-            if m_tot > 1 and m_tot * pcs_vec[0] > max_pieces_cap:
-                continue
-            if m_tot > 1 and m_tot * set_mm_vec[0] > limit_mm:
-                continue
-            seen_u.add(v)
-            universe_vecs.append(v)
+            _try_add_vec((m_tot,))
     elif D <= 5:
-        enum_max_sets = min(effective_max_sets, 6 if max_sets_per_marker is None else min(effective_max_sets, 8))
+        # Keep full exhaustive enumeration up to m <= 8 for D <= 4 and m <= 4 for D == 5
+        enum_max_sets = min(effective_max_sets, 8 if D <= 4 else 4)
         for m_tot in range(1, enum_max_sets + 1):
             for comb in itertools.combinations_with_replacement(range(D), m_tot):
                 vl = [0] * D
                 for idx in comb:
                     vl[idx] += 1
-                v = tuple(vl)
-                if any(v[i] > ord_vec[i] for i in range(D)):
-                    continue
-                if m_tot > 1 and sum(v[i] * pcs_vec[i] for i in range(D)) > max_pieces_cap:
-                    continue
-                if m_tot > 1 and sum(v[i] * set_mm_vec[i] for i in range(D)) > limit_mm:
-                    continue
-                if v not in seen_u:
-                    seen_u.add(v)
-                    universe_vecs.append(v)
+                _try_add_vec(tuple(vl))
     else:
         # High-D adaptive coverage (D >= 6): balanced 1..2-set base + pairwise sums up to 6 sets
+        enum_max_sets = min(effective_max_sets, 2)
         cand_ratios_hd = generate_candidate_ratios(
             inp=inp,
             effective_max_sets=effective_max_sets,
@@ -702,9 +749,7 @@ def run_cut_order_plan(
         base_vecs: list[tuple[int, ...]] = []
         for r in cand_ratios_hd:
             v = tuple(int(r.get(s, 0)) for s in sizes)
-            if sum(v) > 0 and v not in seen_u:
-                seen_u.add(v)
-                universe_vecs.append(v)
+            if _try_add_vec(v):
                 base_vecs.append(v)
         lp_max_sets = min(effective_max_sets, 6)
         for i in range(len(base_vecs)):
@@ -714,16 +759,66 @@ def run_cut_order_plan(
                 if len(universe_vecs) >= 420:
                     break
                 v = tuple(base_vecs[i][k] + base_vecs[j][k] for k in range(D))
-                if v in seen_u or sum(v) > lp_max_sets:
+                if sum(v) <= lp_max_sets:
+                    _try_add_vec(v)
+
+    # Strategic larger-set injection (when effective_max_sets > enum_max_sets for D >= 2):
+    # adds ~15-25 order-proportional backbones, GCD multiples & even-symmetric scaled mixes up
+    # to hi_sets without blowing up C(D+m-1, m).
+    if D >= 2:
+        g_ord = _gcd_list(ord_vec)
+        gcd_v = tuple(x // g_ord for x in ord_vec)
+        _try_add_vec(gcd_v)
+
+        hi_sets = min(effective_max_sets, total_order, cap_by_pcs, cap_by_len)
+        if hi_sets > enum_max_sets:
+            added_strategic = 0
+            max_strategic = 28
+
+            # 1. Exact multiples k * gcd_v
+            if sum(gcd_v) > 0:
+                k_mult = 2
+                while k_mult * sum(gcd_v) <= hi_sets and added_strategic < max_strategic:
+                    if _try_add_vec(tuple(k_mult * x for x in gcd_v)):
+                        added_strategic += 1
+                    k_mult += 1
+
+            # 2. Order-proportional backbones spanning (enum_max_sets + 1 .. hi_sets)
+            span_m = list(range(enum_max_sets + 1, hi_sets + 1))
+            if len(span_m) > 10:
+                # Always include top end, even counts near top, and evenly spaced milestones
+                step = max(1, len(span_m) // 8)
+                picked_m = sorted(set(span_m[::step] + span_m[-3:]))
+            else:
+                picked_m = span_m
+            for m_t in reversed(picked_m):
+                if added_strategic >= max_strategic:
+                    break
+                v_lr = tuple(_largest_remainder_round([float(x) for x in ord_vec], m_t, ord_vec))
+                if _try_add_vec(v_lr):
+                    added_strategic += 1
+
+            # 3. Scaled even-symmetric short mixes (e.g. 2*v, 3*v, 4*v of pure/pair/all-ones mixes)
+            seed_bases: list[tuple[int, ...]] = [tuple(1 for _ in range(D))]
+            for i in range(D):
+                seed_bases.append(tuple(1 if k == i else 0 for k in range(D)))
+            for i in range(D // 2):
+                j = D - 1 - i
+                if j != i:
+                    seed_bases.append(tuple(1 if k in (i, j) else 0 for k in range(D)))
+            for base_v in seed_bases:
+                bsum = sum(base_v)
+                if bsum <= 0:
                     continue
-                if any(v[k] > ord_vec[k] for k in range(D)):
-                    continue
-                if sum(v[k] * pcs_vec[k] for k in range(D)) > max_pieces_cap:
-                    continue
-                if sum(v[k] * set_mm_vec[k] for k in range(D)) > limit_mm:
-                    continue
-                seen_u.add(v)
-                universe_vecs.append(v)
+                for mult in range(2, (hi_sets // bsum) + 1):
+                    if added_strategic >= max_strategic:
+                        break
+                    if mult * bsum <= enum_max_sets:
+                        continue
+                    if _try_add_vec(tuple(mult * x for x in base_v)):
+                        added_strategic += 1
+                if added_strategic >= max_strategic:
+                    break
 
     vec_to_rt_all = {
         v: tuple((sizes[i], v[i]) for i in range(D) if v[i] > 0)
@@ -731,7 +826,7 @@ def run_cut_order_plan(
     }
     rt_to_vec_all = {rt: v for v, rt in vec_to_rt_all.items()}
 
-    # Phase 1 initial queue matching `manh_nhat/short_mix.py`:
+    # Phase 1 initial queue:
     # - D == 1: all 1..effective_max_sets sorted by set count
     # - 2 <= D <= 4: all 1..3-set mixes + (1,)*D
     # - D == 5: all 1..2-set mixes + (1,)*5
@@ -754,22 +849,6 @@ def run_cut_order_plan(
         all_ones_v = tuple(1 for _ in range(D))
         if all_ones_v in seen_u and all_ones_v not in queue_vecs:
             queue_vecs.append(all_ones_v)
-
-    # Also ensure GCD compact backbone is in universe (helps Plan 3 Minimal Markers on 3-plan web output)
-    if D > 1:
-        g_ord = _gcd_list(ord_vec)
-        gcd_v = tuple(x // g_ord for x in ord_vec)
-        if (
-            sum(gcd_v) <= effective_max_sets
-            and sum(gcd_v[i] * pcs_vec[i] for i in range(D)) <= max_pieces_cap
-            and sum(gcd_v[i] * set_mm_vec[i] for i in range(D)) <= limit_mm
-            and gcd_v not in seen_u
-        ):
-            seen_u.add(gcd_v)
-            universe_vecs.append(gcd_v)
-            rt_g = tuple((sizes[i], gcd_v[i]) for i in range(D) if gcd_v[i] > 0)
-            vec_to_rt_all[gcd_v] = rt_g
-            rt_to_vec_all[rt_g] = gcd_v
 
     ones_vecs = [v for v in universe_vecs if sum(v) == 1]
     ones_rts = [vec_to_rt_all[v] for v in ones_vecs]
@@ -813,8 +892,11 @@ def run_cut_order_plan(
     cpu = get_cpu_count()
     orch_client = get_orchestrator_client()
     cluster_ex: HttpClusterExecutor | None = None
+    cluster_p50_overhead = 1.0
     if orch_client is not None:
-        total_slots = max(1, orch_client.total_threads())
+        orch_h = orch_client.get_health(max_age_sec=3.0) or {}
+        total_slots = max(1, int(orch_h.get("total_max_threads") or orch_client.total_threads() or 1))
+        cluster_p50_overhead = float(orch_h.get("p50_overhead_sec") or 1.0)
     else:
         worker_urls = get_cluster_workers()
         total_slots = cpu
@@ -957,9 +1039,10 @@ def run_cut_order_plan(
     last_live_eval_t = 0.0
     last_best_eff = -1.0
     live_milp_rts: set[tuple[tuple[str, int], ...]] = set()
+    last_live_sol_plies: dict[tuple[tuple[str, int], ...], int] | None = None
 
     def _emit_live(phase_code: str, phase_label: str, jobs_done: int, n_active: int, force_eval: bool = False) -> None:
-        nonlocal last_live_eval_t, last_best_eff
+        nonlocal last_live_eval_t, last_best_eff, last_live_sol_plies
         now = time.perf_counter()
         el = now - t_start
         done_rts_now = [rt for rt in pool_best if _fits_rt(rt)]
@@ -1018,9 +1101,12 @@ def run_cut_order_plan(
                     # Keep monotonically non-decreasing best observer readout
                     if q_eff >= last_best_eff - 1e-4:
                         live_milp_rts.clear()
+                        new_live_map: dict[tuple[tuple[str, int], ...], int] = {}
                         for k_i, pl in enumerate(q_plies):
                             if pl > 0:
                                 live_milp_rts.add(cand_rts[k_i])
+                                new_live_map[cand_rts[k_i]] = int(pl)
+                        last_live_sol_plies = new_live_map
                         previews = []
                         for k_i, pl in sorted(
                             ((i, p) for i, p in enumerate(q_plies) if p > 0),
@@ -1066,14 +1152,12 @@ def run_cut_order_plan(
     _emit(
         "phase_a",
         10,
-        f"Pha 1: Khởi động {len(init_queue_vecs)} phối cỡ ngắn trên {total_slots} luồng (manh_nhat)...",
+        f"Pha 1: Khởi động {len(init_queue_vecs)} phối cỡ ngắn trên {total_slots} luồng...",
     )
     _emit_live("phase_1", "Pha 1: Khởi động phối cỡ ngắn", 0, 0, force_eval=False)
 
-    t_loop = time.perf_counter()
-
     def _left() -> float:
-        return search_budget - (time.perf_counter() - t_loop)
+        return _rem_dispatch()
 
     busy_count: dict[tuple[tuple[str, int], ...], int] = defaultdict(int)
     deep_runs: dict[tuple[tuple[str, int], ...], int] = {}
@@ -1099,6 +1183,7 @@ def run_cut_order_plan(
         final_from = 0.55
     template_turn = 1
     is_wide_cluster = total_slots >= 16
+    cluster_tail_margin = max(1.2, min(4.5, cluster_p50_overhead + 0.5)) if is_wide_cluster else 0.5
     max_par_per_mix = max(2, total_slots // 4)
 
     def _unseen_hope(v: tuple[int, ...]) -> float:
@@ -1153,10 +1238,10 @@ def run_cut_order_plan(
         in_phase3: bool,
     ) -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None, float | None, str] | None:
         nonlocal deep_seq
-        # Leave small LP2 + network completion cushion on wide clusters so jobs finish cleanly within max_time_sec!
-        pad_tail = 3.2 if (in_phase3 and is_wide_cluster and search_budget >= 30.0) else 0.5
-        rem = _left() - pad_tail
-        if rem < 1.3:
+        # Dynamic tail margin derived from real cluster p50 overhead (~1.5s when fast, higher when laggy)
+        pad_tail = cluster_tail_margin if (in_phase3 and is_wide_cluster and search_budget >= 20.0) else 0.6
+        rem = _rem_dispatch() - pad_tail
+        if rem < 0.9:
             return None
 
         # Compute exact LP fabric share per done mix so high-impact winners get the lion's share of deep seeds
@@ -1227,16 +1312,13 @@ def run_cut_order_plan(
             # Overflow spare Phase-2 threads onto basis contenders with medium duration
             t_job = min(rem, max(4.0, base_t * 2.0) * max(0.7, min(1.3, n_pcs / 55.0)))
         elif is_wide_cluster:
-            # 68T DEEP WAVE SCHEDULER:
-            # Runs true deep 1T trajectories (30-40s on 60s budget; 90-150s on 300s budget!)
-            # while staggering 25% of seeds to mid-wave checkpoints so warm-start chains,
-            # `dress()` template updates, and the Live Observer continuously advance!
+            # 86T DEEP WAVE SCHEDULER (deadline-clamped: NO 12s floor when rem is small!)
             pcs_scale = max(0.82, min(1.18, n_pcs / 60.0))
             if rem <= 52.0:
                 if rem >= 22.0 and (deep_seq % 4 == 0):
-                    t_job = min(rem, max(10.0, rem * 0.45 * pcs_scale))
+                    t_job = min(rem, max(8.0, rem * 0.45 * pcs_scale))
                 else:
-                    t_job = min(rem, max(12.0, rem * 0.94))
+                    t_job = min(rem, max(0.8, rem * 0.92))
             else:
                 wave_base = min(150.0, max(35.0, rem * 0.46))
                 if deep_seq % 4 == 0:
@@ -1245,11 +1327,12 @@ def run_cut_order_plan(
                     t_job = min(rem, wave_base * pcs_scale)
         else:
             t_job = min(
-                _left() - 0.3,
+                rem,
                 max(5.0, 0.13 * search_budget) * max(0.6, min(1.5, n_pcs / 60.0)),
             )
 
-        if t_job < 1.2:
+        t_job = min(t_job, max(0.0, _rem_dispatch() - pad_tail))
+        if t_job < 0.8:
             return None
 
         prof = "balanced" if (in_phase3 and d_cnt % 6 == 5) else "fast_fail"
@@ -1269,30 +1352,39 @@ def run_cut_order_plan(
         return chosen_rt, t_job, None, None, prof
 
     def _pick_next_job() -> tuple[tuple[tuple[str, int], ...], float, list[list[dict[str, Any]]] | None, float | None, str] | None:
-        if init_queue_vecs:
+        while init_queue_vecs:
             v = init_queue_vecs.pop(0)
             rt = vec_to_rt_all[v]
+            rem_d = _rem_dispatch()
+            if not fast_test_mode and sum(v) > 1 and rem_d < 1.5:
+                continue
             n_pcs = _vec_pieces(v)
             if fast_test_mode:
                 t_job = base_t
             else:
-                t_job = min(max(0.6, _left() - 0.3), base_t * max(0.5, min(1.6, n_pcs / 45.0)))
-            return rt, t_job, None, None, "fast_fail"
+                t_job = min(max(0.6, rem_d - 0.8), base_t * max(0.5, min(1.6, n_pcs / 45.0)))
+            return rt, max(0.5, t_job), None, None, "fast_fail"
 
-        if fast_test_mode or _left() < 1.5 or _stopped():
+        if fast_test_mode or _stopped():
             return None
 
         # Squeeze any 1-set mix that still exceeds table length before LP pricing
         short_ones = [rt for rt in ones_rts if busy_count[rt] == 0 and not _fits_rt(rt)]
         if short_ones:
+            rem_d = _rem_dispatch()
+            if rem_d < 0.8:
+                return None
             rt = min(short_ones, key=lambda r: runs_count.get(r, 0))
             nr = runs_count.get(rt, 0)
-            t_job = min(_left() - 0.3, base_t * (2 + nr))
-            if t_job < 1.2:
+            t_job = min(max(0.5, rem_d - 0.5), base_t * (2 + nr))
+            if t_job < 0.5:
                 return None
             if rt in pool_best and nr % 2 == 1:
                 return rt, t_job, [pool_best[rt]["placements"]], 0.0015, "fast_fail"
             return rt, t_job, None, None, "fast_fail"
+
+        if _rem_dispatch() < 1.5:
+            return None
 
         nonlocal cached_lp_ver, cached_lp_data
         if cached_lp_ver == pool_ver and cached_lp_data is not None:
@@ -1318,13 +1410,33 @@ def run_cut_order_plan(
             cached_lp_ver = pool_ver
             cached_lp_data = (done_rts, prices, lp_x, lp_obj)
 
-        elapsed_loop = time.perf_counter() - t_loop
+        elapsed_loop = _elapsed_wall()
 
         # Phase 3: Deep Focused Basis Waves (with `dress()` template transfer + fresh `--symmetry on` + warm `0.0015`)
         if elapsed_loop > final_from * search_budget:
             return _pick_focused_basis_job(done_rts, prices, lp_x, lp_obj, in_phase3=True)
 
         # Phase 2: Adaptive LP Shadow-Price Column Generation + `unseen_hope`
+        done_by_size_desc = sorted(
+            ((rt_to_vec_all[rt], float(pool_best[rt]["length_mm"])) for rt in pool_best if rt in rt_to_vec_all),
+            key=lambda t: (-sum(t[0]), t[1]),
+        )
+
+        def _greedy_len_est(v: tuple[int, ...]) -> float | None:
+            rem_v = list(v)
+            tot_l = 0.0
+            for dv, dl in done_by_size_desc:
+                if sum(dv) == 0:
+                    continue
+                k_take = min(rem_v[i] // dv[i] for i in range(D) if dv[i] > 0)
+                if k_take > 0:
+                    tot_l += k_take * dl
+                    for i in range(D):
+                        rem_v[i] -= k_take * dv[i]
+                    if all(x == 0 for x in rem_v):
+                        return tot_l
+            return None
+
         choice: tuple[float, tuple[int, ...], tuple[tuple[str, int], ...]] | None = None
         for v in universe_vecs:
             rt = vec_to_rt_all[v]
@@ -1336,9 +1448,13 @@ def run_cut_order_plan(
                 hope = 0.02 / ((1 + n_r) ** 0.6)
             else:
                 p_ab = _parts_vec(v)
-                if p_ab is None:
-                    continue
-                length_est = p_ab[0]
+                if p_ab is not None:
+                    length_est = p_ab[0]
+                else:
+                    g_est = _greedy_len_est(v)
+                    if g_est is None:
+                        continue
+                    length_est = g_est
                 hope = _unseen_hope(v)
             if length_est * 0.97 > limit_mm:
                 continue
@@ -1357,16 +1473,17 @@ def run_cut_order_plan(
         n_r = runs_count.get(chosen_rt, 0)
         n_pcs = _vec_pieces(v_ch)
         if is_wide_cluster:
-            # Keep Phase 2 screening probes crisp (<= 8s on 60s run) so all 68T enter Phase 3 deep waves on time!
+            # Keep Phase 2 screening probes crisp (<= 8s on 60s run) so all 86T enter Phase 3 deep waves on time!
             p2_max = min(max(6.5, 0.12 * search_budget), 18.0)
-            t_cap_p2 = min(_left() - 2.0, max(2.0, search_budget * final_from - elapsed_loop + 3.0), p2_max)
+            t_cap_p2 = min(_rem_dispatch() - cluster_tail_margin, max(2.0, search_budget * final_from - elapsed_loop + 3.0), p2_max)
         else:
-            t_cap_p2 = _left() - 0.3
+            t_cap_p2 = _rem_dispatch() - 0.6
         t_job = min(
-            max(1.5, t_cap_p2),
+            max(0.8, t_cap_p2),
             max(2.0, base_t * 1.3) * max(0.6, n_pcs / 50.0) * (1.0 + 0.35 * n_r),
         )
-        if t_job < 1.2:
+        t_job = min(t_job, max(0.0, _rem_dispatch() - (cluster_tail_margin if is_wide_cluster else 0.6)))
+        if t_job < 0.8:
             return None
         if chosen_rt in pool_best:
             if n_r % 3 != 0:
@@ -1387,12 +1504,16 @@ def run_cut_order_plan(
     try:
         while True:
             while len(active_futs) < total_slots and not _stopped():
-                if not init_queue_vecs and (fast_test_mode or _left() <= 1.6):
+                if not init_queue_vecs and (fast_test_mode or _rem_dispatch() <= 1.5):
                     break
                 nxt = _pick_next_job()
                 if nxt is None:
                     break
                 rt, t_job, st_blocks, ws_val, prof_name = nxt
+                rem_now = _rem_dispatch()
+                if not fast_test_mode and rem_now < 0.9 and sum(c for _, c in rt) > 1:
+                    break
+                job_max_wall = None if fast_test_mode else max(1.5, rem_now + 0.3)
                 seed_seq += 1
                 busy_count[rt] += 1
                 fut = pool_exec.submit(
@@ -1416,17 +1537,24 @@ def run_cut_order_plan(
                     min_gap_mm,
                     ws_val,
                     None,
+                    run_id,
+                    job_max_wall,
+                    run_cancelled,
                 )
                 active_futs[fut] = rt
 
+            all_ones_ready = all(rt in pool_best and _fits_rt(rt) for rt in ones_rts)
+            if _stopped():
+                break
+            if not fast_test_mode and _rem_dispatch() <= 0.0 and all_ones_ready:
+                break
+            if not fast_test_mode and _rem_hard() <= 1.2:
+                break
             if not active_futs:
                 break
 
-            wait_timeout = 0.5 if stop_event is not None else None
+            wait_timeout = 0.25 if fast_test_mode else min(0.35, max(0.05, _rem_dispatch()))
             done_set, _ = wait(active_futs.keys(), timeout=wait_timeout, return_when=FIRST_COMPLETED)
-            if _stopped() and all(rt in pool_best and _fits_rt(rt) for rt in ones_rts):
-                # User requested early stop & we already have a complete valid plan pool!
-                break
 
             improved_any = False
             for fut in done_set:
@@ -1453,8 +1581,16 @@ def run_cut_order_plan(
                         pool_ver += 1
                         improved_any = True
 
+            all_ones_ready = all(rt in pool_best and _fits_rt(rt) for rt in ones_rts)
+            if _stopped():
+                break
+            if not fast_test_mode and _rem_dispatch() <= 0.0 and all_ones_ready:
+                break
+            if not fast_test_mode and _rem_hard() <= 1.2:
+                break
+
             # Compute phase & smooth percentage (10% -> 88%) and push lightweight live observer snapshot
-            el_loop = time.perf_counter() - t_loop
+            el_loop = _elapsed_wall()
             if init_queue_vecs:
                 p_code = "phase_1"
                 p_label = "Pha 1: Phối cỡ ngắn (1–3 bộ)"
@@ -1483,7 +1619,53 @@ def run_cut_order_plan(
                 force_eval=(improved_any and live_best_state["best_efficiency_pct"] is None),
             )
     finally:
-        pool_exec.shutdown(wait=not _stopped(), cancel_futures=True)
+        run_cancelled.set()
+        has_inflight = bool(active_futs)
+        pool_exec.shutdown(wait=False, cancel_futures=True)
+        if orch_client is not None and (has_inflight or _stopped()):
+            orch_client.cancel_run(run_id, timeout=0.45)
+
+    # Emergency feasibility safety net: ensure every active 1-set mix exists even if all
+    # cluster nodes failed at t=0 or user pressed Stop during the very first second.
+    missing_ones = [rt for rt in ones_rts if rt not in pool_best or not _fits_rt(rt)]
+    if missing_ones:
+        for idx_m, rt in enumerate(missing_ones):
+            rd = dict(rt)
+            rem_em = _rem_hard() - 1.0
+            em_res = None
+            if not _stopped() and rem_em > 0.8:
+                per_t = min(1.5, max(0.4, rem_em / max(1, len(missing_ones) - idx_m)))
+                em_res = nest_one_marker_direct(
+                    inp,
+                    inp_str,
+                    pattern_hash,
+                    rd,
+                    direction_mode,
+                    time_sec=max(0.35, per_t - 0.3),
+                    threads=1,
+                    seed=seed_eff * 1000 + 990 + idx_m,
+                    piece_angles=piece_angles,
+                    quality="fast",
+                    use_cache=False,
+                    cluster_ex=None,
+                    orch_client=None,
+                    profile="fast_fail",
+                    symmetry="on",
+                    min_gap_mm=min_gap_mm,
+                    max_wall_sec=per_t,
+                )
+            if em_res is None or (max_table_length is not None and float(em_res["length_mm"]) > max_table_length + EPS):
+                items_em = _build_items_for_ratio(inp, rd)
+                em_res = _deterministic_shelf_fallback(
+                    inp,
+                    items_em,
+                    min_gap_mm=min_gap_mm,
+                    direction_mode=direction_mode,
+                    piece_angles=piece_angles if direction_mode == "free_180" else None,
+                )
+                em_res["ratio"] = rd
+            if rt not in pool_best or float(em_res["length_mm"]) < float(pool_best[rt]["length_mm"]):
+                pool_best[rt] = em_res
 
     # Filter out candidates exceeding user's max_table_length
     valid_rt_list: list[tuple[tuple[str, int], ...]] = []
@@ -1549,16 +1731,51 @@ def run_cut_order_plan(
             valid_lengths = [valid_lengths[i] for i in keep_set]
 
     # ------------------------------------------------------------------
-    # FINAL MILP: 3 Distinct Valid Cutting Plan Strategies
+    # FINAL MILP: 3 Distinct Valid Cutting Plan Strategies (Deadline-Aware + Safe Fallback)
     # ------------------------------------------------------------------
-    _emit("phase_c", 90, f"Đang chọn 3 phương án tối ưu (HiGHS MILP) từ {len(valid_rt_list)} sơ đồ...")
-    _emit_live("milp", "Đang chốt 3 phương án tối ưu (MILP)", jobs_done, 0, force_eval=True)
+    _emit("phase_c", 90, "Đang tổng hợp 3 phương án tối ưu...")
+    _emit_live("finalizing", "Đang tổng hợp 3 phương án tối ưu...", jobs_done, 0, force_eval=False)
     K = len(valid_rt_list)
     L_arr = np.array(valid_lengths, dtype=np.float64)
     ones_y = np.ones(K, dtype=np.float64)
+    rt_to_valid_idx = {rt: idx for idx, rt in enumerate(valid_rt_list)}
+
+    def _milp_rem() -> float:
+        return max(0.0, hard_deadline - 0.55 - time.monotonic())
+
+    def _build_safe_fallback_sol() -> tuple[list[int], float, int] | None:
+        # 1. Prefer best live MILP solution captured during search if all ratios remain valid
+        if last_live_sol_plies:
+            plies_lv = [0] * K
+            ok_lv = True
+            for rt_k, ply_k in last_live_sol_plies.items():
+                idx_k = rt_to_valid_idx.get(rt_k)
+                if idx_k is None:
+                    ok_lv = False
+                    break
+                plies_lv[idx_k] = int(ply_k)
+            if ok_lv and all(
+                sum(valid_vecs[k][s] * plies_lv[k] for k in range(K)) == ord_vec[s]
+                for s in range(D)
+            ):
+                fab_lv = sum(valid_lengths[k] * plies_lv[k] for k in range(K))
+                nm_lv = sum(1 for p in plies_lv if p > 0)
+                return plies_lv, fab_lv, nm_lv
+        # 2. Guaranteed exact-order fallback using 1-set markers
+        plies_fb = [0] * K
+        for s_idx, sz in enumerate(sizes):
+            idx_one = rt_to_valid_idx.get(((sz, 1),))
+            if idx_one is None:
+                return None
+            plies_fb[idx_one] = int(ord_vec[s_idx])
+        fab_fb = sum(valid_lengths[k] * plies_fb[k] for k in range(K))
+        nm_fb = sum(1 for p in plies_fb if p > 0)
+        return plies_fb, fab_fb, nm_fb
 
     # Plan 1: Pure Fabric Efficiency (`marker_penalty_mm = 2.0`, matching `manh_nhat/short_mix.py`,
     # plus zero-loss <= 5 mm tie-break to remove redundant marker splits)
+    tlim_1 = max(0.35, min(1.5, _milp_rem() * 0.35))
+    gap_1 = 2e-4 if budget_sec <= 45.0 else 5e-5
     sol1 = _solve_milp_instance(
         sizes,
         ord_vec,
@@ -1566,12 +1783,16 @@ def run_cut_order_plan(
         valid_lengths,
         cost_p=L_arr,
         cost_y=2.0 * ones_y,
+        time_limit=tlim_1,
+        mip_rel_gap=gap_1,
     )
+    if sol1 is None:
+        sol1 = _build_safe_fallback_sol()
     if sol1 is None:
         raise ValueError("MILP không tìm được lời giải khớp chính xác đơn hàng với các ràng buộc đã nhập.")
 
     plies1, f_opt, m1 = sol1
-    if m1 > 1:
+    if m1 > 1 and _milp_rem() >= 0.45:
         tie_sol = _solve_milp_instance(
             sizes,
             ord_vec,
@@ -1580,8 +1801,8 @@ def run_cut_order_plan(
             cost_p=(1e-5 / max(f_opt, 1.0)) * L_arr,
             cost_y=ones_y,
             max_fabric=f_opt + 5.0,
-            time_limit=0.6,
-            mip_rel_gap=1e-3,
+            time_limit=min(0.4, max(0.18, _milp_rem() * 0.18)),
+            mip_rel_gap=2e-3,
         )
         if tie_sol is not None and tie_sol[2] < m1:
             sol1 = tie_sol
@@ -1589,151 +1810,155 @@ def run_cut_order_plan(
 
     sig1 = tuple(plies1)
     sup1 = frozenset(k for k, p in enumerate(plies1) if p > 0)
+    used_sigs: set[tuple[int, ...]] = {sig1}
+    used_sups: list[frozenset[int]] = [sup1]
 
-    # Plan 2: Balanced Pareto (minimum possible fabric with strictly fewer markers than Plan 1!)
+    def _register_sol(cand: tuple[list[int], float, int] | None) -> tuple[list[int], float, int] | None:
+        if cand is None:
+            return None
+        sig = tuple(cand[0])
+        if sig in used_sigs:
+            return None
+        used_sigs.add(sig)
+        sup = frozenset(k for k, p in enumerate(cand[0]) if p > 0)
+        if sup not in used_sups:
+            used_sups.append(sup)
+        return cand
+
+    def _fast_ban_distinct_sol(source_plies: list[int], tlim_cap: float = 0.45) -> tuple[list[int], float, int] | None:
+        """Ultra-fast distinct-plan generator: ban a single multi-set marker from `source_plies`
+        via `ub=0` (solves in ~15-60ms in HiGHS without weak no-good cut relaxations!)."""
+        multi_used = sorted(
+            (k for k, p in enumerate(source_plies) if p > 0 and sum(valid_vecs[k]) > 1),
+            key=lambda k: -(source_plies[k] * valid_lengths[k]),
+        )
+        for k_ban in multi_used:
+            rem_b = _milp_rem()
+            if rem_b < 0.15:
+                break
+            cand_b = _register_sol(
+                _solve_milp_instance(
+                    sizes,
+                    ord_vec,
+                    valid_vecs,
+                    valid_lengths,
+                    cost_p=L_arr,
+                    cost_y=2.0 * ones_y,
+                    banned_indices={k_ban},
+                    time_limit=min(tlim_cap, max(0.15, rem_b * 0.5)),
+                    mip_rel_gap=3e-3,
+                )
+            )
+            if cand_b is not None:
+                return cand_b
+        return None
+
+    # Plan 2: Distinct Pareto alternative (strictly fewer markers than Plan 1 if feasible,
+    # otherwise next-best efficiency with a distinct marker support).
     sol2 = None
-    if m1 > 1:
-        cand = _solve_milp_instance(
-            sizes,
-            ord_vec,
-            valid_vecs,
-            valid_lengths,
-            cost_p=L_arr,
-            cost_y=2.0 * ones_y,
-            max_markers=m1 - 1,
-            time_limit=0.7,
-            mip_rel_gap=1e-3,
-        )
-        if cand is not None and tuple(cand[0]) != sig1:
-            sol2 = cand
-
-    if sol2 is None:
-        sol2 = _solve_milp_instance(
-            sizes,
-            ord_vec,
-            valid_vecs,
-            valid_lengths,
-            cost_p=L_arr,
-            cost_y=(0.01 * f_opt) * ones_y,
-            excluded_marker_sets=[sup1],
-            time_limit=0.7,
-            mip_rel_gap=1e-3,
-        )
-
-    # Plan 3: Minimal Markers (Good Efficiency)
-    used_sigs = {sig1}
-    used_sups = [sup1]
-    if sol2 is not None:
-        used_sigs.add(tuple(sol2[0]))
-        used_sups.append(frozenset(k for k, p in enumerate(sol2[0]) if p > 0))
-
-    sol3 = None
-    tiny_fab_weight = (1e-6 / max(f_opt, 1.0)) * L_arr
-    for bound_mult in (1.04, 1.12, None):
-        max_f = f_opt * bound_mult if bound_mult is not None else None
-        cand = _solve_milp_instance(
-            sizes,
-            ord_vec,
-            valid_vecs,
-            valid_lengths,
-            cost_p=tiny_fab_weight,
-            cost_y=ones_y,
-            max_fabric=max_f,
-            time_limit=0.6,
-            mip_rel_gap=1e-3,
-        )
-        if cand is not None and tuple(cand[0]) not in used_sigs:
-            sol3 = cand
-            break
-
-    if sol3 is None:
-        for bound_mult in (1.08, None):
-            max_f = f_opt * bound_mult if bound_mult is not None else None
-            cand = _solve_milp_instance(
+    if m1 > 1 and _milp_rem() >= 0.25:
+        sol2 = _register_sol(
+            _solve_milp_instance(
                 sizes,
                 ord_vec,
                 valid_vecs,
                 valid_lengths,
-                cost_p=tiny_fab_weight,
-                cost_y=ones_y,
-                max_fabric=max_f,
+                cost_p=L_arr,
+                cost_y=2.0 * ones_y,
+                max_markers=m1 - 1,
                 excluded_marker_sets=used_sups,
-                time_limit=0.6,
-                mip_rel_gap=1e-3,
+                time_limit=min(0.55, max(0.20, _milp_rem() * 0.30)),
+                mip_rel_gap=3e-3,
             )
-            if cand is not None and tuple(cand[0]) not in used_sigs:
-                sol3 = cand
-                break
+        )
+
+    if sol2 is None and _milp_rem() >= 0.25:
+        sol2 = _register_sol(
+            _solve_milp_instance(
+                sizes,
+                ord_vec,
+                valid_vecs,
+                valid_lengths,
+                cost_p=L_arr,
+                cost_y=(0.005 * f_opt) * ones_y,
+                excluded_marker_sets=used_sups,
+                time_limit=min(0.50, max(0.20, _milp_rem() * 0.35)),
+                mip_rel_gap=5e-3,
+            )
+        )
 
     if sol2 is None:
-        sol2 = sol3 or sol1
-    if sol3 is None:
-        sol3 = sol2
+        sol2 = _fast_ban_distinct_sol(plies1, tlim_cap=0.45)
 
-    raw_plans = [
-        (
-            "pure_efficiency",
-            "Phương án 1 — Thuần tối ưu hiệu suất vải",
-            "Tối thiểu hóa tuyệt đối tổng lượng vải sử dụng cho toàn đơn hàng.",
-            sol1,
-        ),
-        (
-            "balanced",
-            "Phương án 2 — Cân bằng hiệu suất & số sơ đồ",
-            "Giảm số lượng sơ đồ phải lập trong khi giữ hiệu suất vải sát mức tối ưu.",
-            sol2,
-        ),
-        (
-            "min_markers",
-            "Phương án 3 — Tối ưu ít sơ đồ nhất",
-            "Tối thiểu hóa số sơ đồ & thao tác trải cắt mà hiệu suất vải vẫn tốt.",
-            sol3,
-        ),
-    ]
+    # Plan 3: 3rd genuinely distinct feasible plan (prefer even fewer markers on the Pareto
+    # frontier, then minimal markers with distinct support, then fast variable-ban distinct plan).
+    sol3 = None
+    min_m_so_far = min(m1, sol2[2]) if sol2 is not None else m1
+    if min_m_so_far > 1 and _milp_rem() >= 0.25:
+        sol3 = _register_sol(
+            _solve_milp_instance(
+                sizes,
+                ord_vec,
+                valid_vecs,
+                valid_lengths,
+                cost_p=L_arr,
+                cost_y=2.0 * ones_y,
+                max_markers=min_m_so_far - 1,
+                excluded_marker_sets=used_sups,
+                time_limit=min(0.50, max(0.20, _milp_rem() * 0.40)),
+                mip_rel_gap=3e-3,
+            )
+        )
+
+    if sol3 is None and _milp_rem() >= 0.25:
+        tiny_fab_weight = (1e-6 / max(f_opt, 1.0)) * L_arr
+        for cp, cy, max_f, tlim, gap in (
+            (tiny_fab_weight, ones_y, f_opt * 1.10, 0.45, 5e-3),
+            (L_arr, (0.015 * f_opt) * ones_y, None, 0.45, 5e-3),
+        ):
+            rem_m = _milp_rem()
+            if rem_m < 0.20:
+                break
+            sol3 = _register_sol(
+                _solve_milp_instance(
+                    sizes,
+                    ord_vec,
+                    valid_vecs,
+                    valid_lengths,
+                    cost_p=cp,
+                    cost_y=cy,
+                    max_fabric=max_f,
+                    excluded_marker_sets=used_sups,
+                    time_limit=min(tlim, max(0.18, rem_m * 0.50)),
+                    mip_rel_gap=gap,
+                )
+            )
+            if sol3 is not None:
+                break
+
+    if sol3 is None:
+        sol3 = _fast_ban_distinct_sol(plies1, tlim_cap=0.40)
+    if sol3 is None and sol2 is not None:
+        sol3 = _fast_ban_distinct_sol(sol2[0], tlim_cap=0.40)
+
+    if sol2 is None:
+        sol2 = sol3 or _register_sol(_build_safe_fallback_sol()) or sol1
+    if sol3 is None:
+        sol3 = _register_sol(_build_safe_fallback_sol()) or sol2
 
     best_nested: dict[tuple[tuple[str, int], ...], dict[str, Any]] = dict(pool_best)
 
-    # Order the 3 plans in clean Pareto roles
+    # Pre-sort raw candidate plans by exact fabric ascending (efficiency descending), then fewer markers
+    raw_sols = [sol1, sol2, sol3]
     scored_sols = []
-    for plan_key, title, subtitle, (plies, _, _) in raw_plans:
+    for plies, _, _ in raw_sols:
         fab = sum(float(best_nested[valid_rt_list[k]]["length_mm"]) * p for k, p in enumerate(plies) if p > 0)
         n_m = sum(1 for p in plies if p > 0)
         scored_sols.append((fab, n_m, plies))
-
-    by_fab = sorted(range(len(scored_sols)), key=lambda i: (scored_sols[i][0], scored_sols[i][1]))
-    idx_pure = by_fab[0]
-    rem_idxs = [i for i in range(len(scored_sols)) if i != idx_pure]
-    rem_idxs.sort(key=lambda i: (scored_sols[i][1], scored_sols[i][0]))
-    idx_min_m = rem_idxs[0]
-    idx_bal = rem_idxs[1] if len(rem_idxs) > 1 else idx_min_m
-
-    raw_plans = [
-        (
-            "pure_efficiency",
-            "Phương án 1 — Thuần tối ưu hiệu suất vải",
-            "Tối thiểu hóa tuyệt đối tổng lượng vải sử dụng cho toàn đơn hàng.",
-            (scored_sols[idx_pure][2], scored_sols[idx_pure][0], scored_sols[idx_pure][1]),
-        ),
-        (
-            "balanced",
-            "Phương án 2 — Cân bằng hiệu suất & số sơ đồ",
-            "Cân đối giữa số lượng sơ đồ phải lập và hiệu suất sử dụng vải.",
-            (scored_sols[idx_bal][2], scored_sols[idx_bal][0], scored_sols[idx_bal][1]),
-        ),
-        (
-            "min_markers",
-            "Phương án 3 — Tối ưu ít sơ đồ nhất",
-            "Tối thiểu hóa số sơ đồ & thao tác trải cắt trong khi giữ hiệu suất tốt.",
-            (scored_sols[idx_min_m][2], scored_sols[idx_min_m][0], scored_sols[idx_min_m][1]),
-        ),
-    ]
+    scored_sols.sort(key=lambda t: (t[0], t[1]))
 
     # Determine auto-proposed max_plies_per_spread when user omitted it
-    all_plan_max_plies = [
-        max((p for p in plies if p > 0), default=1)
-        for _, _, _, (plies, _, _) in raw_plans
-    ]
-    plan1_max_ply = all_plan_max_plies[0]
+    plan1_max_ply = max((p for p in scored_sols[0][2] if p > 0), default=1)
     auto_spread_cap: int | None
     if max_plies_per_spread is not None:
         auto_spread_cap = int(max_plies_per_spread)
@@ -1746,7 +1971,7 @@ def run_cut_order_plan(
     elapsed_sec = time.perf_counter() - t_start
 
     plans_out: list[dict[str, Any]] = []
-    for plan_key, title, subtitle, (plies, _, _) in raw_plans:
+    for _, _, plies in scored_sols:
         plies_pairs = [(valid_rt_list[k], int(p)) for k, p in enumerate(plies) if p > 0]
         official_json, ui_placements = _build_plan_output_json(
             plies_pairs, best_nested, auto_spread_cap
@@ -1764,9 +1989,9 @@ def run_cut_order_plan(
         )
         plans_out.append(
             {
-                "plan_id": plan_key,
-                "title": title,
-                "subtitle": subtitle,
+                "plan_id": "",
+                "title": "",
+                "subtitle": "",
                 "recommended": False,
                 "valid": val["valid"],
                 "errors": val["errors"],
@@ -1779,25 +2004,39 @@ def run_cut_order_plan(
             }
         )
 
-    # Auto-select & highlight the valid plan with the HIGHEST overall fabric efficiency
-    # (within 1 cm = 0.01 m total fabric tie -> prefer fewest independent spreads, then fewest markers!)
-    valid_idxs = [i for i in range(len(plans_out)) if plans_out[i]["valid"]]
-    if valid_idxs:
-        min_fab = min(plans_out[i]["metrics"]["total_fabric_m"] for i in valid_idxs)
-        best_idx = max(
-            valid_idxs,
-            key=lambda i: (
-                1 if abs(plans_out[i]["metrics"]["total_fabric_m"] - min_fab) <= 0.01 else 0,
-                -plans_out[i]["metrics"]["num_spreads"] if abs(plans_out[i]["metrics"]["total_fabric_m"] - min_fab) <= 0.01 else 0,
-                plans_out[i]["metrics"]["overall_efficiency_pct"],
-                -plans_out[i]["metrics"]["num_spreads"],
-                -plans_out[i]["metrics"]["num_markers"],
-            ),
+    # Sort plans strictly descending by efficiency (PA 1 >= PA 2 >= PA 3); within equal
+    # displayed % and 1 cm fabric tie, prefer fewer independent spreads, then fewer markers.
+    plans_out.sort(
+        key=lambda p: (
+            0 if p["valid"] else 1,
+            -p["metrics"]["overall_efficiency_pct"],
+            round(p["metrics"]["total_fabric_m"], 2),
+            p["metrics"]["num_spreads"],
+            p["metrics"]["num_markers"],
+            p["metrics"]["total_fabric_m"],
         )
-    else:
-        best_idx = 0
-    plans_out[best_idx]["recommended"] = True
-    best_plan = plans_out[best_idx]
+    )
+
+    canonical_ids = ("pure_efficiency", "balanced", "min_markers")
+    p1_markers = plans_out[0]["metrics"]["num_markers"] if plans_out else 0
+    for idx, p_item in enumerate(plans_out):
+        p_item["plan_id"] = canonical_ids[idx] if idx < len(canonical_ids) else f"plan_{idx + 1}"
+        if idx == 0:
+            p_item["title"] = "Phương án 1 — Thuần tối ưu hiệu suất vải"
+            p_item["subtitle"] = "Hiệu suất sử dụng vải cao nhất trong các phương án khả thi."
+        elif idx == 1:
+            p_item["title"] = "Phương án 2 — Cân bằng hiệu suất & số sơ đồ"
+            p_item["subtitle"] = "Cân đối giữa hiệu suất sử dụng vải và cơ cấu sơ đồ/bàn trải."
+        else:
+            if p_item["metrics"]["num_markers"] < p1_markers:
+                p_item["title"] = "Phương án 3 — Tối ưu ít sơ đồ nhất"
+                p_item["subtitle"] = "Giảm số sơ đồ & thao tác trải cắt trong khi giữ hiệu suất tốt."
+            else:
+                p_item["title"] = "Phương án 3 — Phương án khả thi thay thế"
+                p_item["subtitle"] = "Cơ cấu phối cỡ thay thế hoàn toàn hợp lệ cho toàn đơn hàng."
+
+    plans_out[0]["recommended"] = True
+    best_plan = plans_out[0]
 
     # Compute explicit Auto-Proposed vs User-Specified Limits for UI display
     best_max_sets = max((m["total_sets"] for m in best_plan["marker_details"]), default=1)
@@ -1848,6 +2087,18 @@ def run_cut_order_plan(
     }
 
 
+def _ratio_for_exact_sets(inp: dict[str, Any], target_sets: int) -> dict[str, int]:
+    """Allocate `target_sets` sets proportionally to active order quantities."""
+    order_raw = {str(s): int(q) for s, q in inp["order"].items() if int(q) > 0}
+    sizes = sort_sizes(list(order_raw.keys()))
+    ord_vec = [order_raw[s] for s in sizes]
+    cap = max(1, min(int(target_sets), sum(ord_vec)))
+    vec = _largest_remainder_round([float(x) for x in ord_vec], cap, ord_vec)
+    if sum(vec) == 0 and vec:
+        vec[0] = 1
+    return {sizes[i]: vec[i] for i in range(len(sizes)) if vec[i] > 0}
+
+
 def suggest_single_marker_ratio(
     inp: dict[str, Any],
     max_sets_per_marker: int | None = None,
@@ -1860,20 +2111,29 @@ def suggest_single_marker_ratio(
     ord_vec = [order_raw[s] for s in sizes]
     total_order = sum(ord_vec)
     size_areas = _compute_size_areas(inp)
+    pcs_per_size: dict[str, int] = defaultdict(int)
+    for p in inp["pieces"]:
+        sz = str(p["size"])
+        if sz in order_raw:
+            pcs_per_size[sz] += int(p["quantity"])
 
-    # Pick ideal set count m
     avg_area = sum(order_raw[s] * size_areas[s] for s in sizes) / max(1, total_order)
-    if max_table_length is not None:
-        m_by_len = max(1, int((max_table_length * W * 0.80) / max(avg_area, 1.0)))
-    else:
-        m_by_len = 6 if len(sizes) >= 2 else 4
+    avg_pcs = sum(order_raw[s] * pcs_per_size[s] for s in sizes) / max(1, total_order)
+    cap_by_pcs = max(1, 130 // max(1, int(round(avg_pcs))))
 
-    cap = min(max_sets_per_marker or 8, m_by_len, total_order)
-    cap = max(1, cap)
-    vec = _largest_remainder_round([float(x) for x in ord_vec], cap, ord_vec)
-    if sum(vec) == 0:
-        vec[0] = 1
-    return {sizes[i]: vec[i] for i in range(len(sizes)) if vec[i] > 0}
+    if max_table_length is not None:
+        m_by_len = max(1, int((max_table_length * W * 0.82) / max(avg_area, 1.0)))
+        if max_sets_per_marker is not None:
+            cap = min(int(max_sets_per_marker), m_by_len, total_order)
+        else:
+            cap = min(cap_by_pcs, m_by_len, total_order)
+    else:
+        if max_sets_per_marker is not None:
+            cap = min(int(max_sets_per_marker), total_order)
+        else:
+            cap = min(total_order, cap_by_pcs, 24 if len(sizes) == 1 else 12)
+
+    return _ratio_for_exact_sets(inp, max(1, cap))
 
 
 def run_single_marker(
@@ -1919,38 +2179,117 @@ def run_single_marker(
                 f"Tổng số bộ ({sum(chosen_ratio.values())}) vượt giới hạn {max_sets_per_marker} bộ/sơ đồ."
             )
 
-    # Nest; in auto_suggest mode, scale down gracefully if max_table_length is exceeded
-    res = nest_single_marker(
-        inp=inp,
-        ratio=chosen_ratio,
-        direction_mode=direction_mode,
-        quality="polish",
-        time_limit_sec=time_limit_sec,
-        max_table_length=max_table_length,
-        threads=min(4, get_cpu_count()),
-        piece_angles=piece_angles,
-        min_gap_mm=min_gap_mm,
-    )
+    # Single shared hard wall-clock deadline for Tab 2 (prevents shrink-loop budget multiplication!)
+    t0_mono = time.monotonic()
+    budget = max(0.5, float(time_limit_sec))
+    hard_deadline = t0_mono + budget
+    val_reserve = min(0.4, budget * 0.15)
+    run_id = f"single_{uuid.uuid4().hex[:10]}"
+    single_threads = min(4, get_cpu_count())
+
+    def _rem_nest() -> float:
+        return max(0.0, hard_deadline - val_reserve - time.monotonic())
 
     if mode == "auto_suggest" and max_table_length is not None:
-        while res["length_mm"] > max_table_length + EPS and sum(chosen_ratio.values()) > 1:
-            next_sets = sum(chosen_ratio.values()) - 1
-            chosen_ratio = suggest_single_marker_ratio(
-                inp,
-                max_sets_per_marker=next_sets,
-                max_table_length=None,
+        W = float(inp["W"])
+        size_areas = _compute_size_areas(inp)
+        est_len = sum(chosen_ratio[s] * size_areas.get(s, 0.0) for s in chosen_ratio) / max(0.80 * W, 1.0)
+        needs_probe = est_len >= 0.88 * max_table_length and sum(chosen_ratio.values()) > 1 and budget >= 3.0
+
+        if needs_probe:
+            probe_t = min(2.0, budget * 0.25, max(0.5, _rem_nest() - 0.5))
+            res = nest_single_marker(
+                inp=inp,
+                ratio=chosen_ratio,
+                direction_mode=direction_mode,
+                quality="fast",
+                time_limit_sec=max(0.4, probe_t),
+                max_table_length=max_table_length,
+                threads=single_threads,
+                use_cache=False,
+                piece_angles=piece_angles,
+                min_gap_mm=min_gap_mm,
+                run_id=run_id,
+                max_wall_sec=max(1.2, min(_rem_nest(), probe_t + 1.2)),
             )
+        else:
+            rem_now = _rem_nest()
             res = nest_single_marker(
                 inp=inp,
                 ratio=chosen_ratio,
                 direction_mode=direction_mode,
                 quality="polish",
-                time_limit_sec=time_limit_sec,
+                time_limit_sec=max(0.4, rem_now - 0.8),
                 max_table_length=max_table_length,
-                threads=min(4, get_cpu_count()),
+                threads=single_threads,
+                use_cache=False,
                 piece_angles=piece_angles,
                 min_gap_mm=min_gap_mm,
+                run_id=run_id,
+                max_wall_sec=max(1.2, rem_now),
             )
+
+        # Scale down within the SAME shared hard_deadline if marker exceeds max_table_length
+        while res["length_mm"] > max_table_length + EPS and sum(chosen_ratio.values()) > 1:
+            rem_now = _rem_nest()
+            if rem_now < 0.8:
+                break
+            cur_total = sum(chosen_ratio.values())
+            actual_len = max(float(res["length_mm"]), 1.0)
+            next_sets = min(cur_total - 1, max(1, int(cur_total * max_table_length / actual_len)))
+            chosen_ratio = _ratio_for_exact_sets(inp, next_sets)
+            step_t = min(2.0, max(0.4, rem_now * 0.45)) if rem_now >= 3.0 else max(0.4, rem_now - 0.6)
+            res = nest_single_marker(
+                inp=inp,
+                ratio=chosen_ratio,
+                direction_mode=direction_mode,
+                quality="fast" if rem_now >= 3.0 else "polish",
+                time_limit_sec=max(0.4, step_t),
+                max_table_length=max_table_length,
+                threads=single_threads,
+                use_cache=False,
+                piece_angles=piece_angles,
+                min_gap_mm=min_gap_mm,
+                run_id=run_id,
+                max_wall_sec=max(1.2, min(rem_now, step_t + 1.2)),
+            )
+
+        # Spend remaining shared budget to polish the winning ratio that fits the table!
+        rem_polish = _rem_nest()
+        if res["length_mm"] <= max_table_length + EPS and rem_polish >= 1.8:
+            polished = nest_single_marker(
+                inp=inp,
+                ratio=chosen_ratio,
+                direction_mode=direction_mode,
+                quality="polish",
+                time_limit_sec=max(0.5, rem_polish - 0.8),
+                max_table_length=max_table_length,
+                threads=single_threads,
+                seed=2,
+                use_cache=False,
+                piece_angles=piece_angles,
+                min_gap_mm=min_gap_mm,
+                run_id=run_id,
+                max_wall_sec=max(1.2, rem_polish),
+            )
+            if polished["length_mm"] < res["length_mm"]:
+                res = polished
+    else:
+        rem_now = _rem_nest()
+        res = nest_single_marker(
+            inp=inp,
+            ratio=chosen_ratio,
+            direction_mode=direction_mode,
+            quality="polish",
+            time_limit_sec=max(0.4, min(budget, rem_now - 0.8)),
+            max_table_length=max_table_length,
+            threads=single_threads,
+            use_cache=False,
+            piece_angles=piece_angles,
+            min_gap_mm=min_gap_mm,
+            run_id=run_id,
+            max_wall_sec=max(1.2, rem_now),
+        )
 
     official_placements = [
         {
@@ -1986,6 +2325,13 @@ def run_single_marker(
         "direction_mode": direction_mode,
         "min_gap_mm": min_gap_mm,
         "piece_angles": dict(piece_angles) if (direction_mode == "free_180" and piece_angles) else {},
+        "applied_constraints": {
+            "max_sets_per_marker": max_sets_per_marker,
+            "max_table_length": max_table_length,
+            "min_gap_mm": min_gap_mm,
+            "max_time_sec": round(float(time_limit_sec), 2),
+            "piece_angles": dict(piece_angles) if (direction_mode == "free_180" and piece_angles) else {},
+        },
         "ratio": chosen_ratio,
         "total_sets": sum(chosen_ratio.values()),
         "length_mm": round(val["marker_length_mm"], 3),

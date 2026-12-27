@@ -4,17 +4,13 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Clock,
   Download,
   Layers,
   Loader2,
   Play,
-  RotateCw,
-  Ruler,
   Square,
   TrendingUp,
   Upload,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -38,6 +34,7 @@ import {
   HeroMetricsBar,
   PlanActionBar,
 } from './components/BottomPlanPanel';
+import { EmptyCadBlueprint } from './components/EmptyCadBlueprint';
 import { Header } from './components/Header';
 import { MarkerSvgViewport } from './components/MarkerSvgViewport';
 import type {
@@ -76,6 +73,7 @@ const DIRECTION_TILES: { value: DirectionMode; label: string; desc: string }[] =
 
 const GAP_PRESETS = [0, 1, 2, 5];
 const TIME_PRESETS = [30, 60, 120, 300];
+const SINGLE_TIME_PRESETS = [5, 15, 30, 60];
 
 function formatDurationBadge(sec: number): string {
   if (sec < 60) return `${sec}s`;
@@ -103,20 +101,22 @@ function LiveSparkline({ history }: { history: { t: number; eff: number }[] }) {
     .join(' ');
   const delta = history[history.length - 1].eff - history[0].eff;
   return (
-    <div className="flex items-center gap-3 rounded-md border border-[#E4E4E7] bg-[#F8FAFC] px-2.5 py-1.5">
+    <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-(--bg-subtle)">
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0 overflow-visible">
         <polyline
           fill="none"
-          stroke="#059669"
+          stroke="var(--status-ok)"
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
           points={pts}
         />
       </svg>
-      <div className="text-right font-mono text-[11px] tabular-nums leading-tight">
-        <div className="font-bold text-[#059669]">+{delta.toFixed(2)}%</div>
-        <div className="text-[#64748B]">{minE.toFixed(2)}% → {history[history.length - 1].eff.toFixed(2)}%</div>
+      <div className="text-right num-tech text-[11px] leading-tight">
+        <div className="font-bold text-(--status-ok)">+{delta.toFixed(2)}%</div>
+        <div className="text-(--text-muted)">
+          {minE.toFixed(2)}% → {history[history.length - 1].eff.toFixed(2)}%
+        </div>
       </div>
     </div>
   );
@@ -147,11 +147,12 @@ export default function App() {
   const [pieceAngles, setPieceAngles] = useState<Record<string, number>>({});
   const [pieceAnglesOpen, setPieceAnglesOpen] = useState(false);
   const [maxPliesStr, setMaxPliesStr] = useState('80');
-  const [maxSetsStr, setMaxSetsStr] = useState('');
+  const [maxSetsStr, setMaxSetsStr] = useState('6');
   const [maxTableStr, setMaxTableStr] = useState('8');
   const [tableLenUnit, setTableLenUnit] = useState<'m' | 'mm'>('m');
   const [minGapStr, setMinGapStr] = useState('0');
   const [maxTimeStr, setMaxTimeStr] = useState('60');
+  const [singleMaxTimeStr, setSingleMaxTimeStr] = useState('15');
 
   // Tab 1: Cutting Plan state
   const [planRunning, setPlanRunning] = useState(false);
@@ -160,9 +161,19 @@ export default function App() {
   const [planProgress, setPlanProgress] = useState({ percent: 0, message: '', elapsed: 0 });
   const [liveBest, setLiveBest] = useState<LiveBestSnapshot | null>(null);
   const [planResult, setPlanResult] = useState<PlanRunResult | null>(null);
+  const [planRunVersion, setPlanRunVersion] = useState(0);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [selectedMarkerId, setSelectedMarkerId] = useState<number>(1);
   const [planError, setPlanError] = useState<string | null>(null);
+
+  const runTokenRef = useRef(0);
+  const activeJobIdRef = useRef<string | null>(null);
+  const liveBestRef = useRef<LiveBestSnapshot | null>(null);
+  const backupPlanRef = useRef<{
+    result: PlanRunResult;
+    planId: string | null;
+    markerId: number;
+  } | null>(null);
 
   // Live Manual Editing state for Tab 1
   const [deletedByMarker, setDeletedByMarker] = useState<Record<number, UIPlacement[]>>({});
@@ -175,6 +186,7 @@ export default function App() {
   const [singleRatio, setSingleRatio] = useState<Record<string, number>>({});
   const [singleRunning, setSingleRunning] = useState(false);
   const [singleResult, setSingleResult] = useState<SingleMarkerResult | null>(null);
+  const [singleRunVersion, setSingleRunVersion] = useState(0);
   const [singleDeleted, setSingleDeleted] = useState<UIPlacement[]>([]);
   const [singleError, setSingleError] = useState<string | null>(null);
   const [singleValidating, setSingleValidating] = useState(false);
@@ -263,14 +275,71 @@ export default function App() {
     if (!Number.isFinite(n)) return 60;
     return Math.max(10, Math.min(3600, Math.round(n)));
   };
+  const parseSingleMaxTimeSec = (s: string) => {
+    if (!s.trim()) return 15;
+    const n = Number.parseFloat(s);
+    if (!Number.isFinite(n)) return 15;
+    return Math.max(1, Math.min(300, Math.round(n)));
+  };
 
   const currentMinGapMm = parseMinGap(minGapStr);
   const currentMaxTimeSec = parseMaxTimeSec(maxTimeStr);
+  const currentSingleMaxTimeSec = parseSingleMaxTimeSec(singleMaxTimeStr);
   const currentMaxTableMm = parseTableLengthMm(maxTableStr, tableLenUnit);
   const isDefaultLimits =
     maxPliesStr.trim() === '80' &&
-    maxSetsStr.trim() === '' &&
+    maxSetsStr.trim() === '6' &&
     currentMaxTableMm === 8000;
+  const isDefaultSingleLimits =
+    maxSetsStr.trim() === '6' &&
+    currentMaxTableMm === 8000;
+
+  const normalizeOptIntOnBlur = (raw: string, setter: (v: string) => void) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setter('');
+      return;
+    }
+    const n = Number.parseInt(trimmed, 10);
+    setter(Number.isFinite(n) && n >= 1 ? String(n) : '');
+  };
+
+  const normalizeTableLenOnBlur = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setMaxTableStr('');
+      return;
+    }
+    const n = Number.parseFloat(trimmed);
+    setMaxTableStr(Number.isFinite(n) && n > 0 ? String(n) : '');
+  };
+
+  const normalizeMinGapOnBlur = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setMinGapStr('0');
+      return;
+    }
+    setMinGapStr(String(parseMinGap(trimmed)));
+  };
+
+  const normalizeMaxTimeOnBlur = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setMaxTimeStr('60');
+      return;
+    }
+    setMaxTimeStr(String(parseMaxTimeSec(trimmed)));
+  };
+
+  const normalizeSingleMaxTimeOnBlur = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setSingleMaxTimeStr('15');
+      return;
+    }
+    setSingleMaxTimeStr(String(parseSingleMaxTimeSec(trimmed)));
+  };
 
   useEffect(() => {
     if (!dsDropdownOpen) return;
@@ -279,11 +348,30 @@ export default function App() {
         setDsDropdownOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDsDropdownOpen(false);
+    };
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [dsDropdownOpen]);
 
   const initForDataset = useCallback((summary: InputSummary) => {
+    runTokenRef.current += 1;
+    const prevJob = activeJobIdRef.current;
+    activeJobIdRef.current = null;
+    if (prevJob) {
+      stopPlanRun(prevJob).catch(() => {});
+    }
+    backupPlanRef.current = null;
+    liveBestRef.current = null;
+    setPlanRunning(false);
+    setStoppingPlan(false);
+    setActiveJobId(null);
+    setLiveBest(null);
     setPlanResult(null);
     setSingleResult(null);
     setDeletedByMarker({});
@@ -418,11 +506,23 @@ export default function App() {
   // Tab 1: Run Cutting Plan Optimization
   const handleRunCuttingPlan = async () => {
     if (!inputData) return;
+    const myToken = ++runTokenRef.current;
+    if (planResult) {
+      backupPlanRef.current = {
+        result: planResult,
+        planId: selectedPlanId,
+        markerId: selectedMarkerId,
+      };
+    }
+
     setPlanError(null);
     setPlanRunning(true);
     setStoppingPlan(false);
+    setActiveJobId(null);
+    activeJobIdRef.current = null;
     setLiveBest(null);
-    setPlanProgress({ percent: 5, message: 'Đang khởi tạo lập kế hoạch cắt (manh_nhat)...', elapsed: 0 });
+    liveBestRef.current = null;
+    setPlanProgress({ percent: 5, message: 'Đang khởi tạo lập kế hoạch cắt...', elapsed: 0 });
     setDeletedByMarker({});
     setLiveValidation(null);
 
@@ -438,15 +538,24 @@ export default function App() {
         max_time_sec: currentMaxTimeSec,
         piece_angles: activePieceAngles,
       });
+      if (runTokenRef.current !== myToken) {
+        stopPlanRun(job_id).catch(() => {});
+        return;
+      }
+      activeJobIdRef.current = job_id;
       setActiveJobId(job_id);
 
       while (true) {
         const st = await fetchPlanStatus(job_id);
+        if (runTokenRef.current !== myToken) return;
         setPlanProgress({ percent: st.percent, message: st.message, elapsed: st.elapsed_sec });
         if (st.live_best) {
+          liveBestRef.current = st.live_best;
           setLiveBest(st.live_best);
         }
         if (st.status === 'completed' && st.result) {
+          backupPlanRef.current = null;
+          setPlanRunVersion((v) => v + 1);
           setPlanResult(st.result);
           setSelectedPlanId(st.result.recommended_plan_id);
           const recPlan =
@@ -458,22 +567,62 @@ export default function App() {
         if (st.status === 'failed') {
           throw new Error(st.error || 'Tối ưu kế hoạch cắt thất bại.');
         }
-        await new Promise((r) => setTimeout(r, 500));
+        await new Promise((r) => setTimeout(r, 400));
+        if (runTokenRef.current !== myToken) return;
       }
     } catch (err) {
+      if (runTokenRef.current !== myToken) return;
       setPlanError(err instanceof Error ? err.message : 'Lỗi chạy tối ưu.');
+      if (backupPlanRef.current) {
+        const prev = backupPlanRef.current;
+        setPlanResult(prev.result);
+        setSelectedPlanId(prev.planId);
+        setSelectedMarkerId(prev.markerId);
+        backupPlanRef.current = null;
+      }
     } finally {
-      setPlanRunning(false);
-      setStoppingPlan(false);
-      setActiveJobId(null);
+      if (runTokenRef.current === myToken) {
+        setPlanRunning(false);
+        setStoppingPlan(false);
+        setActiveJobId(null);
+        activeJobIdRef.current = null;
+      }
     }
   };
 
   const handleStopCuttingPlan = async () => {
-    if (!activeJobId || stoppingPlan) return;
+    if (!planRunning || stoppingPlan) return;
+    const hasLiveBest = liveBestRef.current?.best_efficiency_pct != null;
+
+    if (!hasLiveBest) {
+      // Abort early before any live solution arrived -> cancel backend job & immediately restore previous result
+      runTokenRef.current += 1;
+      const jid = activeJobIdRef.current;
+      activeJobIdRef.current = null;
+      if (jid) {
+        stopPlanRun(jid).catch(() => {});
+      }
+      if (backupPlanRef.current) {
+        const prev = backupPlanRef.current;
+        backupPlanRef.current = null;
+        setPlanResult(prev.result);
+        setSelectedPlanId(prev.planId);
+        setSelectedMarkerId(prev.markerId);
+      }
+      setPlanRunning(false);
+      setStoppingPlan(false);
+      setActiveJobId(null);
+      setLiveBest(null);
+      liveBestRef.current = null;
+      setPlanError(null);
+      return;
+    }
+
+    const jid = activeJobIdRef.current;
+    if (!jid) return;
     setStoppingPlan(true);
     try {
-      await stopPlanRun(activeJobId);
+      await stopPlanRun(jid);
     } catch {
       setStoppingPlan(false);
     }
@@ -760,8 +909,10 @@ export default function App() {
         max_table_length: currentMaxTableMm,
         min_gap_mm: currentMinGapMm,
         piece_angles: activePieceAngles,
-        time_limit_sec: 2.0,
+        max_time_sec: currentSingleMaxTimeSec,
+        time_limit_sec: currentSingleMaxTimeSec,
       });
+      setSingleRunVersion((v) => v + 1);
       setSingleResult(res);
     } catch (err) {
       setSingleError(err instanceof Error ? err.message : 'Lỗi giác sơ đồ đơn.');
@@ -792,13 +943,19 @@ export default function App() {
     );
     if (runValidate) {
       setSingleValidating(true);
+      const frozenMaxTable = singleResult.applied_constraints
+        ? singleResult.applied_constraints.max_table_length
+        : currentMaxTableMm;
+      const frozenMaxSets = singleResult.applied_constraints
+        ? singleResult.applied_constraints.max_sets_per_marker
+        : parseOptInt(maxSetsStr);
       try {
         const val = await validateMarkerLive({
           input: inputData,
           placements: nextPls,
           direction_mode: singleResult.direction_mode,
-          max_table_length: currentMaxTableMm,
-          max_sets_per_marker: parseOptInt(maxSetsStr),
+          max_table_length: frozenMaxTable,
+          max_sets_per_marker: frozenMaxSets,
           min_gap_mm: singleResult.min_gap_mm ?? 0,
           piece_angles: singleResult.piece_angles ?? null,
         });
@@ -823,13 +980,16 @@ export default function App() {
     if (!inputData || !singleResult) return;
     setSingleRenesting(true);
     setSingleError(null);
+    const frozenMaxTable = singleResult.applied_constraints
+      ? singleResult.applied_constraints.max_table_length
+      : currentMaxTableMm;
     try {
       const res = await renestMarkerApi({
         input: inputData,
         placements: singleResult.ui_placements,
         locked_flags: singleResult.ui_placements.map((p) => p.locked),
         direction_mode: singleResult.direction_mode,
-        max_table_length: currentMaxTableMm,
+        max_table_length: frozenMaxTable,
         min_gap_mm: singleResult.min_gap_mm ?? 0,
         piece_angles: singleResult.piece_angles ?? null,
         time_limit_sec: 2.0,
@@ -876,8 +1036,14 @@ export default function App() {
       ? 'grid-cols-3'
       : 'grid-cols-4';
 
+  const singleAppliedMaxTable = singleResult
+    ? singleResult.applied_constraints
+      ? singleResult.applied_constraints.max_table_length
+      : currentMaxTableMm
+    : currentMaxTableMm;
+
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[#F4F5F7] text-[#0F172A]">
+    <div className="h-screen overflow-hidden flex flex-col bg-(--bg-canvas) text-(--text-primary)">
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -887,25 +1053,27 @@ export default function App() {
           setTeam(saved);
         }}
         serverOnline={serverOnline}
+        datasetName={datasetName}
+        fabricWidth={inputSummary?.W ?? null}
       />
 
       {/* 100vh Split-Pane CAD Layout */}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* LEFT CONTROL SIDEBAR (fixed 336px desktop, sticky CTA footer) */}
-        <aside className="flex w-full lg:w-[336px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-[#E4E4E7] bg-white min-h-0">
-          <div className="flex-1 overflow-y-auto divide-y divide-[#E4E4E7]">
+        {/* LEFT PARAMETER INSPECTOR (fixed 312px desktop, sticky CTA footer) */}
+        <aside className="flex w-full lg:w-[312px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-(--border-subtle) bg-(--bg-surface) min-h-0">
+          <div className="flex-1 overflow-y-auto divide-y divide-(--border-subtle)">
             {/* Section 1: Dữ liệu đơn hàng */}
-            <section className="p-3.5 space-y-2.5">
+            <section className="px-3 py-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="border-l-[3px] border-[#2563EB] pl-2 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
+                <span className="text-[12px] font-semibold text-(--text-primary)">
                   Dữ liệu đơn hàng
                 </span>
                 {inputSummary && (
                   <span
                     title="Khổ vải cố định theo file dữ liệu JSON"
-                    className="rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 font-mono text-[11px] font-bold text-[#1D4ED8] tabular-nums"
+                    className="num-tech text-[11.5px] font-medium text-(--text-muted)"
                   >
-                    W = {inputSummary.W} mm
+                    W {inputSummary.W} mm
                   </span>
                 )}
               </div>
@@ -915,17 +1083,18 @@ export default function App() {
                 <div ref={dsDropdownRef} className="relative flex-1 min-w-0">
                   <button
                     type="button"
+                    aria-expanded={dsDropdownOpen}
                     onClick={() => setDsDropdownOpen((v) => !v)}
-                    className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2.5 text-left hover:border-[#94A3B8] hover:bg-[#F4F5F7] cursor-pointer"
+                    className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-(--border-default) bg-(--bg-subtle) px-2.5 text-left hover:border-(--border-strong) hover:bg-(--bg-hover) transition-colors cursor-pointer"
                   >
-                    <span className="truncate font-mono text-xs font-bold text-[#0F172A]">
+                    <span className="truncate num-tech text-xs font-semibold text-(--text-primary)">
                       {datasetName || 'Chọn bộ dữ liệu...'}
                     </span>
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-(--text-muted)" />
                   </button>
 
                   {dsDropdownOpen && (
-                    <div className="absolute left-0 top-full z-40 mt-1 max-h-64 w-72 overflow-y-auto rounded-lg border border-[#E4E4E7] bg-white py-1 shadow-xl">
+                    <div className="absolute left-0 top-full z-40 mt-1 max-h-64 w-72 overflow-y-auto rounded-md border border-(--border-default) bg-(--bg-surface) py-1 shadow-lg">
                       {datasets.map((d) => {
                         const sel = d.name === datasetName && !isCustomUpload;
                         return (
@@ -933,18 +1102,18 @@ export default function App() {
                             key={d.name}
                             type="button"
                             onClick={() => loadDatasetByName(d.name)}
-                            className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs cursor-pointer ${
+                            className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
                               sel
-                                ? 'bg-[#F1F5F9] font-semibold text-[#0F172A]'
-                                : 'text-[#334155] hover:bg-[#F8FAFC]'
+                                ? 'bg-(--selected-row-bg) font-semibold text-(--text-primary)'
+                                : 'text-(--text-secondary) hover:bg-(--bg-hover) hover:text-(--text-primary)'
                             }`}
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <Check className={`h-3 w-3 shrink-0 ${sel ? 'opacity-100' : 'opacity-0'}`} />
-                              <span className="truncate font-mono">{d.name}</span>
+                              <Check className={`h-3 w-3 shrink-0 text-(--accent) ${sel ? 'opacity-100' : 'opacity-0'}`} />
+                              <span className="truncate num-tech">{d.name}</span>
                             </div>
-                            <span className="shrink-0 font-mono text-[10px] text-[#64748B] tabular-nums">
-                              W={d.W} · {d.total_order} SP
+                            <span className="shrink-0 num-tech text-[10.5px] text-(--text-muted)">
+                              W {d.W} · {d.total_order} SP
                             </span>
                           </button>
                         );
@@ -970,7 +1139,7 @@ export default function App() {
                   onClick={() => fileInputRef.current?.click()}
                   title="Tải file JSON mới từ máy (hoặc kéo-thả vào cửa sổ)"
                   aria-label="Tải file JSON từ máy"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#E4E4E7] bg-white text-[#475569] hover:border-[#94A3B8] hover:bg-[#F4F5F7] hover:text-[#0F172A] cursor-pointer"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-(--border-default) bg-(--bg-surface) text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary) transition-colors cursor-pointer"
                 >
                   <Upload className="h-3.5 w-3.5" />
                 </button>
@@ -979,28 +1148,28 @@ export default function App() {
               {/* Adaptive Order Display: horizontal table for <=5 short sizes, adaptive grid for many or long/special-char sizes */}
               {inputSummary &&
                 (useCompactOrderTable ? (
-                  <div className="overflow-hidden rounded-md border border-[#E4E4E7]">
-                    <table className="w-full text-center font-mono text-xs tabular-nums">
+                  <div className="overflow-hidden rounded-md border border-(--border-subtle)">
+                    <table className="w-full text-center num-tech text-xs">
                       <thead>
-                        <tr className="border-b border-[#E4E4E7] bg-[#F8FAFC] text-[11px] text-[#475569]">
+                        <tr className="border-b border-(--border-subtle) bg-(--bg-subtle) text-[11px] text-(--text-secondary)">
                           {inputSummary.active_sizes.map((s) => (
-                            <th key={s} className="py-1 font-bold">
+                            <th key={s} className="py-1 font-medium">
                               {s}
                             </th>
                           ))}
-                          <th className="border-l border-[#E4E4E7] py-1 font-bold text-[#0F172A]">
+                          <th className="border-l border-(--border-subtle) py-1 font-semibold text-(--text-primary)">
                             Tổng
                           </th>
                         </tr>
                       </thead>
                       <tbody>
-                        <tr className="bg-white font-bold text-[#0F172A]">
+                        <tr className="bg-(--bg-surface) font-semibold text-(--text-primary)">
                           {inputSummary.active_sizes.map((s) => (
-                            <td key={s} className="py-1.5">
+                            <td key={s} className="py-1">
                               {inputSummary.order[s]}
                             </td>
                           ))}
-                          <td className="border-l border-[#E4E4E7] py-1.5 text-[#1D4ED8]">
+                          <td className="border-l border-(--border-subtle) py-1 font-bold text-(--text-primary)">
                             {inputSummary.total_order}
                           </td>
                         </tr>
@@ -1008,15 +1177,15 @@ export default function App() {
                     </table>
                   </div>
                 ) : (
-                  <div className="rounded-md border border-[#E4E4E7] bg-[#FAFAFA] p-2 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-[#475569]">
+                  <div className="rounded-md border border-(--border-subtle) bg-(--bg-subtle) p-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-medium text-(--text-secondary)">
                       <span>{inputSummary.active_sizes.length} cỡ đặt cắt</span>
-                      <span className="font-mono font-bold text-[#1D4ED8] tabular-nums">
+                      <span className="num-tech font-semibold text-(--text-primary)">
                         Tổng: {inputSummary.total_order} SP
                       </span>
                     </div>
                     <div
-                      className={`max-h-36 overflow-y-auto grid gap-1 font-mono text-xs tabular-nums ${
+                      className={`max-h-36 overflow-y-auto grid gap-1 num-tech text-xs ${
                         maxActiveSizeLen > 7 ? 'grid-cols-2' : 'grid-cols-3'
                       }`}
                     >
@@ -1024,10 +1193,10 @@ export default function App() {
                         <div
                           key={s}
                           title={`${s}: ${inputSummary.order[s]} sản phẩm`}
-                          className="flex items-center justify-between gap-1.5 rounded border border-[#E4E4E7] bg-white px-2 py-1"
+                          className="flex items-center justify-between gap-1.5 rounded border border-(--border-subtle) bg-(--bg-surface) px-2 py-1"
                         >
-                          <span className="truncate font-bold text-[#475569]">{s}</span>
-                          <span className="shrink-0 font-bold text-[#0F172A]">
+                          <span className="truncate font-medium text-(--text-secondary)">{s}</span>
+                          <span className="shrink-0 font-semibold text-(--text-primary)">
                             {inputSummary.order[s]}
                           </span>
                         </div>
@@ -1038,11 +1207,11 @@ export default function App() {
             </section>
 
             {/* Section 2: Chiều hướng giác & Góc xoay từng chi tiết */}
-            <section className="p-3.5 space-y-2.5">
-              <span className="block border-l-[3px] border-[#2563EB] pl-2 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
+            <section className="px-3 py-2 space-y-1.5">
+              <span className="block text-[12px] font-semibold text-(--text-primary)">
                 Chiều hướng giác
               </span>
-              <div className="grid grid-cols-3 gap-1 rounded-md border border-[#E4E4E7] bg-[#F4F5F7] p-0.5">
+              <div className="grid grid-cols-3 gap-0.5 rounded-md border border-(--border-default) bg-(--selected-track-bg) p-0.5">
                 {DIRECTION_TILES.map((opt) => {
                   const active = directionMode === opt.value;
                   return (
@@ -1051,10 +1220,10 @@ export default function App() {
                       type="button"
                       title={opt.desc}
                       onClick={() => setDirectionMode(opt.value)}
-                      className={`h-8 rounded-[4px] px-1.5 text-center text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`h-7 rounded-[4px] px-1.5 text-center text-xs transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#0F172A] text-white'
-                          : 'text-[#475569] hover:text-[#0F172A]'
+                          ? 'border border-(--border-default) bg-(--selected-tab-bg) font-semibold text-(--text-primary) shadow-[0_1px_1px_rgba(17,24,39,0.05)]'
+                          : 'border border-transparent font-medium text-(--text-secondary) hover:text-(--text-primary)'
                       }`}
                     >
                       {opt.label}
@@ -1063,61 +1232,61 @@ export default function App() {
                 })}
               </div>
 
-              {/* Per-Piece Rotation Angle Configurator (ONLY in 'free_180' mode) */}
+              {/* Per-Piece Rotation Angle Configurator (ONLY in 'free_180' mode — flat disclosure, no card-in-card) */}
               {directionMode === 'free_180' && (
-                <div className="rounded-md border border-[#E4E4E7] bg-[#FAFAFA]">
+                <div className="border-t border-(--border-subtle) pt-1.5">
                   <button
                     type="button"
+                    aria-expanded={pieceAnglesOpen}
                     onClick={() => setPieceAnglesOpen((v) => !v)}
-                    className="flex h-9 w-full items-center justify-between px-2.5 text-left hover:bg-[#F1F5F9] cursor-pointer"
+                    className="-mx-1 flex h-7 w-[calc(100%+8px)] items-center justify-between rounded px-1 text-left hover:bg-(--bg-subtle) transition-colors cursor-pointer"
                   >
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+                    <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-(--text-secondary)">
                       {pieceAnglesOpen ? (
-                        <ChevronDown className="h-4 w-4 text-[#64748B]" />
+                        <ChevronDown className="h-3.5 w-3.5 text-(--text-muted)" />
                       ) : (
-                        <ChevronRight className="h-4 w-4 text-[#64748B]" />
+                        <ChevronRight className="h-3.5 w-3.5 text-(--text-muted)" />
                       )}
-                      <RotateCw className="h-3.5 w-3.5 text-[#64748B]" />
                       <span>Góc từng chi tiết</span>
                     </span>
                     <span
-                      className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${
+                      className={
                         lockedAngleCount > 0
-                          ? 'bg-[#2563EB] text-white'
-                          : 'bg-white border border-[#E4E4E7] text-[#64748B]'
-                      }`}
+                          ? 'rounded border border-(--selected-chip-bd) bg-(--selected-chip-bg) px-1.5 py-px num-tech text-[10.5px] font-semibold text-(--text-primary)'
+                          : 'text-[11px] font-medium text-(--text-muted)'
+                      }
                     >
                       {lockedAngleCount > 0 ? `Khóa ${lockedAngleCount}` : 'Tự do'}
                     </span>
                   </button>
 
                   {pieceAnglesOpen && (
-                    <div className="border-t border-[#E4E4E7] bg-white p-2 space-y-2">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <div className="mt-1.5 space-y-1.5">
+                      <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => setAllPieceAngles('free')}
-                          className="h-6 rounded border border-[#E4E4E7] px-2 text-[11px] font-semibold text-[#475569] hover:bg-[#F4F5F7] hover:text-[#0F172A] cursor-pointer"
+                          className="h-6 rounded border border-(--border-default) bg-(--bg-surface) px-2 text-[11px] font-medium text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary) cursor-pointer"
                         >
                           Đặt lại
                         </button>
                         <button
                           type="button"
                           onClick={() => setAllPieceAngles(0)}
-                          className="h-6 rounded border border-[#E4E4E7] px-2 font-mono text-[11px] font-bold text-[#0F172A] hover:bg-[#F4F5F7] cursor-pointer"
+                          className="h-6 rounded border border-(--border-default) bg-(--bg-surface) px-2 num-tech text-[11px] font-semibold text-(--text-primary) hover:border-(--border-strong) hover:bg-(--bg-hover) cursor-pointer"
                         >
                           Hết 0°
                         </button>
                         <button
                           type="button"
                           onClick={() => setAllPieceAngles(180)}
-                          className="h-6 rounded border border-[#E4E4E7] px-2 font-mono text-[11px] font-bold text-[#0F172A] hover:bg-[#F4F5F7] cursor-pointer"
+                          className="h-6 rounded border border-(--border-default) bg-(--bg-surface) px-2 num-tech text-[11px] font-semibold text-(--text-primary) hover:border-(--border-strong) hover:bg-(--bg-hover) cursor-pointer"
                         >
                           Hết 180°
                         </button>
                       </div>
 
-                      <div className="max-h-44 overflow-y-auto divide-y divide-[#F1F5F9] rounded border border-[#E4E4E7]">
+                      <div className="max-h-44 overflow-y-auto divide-y divide-(--border-subtle) border-t border-b border-(--border-subtle)">
                         {pieceCatalog.map((item) => {
                           const cur = pieceAngles[item.id];
                           const modeVal: 'free' | 0 | 180 = cur === 0 ? 0 : cur === 180 ? 180 : 'free';
@@ -1125,18 +1294,14 @@ export default function App() {
                           return (
                             <div
                               key={item.id}
-                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 ${
-                                isLocked ? 'bg-[#EFF6FF]/60' : 'bg-white'
+                              className={`flex items-center justify-between gap-2 px-1.5 py-1 ${
+                                isLocked ? 'bg-(--selected-row-bg)' : 'bg-(--bg-surface)'
                               }`}
                             >
-                              <span
-                                className={`truncate font-mono text-xs font-bold ${
-                                  isLocked ? 'text-[#1D4ED8]' : 'text-[#0F172A]'
-                                }`}
-                              >
+                              <span className="truncate num-tech text-xs font-semibold text-(--text-primary)">
                                 {item.id}
                               </span>
-                              <div className="inline-flex shrink-0 rounded border border-[#E4E4E7] bg-[#F4F5F7] p-0.5 font-mono text-[11px]">
+                              <div className="inline-flex shrink-0 rounded border border-(--border-default) bg-(--selected-track-bg) p-0.5 num-tech text-[10.5px]">
                                 {(['free', 0, 180] as const).map((opt) => {
                                   const active = modeVal === opt;
                                   return (
@@ -1144,12 +1309,12 @@ export default function App() {
                                       key={String(opt)}
                                       type="button"
                                       onClick={() => setAngleForPiece(item.id, opt)}
-                                      className={`rounded-[3px] px-2 py-0.5 font-bold cursor-pointer ${
+                                      className={`rounded-[3px] px-1.5 py-0.5 font-semibold transition-colors cursor-pointer ${
                                         active
                                           ? opt === 'free'
-                                            ? 'bg-[#0F172A] text-white'
-                                            : 'bg-[#2563EB] text-white'
-                                          : 'text-[#64748B] hover:text-[#0F172A]'
+                                            ? 'bg-(--selected-tab-bg) text-(--text-primary) shadow-[0_1px_1px_rgba(17,24,39,0.05)]'
+                                            : 'bg-(--selected-chip-bg) text-(--text-primary) ring-1 ring-inset ring-(--selected-chip-bd)'
+                                          : 'text-(--text-muted) hover:text-(--text-primary)'
                                       }`}
                                     >
                                       {opt === 'free' ? 'Tự do' : `${opt}°`}
@@ -1169,9 +1334,9 @@ export default function App() {
 
             {/* Section 3: Tham số & Giới hạn */}
             {activeTab === 'cutting_plan' ? (
-              <section className="p-3.5 space-y-2.5">
+              <section className="px-3 py-2 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="block border-l-[3px] border-[#2563EB] pl-2 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
+                  <span className="text-[12px] font-semibold text-(--text-primary)">
                     Giới hạn cắt
                   </span>
                   {!isDefaultLimits && (
@@ -1179,97 +1344,55 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setMaxPliesStr('80');
-                        setMaxSetsStr('');
+                        setMaxSetsStr('6');
                         setTableLenUnit('m');
                         setMaxTableStr('8');
                       }}
-                      className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                      className="text-[11px] font-medium text-(--accent) hover:underline cursor-pointer"
                     >
-                      Mặc định
+                      Đặt lại
                     </button>
                   )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475569]">Lớp tối đa / bàn</label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        min={1}
-                        aria-label="Lớp tối đa trên một bàn trải"
-                        value={maxPliesStr}
-                        onChange={(e) => setMaxPliesStr(e.target.value)}
-                        placeholder="Không giới hạn"
-                        className={`h-9 w-full rounded-md border border-[#E4E4E7] bg-white pl-2.5 font-mono text-sm font-semibold text-[#0F172A] placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0F172A] focus:outline-none tabular-nums ${
-                          maxPliesStr.trim() ? 'pr-7' : 'pr-2.5'
-                        }`}
-                      />
-                      {maxPliesStr.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setMaxPliesStr('')}
-                          title="Bỏ giới hạn số lớp"
-                          aria-label="Bỏ giới hạn số lớp"
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    <label className="mb-1 block text-[11.5px] font-medium text-(--text-secondary)">
+                      Lớp tối đa / bàn
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      aria-label="Lớp tối đa trên một bàn trải"
+                      value={maxPliesStr}
+                      onChange={(e) => setMaxPliesStr(e.target.value)}
+                      onBlur={(e) => normalizeOptIntOnBlur(e.target.value, setMaxPliesStr)}
+                      placeholder="Không giới hạn"
+                      className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) px-2.5 num-tech text-[13px] font-semibold text-(--text-primary) placeholder:font-sans placeholder:text-[11.5px] placeholder:font-normal placeholder:text-(--text-muted) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
+                    />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475569]">Bộ / sơ đồ</label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        min={1}
-                        aria-label="Số bộ tối đa trên một sơ đồ"
-                        value={maxSetsStr}
-                        onChange={(e) => setMaxSetsStr(e.target.value)}
-                        placeholder="Tự động"
-                        className={`h-9 w-full rounded-md border border-[#E4E4E7] bg-white pl-2.5 font-mono text-sm font-semibold text-[#0F172A] placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0F172A] focus:outline-none tabular-nums ${
-                          maxSetsStr.trim() ? 'pr-7' : 'pr-2.5'
-                        }`}
-                      />
-                      {maxSetsStr.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setMaxSetsStr('')}
-                          title="Bỏ giới hạn số bộ"
-                          aria-label="Bỏ giới hạn số bộ"
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    <label className="mb-1 block text-[11.5px] font-medium text-(--text-secondary)">
+                      Bộ / sơ đồ
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      aria-label="Số bộ tối đa trên một sơ đồ"
+                      value={maxSetsStr}
+                      onChange={(e) => setMaxSetsStr(e.target.value)}
+                      onBlur={(e) => normalizeOptIntOnBlur(e.target.value, setMaxSetsStr)}
+                      placeholder="Tự động"
+                      className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) px-2.5 num-tech text-[13px] font-semibold text-(--text-primary) placeholder:font-sans placeholder:text-[11.5px] placeholder:font-normal placeholder:text-(--text-muted) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
+                    />
                   </div>
 
                   <div className="col-span-2">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <label className="text-xs font-medium text-[#475569]">
-                        Dài bàn tối đa ({tableLenUnit})
-                      </label>
-                      <div className="inline-flex rounded border border-[#E4E4E7] bg-[#F4F5F7] p-0.5">
-                        {(['m', 'mm'] as const).map((u) => (
-                          <button
-                            key={u}
-                            type="button"
-                            onClick={() => switchTableLenUnit(u)}
-                            className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none transition-colors cursor-pointer ${
-                              tableLenUnit === u
-                                ? 'bg-[#0F172A] text-white'
-                                : 'text-[#64748B] hover:text-[#0F172A]'
-                            }`}
-                          >
-                            {u}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="relative">
+                    <label className="mb-1 block text-[11.5px] font-medium text-(--text-secondary)">
+                      Dài bàn tối đa
+                    </label>
+                    <div className="flex h-8 w-full overflow-hidden rounded-md border border-(--border-default) bg-(--bg-surface) hover:border-(--border-strong) focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent-ring)">
                       <input
                         type="number"
                         min={tableLenUnit === 'm' ? 0.5 : 500}
@@ -1277,94 +1400,116 @@ export default function App() {
                         aria-label={`Chiều dài bàn cắt tối đa (${tableLenUnit})`}
                         value={maxTableStr}
                         onChange={(e) => setMaxTableStr(e.target.value)}
+                        onBlur={(e) => normalizeTableLenOnBlur(e.target.value)}
                         placeholder="Không giới hạn"
-                        className={`h-9 w-full rounded-md border border-[#E4E4E7] bg-white pl-2.5 font-mono text-sm font-semibold text-[#0F172A] placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0F172A] focus:outline-none tabular-nums ${
-                          maxTableStr.trim() ? 'pr-7' : 'pr-2.5'
-                        }`}
+                        className="min-w-0 flex-1 bg-transparent px-2.5 num-tech text-[13px] font-semibold text-(--text-primary) placeholder:font-sans placeholder:text-[11.5px] placeholder:font-normal placeholder:text-(--text-muted) focus:outline-none"
                       />
-                      {maxTableStr.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setMaxTableStr('')}
-                          title="Bỏ giới hạn chiều dài bàn"
-                          aria-label="Bỏ giới hạn chiều dài bàn"
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <div className="flex shrink-0 items-center gap-0.5 border-l border-(--border-subtle) bg-(--selected-track-bg) p-0.5">
+                        {(['m', 'mm'] as const).map((u) => (
+                          <button
+                            key={u}
+                            type="button"
+                            onClick={() => switchTableLenUnit(u)}
+                            className={`h-full rounded-[3px] px-2 num-tech text-[11px] font-semibold leading-none transition-colors cursor-pointer ${
+                              tableLenUnit === u
+                                ? 'border border-(--border-default) bg-(--selected-tab-bg) text-(--text-primary) shadow-[0_1px_1px_rgba(17,24,39,0.05)]'
+                                : 'border border-transparent text-(--text-muted) hover:text-(--text-primary)'
+                            }`}
+                          >
+                            {u}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Single dedicated display of Auto-Proposed / Applied Limits (Spec 3.2) */}
+                {/* Compact 3-column hairline strip of Auto-Proposed / Applied Limits (Spec 3.1 & 3.2) */}
                 {planResult && (
-                  <div className="rounded-md border border-[#E4E4E7] bg-[#F8FAFC] p-2.5 space-y-1.5">
-                    <div className="text-[11px] font-semibold text-[#475569]">
-                      Giới hạn áp dụng
-                    </div>
-                    <div className="space-y-1 font-mono text-xs tabular-nums">
-                      {[
-                        {
-                          label: 'Lớp / bàn',
-                          item: planResult.proposed_limits.max_plies_per_spread,
-                          val: `${planResult.proposed_limits.max_plies_per_spread.value}`,
-                          tip: undefined,
-                        },
-                        {
-                          label: 'Bộ / sơ đồ',
-                          item: planResult.proposed_limits.max_sets_per_marker,
-                          val: `${planResult.proposed_limits.max_sets_per_marker.value}`,
-                          tip: undefined,
-                        },
-                        {
-                          label: 'Dài bàn cắt',
-                          item: planResult.proposed_limits.max_table_length,
-                          val: `${Number((planResult.proposed_limits.max_table_length.value / 1000).toFixed(2))} m`,
-                          tip: `${Math.round(planResult.proposed_limits.max_table_length.value).toLocaleString('en-US')} mm`,
-                        },
-                      ].map((row) => (
-                        <div key={row.label} title={row.tip} className="flex items-center justify-between gap-2">
-                          <span className="font-sans text-[#475569]">{row.label}</span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <strong className="text-[#0F172A]">{row.val}</strong>
-                            <span
-                              className={`rounded px-1.5 py-px font-sans text-[10px] font-semibold ${
-                                row.item.user_specified
-                                  ? 'bg-[#E2E8F0] text-[#334155]'
-                                  : 'bg-[#ECFDF5] text-[#059669]'
-                              }`}
-                            >
-                              {row.item.user_specified ? 'Đã nhập' : 'Đề xuất'}
-                            </span>
+                  <div className="grid grid-cols-3 divide-x divide-(--border-subtle) rounded-md border border-(--border-subtle) bg-(--bg-subtle)">
+                    {[
+                      {
+                        label: 'Lớp',
+                        item: planResult.proposed_limits.max_plies_per_spread,
+                        val: `${planResult.proposed_limits.max_plies_per_spread.value} lớp`,
+                        tip: `Lớp tối đa / bàn: ${planResult.proposed_limits.max_plies_per_spread.value} (${
+                          planResult.proposed_limits.max_plies_per_spread.user_specified ? 'Đã nhập' : 'Đề xuất'
+                        })`,
+                      },
+                      {
+                        label: 'Bộ',
+                        item: planResult.proposed_limits.max_sets_per_marker,
+                        val: `${planResult.proposed_limits.max_sets_per_marker.value} bộ`,
+                        tip: `Bộ tối đa / sơ đồ: ${planResult.proposed_limits.max_sets_per_marker.value} (${
+                          planResult.proposed_limits.max_sets_per_marker.user_specified ? 'Đã nhập' : 'Đề xuất'
+                        })`,
+                      },
+                      {
+                        label: 'Bàn',
+                        item: planResult.proposed_limits.max_table_length,
+                        val: `${Number((planResult.proposed_limits.max_table_length.value / 1000).toFixed(2))} m`,
+                        tip: `Chiều dài bàn cắt: ${Math.round(
+                          planResult.proposed_limits.max_table_length.value
+                        ).toLocaleString('en-US')} mm (${
+                          planResult.proposed_limits.max_table_length.user_specified ? 'Đã nhập' : 'Đề xuất'
+                        })`,
+                      },
+                    ].map((col) => (
+                      <div key={col.label} title={col.tip} className="min-w-0 px-2 py-1">
+                        <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
+                          <span className="truncate font-medium text-(--text-muted)">{col.label}</span>
+                          <span
+                            className={`shrink-0 font-medium ${
+                              col.item.user_specified ? 'text-(--text-muted)' : 'text-(--status-ok)'
+                            }`}
+                          >
+                            {col.item.user_specified ? 'Nhập' : 'Đề xuất'}
                           </span>
                         </div>
-                      ))}
-                    </div>
+                        <div className="mt-0.5 truncate num-tech text-[12px] font-semibold leading-tight text-(--text-primary)">
+                          {col.val}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
 
                 {planError && (
-                  <div className="rounded-md border border-[#DC2626]/30 bg-[#FEF2F2] px-2.5 py-2 text-xs text-[#DC2626]">
+                  <div className="rounded-md border border-(--status-err-bd) bg-(--status-err-bg) px-2.5 py-2 text-xs text-(--status-err)">
                     {planError}
                   </div>
                 )}
               </section>
             ) : (
               /* Tab 2 Sidebar Section: Single-Marker Ratio */
-              <section className="p-3.5 space-y-2.5">
-                <span className="block border-l-[3px] border-[#2563EB] pl-2 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
-                  Số bộ từng cỡ
-                </span>
+              <section className="px-3 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-(--text-primary)">
+                    Số bộ từng cỡ
+                  </span>
+                  {!isDefaultSingleLimits && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMaxSetsStr('6');
+                        setTableLenUnit('m');
+                        setMaxTableStr('8');
+                      }}
+                      className="text-[11px] font-medium text-(--accent) hover:underline cursor-pointer"
+                    >
+                      Đặt lại
+                    </button>
+                  )}
+                </div>
 
-                <div className="grid grid-cols-2 rounded-md border border-[#E4E4E7] bg-[#F4F5F7] p-0.5">
+                <div className="grid grid-cols-2 gap-0.5 rounded-md border border-(--border-default) bg-(--selected-track-bg) p-0.5">
                   <button
                     type="button"
                     onClick={() => setSingleMode('auto_suggest')}
-                    className={`h-7 rounded-[4px] text-xs font-semibold cursor-pointer ${
+                    className={`h-7 rounded-[4px] text-xs transition-colors cursor-pointer ${
                       singleMode === 'auto_suggest'
-                        ? 'bg-[#0F172A] text-white'
-                        : 'text-[#475569] hover:text-[#0F172A]'
+                        ? 'border border-(--border-default) bg-(--selected-tab-bg) font-semibold text-(--text-primary) shadow-[0_1px_1px_rgba(17,24,39,0.05)]'
+                        : 'border border-transparent font-medium text-(--text-secondary) hover:text-(--text-primary)'
                     }`}
                   >
                     Tự gợi ý
@@ -1372,10 +1517,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setSingleMode('user_input')}
-                    className={`h-7 rounded-[4px] text-xs font-semibold cursor-pointer ${
+                    className={`h-7 rounded-[4px] text-xs transition-colors cursor-pointer ${
                       singleMode === 'user_input'
-                        ? 'bg-[#0F172A] text-white'
-                        : 'text-[#475569] hover:text-[#0F172A]'
+                        ? 'border border-(--border-default) bg-(--selected-tab-bg) font-semibold text-(--text-primary) shadow-[0_1px_1px_rgba(17,24,39,0.05)]'
+                        : 'border border-transparent font-medium text-(--text-secondary) hover:text-(--text-primary)'
                     }`}
                   >
                     Tự nhập
@@ -1383,19 +1528,18 @@ export default function App() {
                 </div>
 
                 {singleMode === 'user_input' && availableSingleSizes.length > 0 && (
-                  <div className={`max-h-48 overflow-y-auto grid ${singleRatioGridCols} gap-1.5 pr-0.5`}>
+                  <div className={`max-h-44 overflow-y-auto grid ${singleRatioGridCols} gap-1.5 pr-0.5`}>
                     {availableSingleSizes.map((sz) => (
                       <div key={sz} className="space-y-1 min-w-0">
                         <label
                           title={sz}
-                          className="block truncate text-center font-mono text-xs font-bold text-[#334155]"
+                          className="block truncate text-center num-tech text-[11.5px] font-semibold text-(--text-secondary)"
                         >
                           {sz}
                         </label>
                         <input
                           type="number"
                           min={0}
-                          max={20}
                           value={singleRatio[sz] ?? 0}
                           onChange={(e) =>
                             setSingleRatio((prev) => ({
@@ -1403,7 +1547,7 @@ export default function App() {
                               [sz]: Math.max(0, Number.parseInt(e.target.value, 10) || 0),
                             }))
                           }
-                          className="h-9 w-full rounded-md border border-[#E4E4E7] bg-white px-1.5 text-center font-mono text-sm font-bold text-[#0F172A] focus:border-[#0F172A] focus:outline-none tabular-nums"
+                          className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) px-1.5 text-center num-tech text-[13px] font-semibold text-(--text-primary) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
                         />
                       </div>
                     ))}
@@ -1411,8 +1555,8 @@ export default function App() {
                 )}
 
                 {singleMode === 'auto_suggest' && singleResult && (
-                  <div className="flex items-center justify-between rounded-md border border-[#E4E4E7] bg-[#F8FAFC] px-2.5 py-1.5 text-xs">
-                    <span className="font-mono text-[#0F172A]">
+                  <div className="flex items-center justify-between rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-2.5 py-1.5 text-xs">
+                    <span className="truncate num-tech text-(--text-primary)">
                       Gợi ý:{' '}
                       <strong>
                         {Object.entries(singleResult.ratio)
@@ -1430,7 +1574,7 @@ export default function App() {
                         setSingleRatio(nextR);
                         setSingleMode('user_input');
                       }}
-                      className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                      className="shrink-0 pl-2 font-medium text-(--accent) hover:underline cursor-pointer"
                     >
                       Sửa
                     </button>
@@ -1438,72 +1582,60 @@ export default function App() {
                 )}
 
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475569]">Bộ tối đa</label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        min={1}
-                        value={maxSetsStr}
-                        onChange={(e) => setMaxSetsStr(e.target.value)}
-                        placeholder="Tự động"
-                        className={`h-9 w-full rounded-md border border-[#E4E4E7] pl-2.5 font-mono text-sm font-semibold focus:border-[#0F172A] focus:outline-none tabular-nums ${
-                          maxSetsStr.trim() ? 'pr-7' : 'pr-2.5'
-                        }`}
-                      />
-                      {maxSetsStr.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setMaxSetsStr('')}
-                          title="Bỏ giới hạn số bộ"
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-[11.5px] font-medium text-(--text-secondary)">
+                      Bộ tối đa
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      aria-label="Số bộ tối đa trên một sơ đồ"
+                      value={maxSetsStr}
+                      onChange={(e) => setMaxSetsStr(e.target.value)}
+                      onBlur={(e) => normalizeOptIntOnBlur(e.target.value, setMaxSetsStr)}
+                      placeholder="Tự động"
+                      className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) px-2.5 num-tech text-[13px] font-semibold text-(--text-primary) placeholder:font-sans placeholder:text-[11.5px] placeholder:font-normal placeholder:text-(--text-muted) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
+                    />
                   </div>
-                  <div>
-                    <div className="mb-1 flex items-center justify-between gap-1">
-                      <label className="text-xs font-medium text-[#475569]">
-                        Dài bàn ({tableLenUnit})
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => switchTableLenUnit(tableLenUnit === 'm' ? 'mm' : 'm')}
-                        className="rounded border border-[#E4E4E7] bg-[#F8FAFC] px-1 py-px font-mono text-[10px] font-bold text-[#475569] hover:text-[#0F172A] cursor-pointer"
-                      >
-                        →{tableLenUnit === 'm' ? 'mm' : 'm'}
-                      </button>
-                    </div>
-                    <div className="relative">
+
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-[11.5px] font-medium text-(--text-secondary)">
+                      Dài bàn tối đa
+                    </label>
+                    <div className="flex h-8 w-full overflow-hidden rounded-md border border-(--border-default) bg-(--bg-surface) hover:border-(--border-strong) focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent-ring)">
                       <input
                         type="number"
                         min={tableLenUnit === 'm' ? 0.5 : 500}
                         step={tableLenUnit === 'm' ? 0.5 : 100}
+                        aria-label={`Chiều dài bàn cắt tối đa (${tableLenUnit})`}
                         value={maxTableStr}
                         onChange={(e) => setMaxTableStr(e.target.value)}
+                        onBlur={(e) => normalizeTableLenOnBlur(e.target.value)}
                         placeholder="Không giới hạn"
-                        className={`h-9 w-full rounded-md border border-[#E4E4E7] pl-2.5 font-mono text-sm font-semibold focus:border-[#0F172A] focus:outline-none tabular-nums ${
-                          maxTableStr.trim() ? 'pr-7' : 'pr-2.5'
-                        }`}
+                        className="min-w-0 flex-1 bg-transparent px-2.5 num-tech text-[13px] font-semibold text-(--text-primary) placeholder:font-sans placeholder:text-[11.5px] placeholder:font-normal placeholder:text-(--text-muted) focus:outline-none"
                       />
-                      {maxTableStr.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setMaxTableStr('')}
-                          title="Bỏ giới hạn chiều dài bàn"
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <div className="flex shrink-0 items-center gap-0.5 border-l border-(--border-subtle) bg-(--selected-track-bg) p-0.5">
+                        {(['m', 'mm'] as const).map((u) => (
+                          <button
+                            key={u}
+                            type="button"
+                            onClick={() => switchTableLenUnit(u)}
+                            className={`h-full rounded-[3px] px-2 num-tech text-[11px] font-semibold leading-none transition-colors cursor-pointer ${
+                              tableLenUnit === u
+                                ? 'border border-(--border-default) bg-(--selected-tab-bg) text-(--text-primary) shadow-[0_1px_1px_rgba(17,24,39,0.05)]'
+                                : 'border border-transparent text-(--text-muted) hover:text-(--text-primary)'
+                            }`}
+                          >
+                            {u}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
 
                 {singleError && (
-                  <div className="rounded-md border border-[#DC2626]/30 bg-[#FEF2F2] px-2.5 py-2 text-xs text-[#DC2626]">
+                  <div className="rounded-md border border-(--status-err-bd) bg-(--status-err-bg) px-2.5 py-2 text-xs text-(--status-err)">
                     {singleError}
                   </div>
                 )}
@@ -1511,17 +1643,11 @@ export default function App() {
             )}
 
             {/* Section 4: Hyperparameters (Khoảng cách giác + Thời gian chạy tối đa) */}
-            <section className="p-3.5 space-y-3">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 border-l-[3px] border-[#2563EB] pl-2 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
-                    <Ruler className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
-                    <span>Khoảng cách giác</span>
-                  </span>
-                  <span className="shrink-0 rounded border border-[#E4E4E7] bg-[#F8FAFC] px-2 py-0.5 font-mono text-xs font-bold text-[#0F172A] tabular-nums">
-                    {currentMinGapMm > 0 ? `≥ ${currentMinGapMm} mm` : '0 mm'}
-                  </span>
-                </div>
+            <section className="px-3 py-2 space-y-2">
+              <div className="space-y-1">
+                <span className="block text-[12px] font-semibold text-(--text-primary)">
+                  Khoảng cách giác
+                </span>
 
                 <div className="flex items-center gap-1.5">
                   <div className="relative flex-1">
@@ -1533,10 +1659,11 @@ export default function App() {
                       aria-label="Ngưỡng khoảng cách tối thiểu giữa các chi tiết (mm)"
                       value={minGapStr}
                       onChange={(e) => setMinGapStr(e.target.value)}
+                      onBlur={(e) => normalizeMinGapOnBlur(e.target.value)}
                       placeholder="0"
-                      className="h-9 w-full rounded-md border border-[#E4E4E7] bg-white pl-2.5 pr-9 font-mono text-sm font-bold text-[#0F172A] focus:border-[#0F172A] focus:outline-none tabular-nums"
+                      className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) pl-2.5 pr-8 num-tech text-[13px] font-semibold text-(--text-primary) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
                     />
-                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-[#64748B]">
+                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 num-tech text-[11px] text-(--text-muted)">
                       mm
                     </span>
                   </div>
@@ -1549,10 +1676,10 @@ export default function App() {
                           key={g}
                           type="button"
                           onClick={() => setMinGapStr(String(g))}
-                          className={`h-9 min-w-[32px] rounded-md border px-2 font-mono text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                          className={`h-8 min-w-[30px] rounded-md border px-2 num-tech text-xs font-semibold transition-colors cursor-pointer ${
                             active
-                              ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                              : 'border-[#E4E4E7] bg-[#FAFAFA] text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A]'
+                              ? 'border-(--selected-chip-bd) bg-(--selected-chip-bg) text-(--text-primary)'
+                              : 'border-(--border-default) bg-(--bg-surface) text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary)'
                           }`}
                         >
                           {g}
@@ -1563,16 +1690,17 @@ export default function App() {
                 </div>
               </div>
 
-              {activeTab === 'cutting_plan' && (
-                <div className="space-y-2 border-t border-[#F1F5F9] pt-3">
+              {activeTab === 'cutting_plan' ? (
+                <div className="space-y-1 border-t border-(--border-subtle) pt-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 border-l-[3px] border-[#2563EB] pl-2 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
-                      <span>Thời gian tối đa</span>
+                    <span className="text-[12px] font-semibold text-(--text-primary)">
+                      Thời gian tối đa
                     </span>
-                    <span className="shrink-0 rounded border border-[#E4E4E7] bg-[#F8FAFC] px-2 py-0.5 font-mono text-xs font-bold text-[#0F172A] tabular-nums">
-                      {formatDurationBadge(currentMaxTimeSec)}
-                    </span>
+                    {!TIME_PRESETS.includes(currentMaxTimeSec) && currentMaxTimeSec > 60 && (
+                      <span className="num-tech text-[11px] text-(--text-muted)">
+                        = {formatDurationBadge(currentMaxTimeSec)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -1585,10 +1713,11 @@ export default function App() {
                         aria-label="Thời gian chạy tối ưu tối đa (giây)"
                         value={maxTimeStr}
                         onChange={(e) => setMaxTimeStr(e.target.value)}
+                        onBlur={(e) => normalizeMaxTimeOnBlur(e.target.value)}
                         placeholder="60"
-                        className="h-9 w-full rounded-md border border-[#E4E4E7] bg-white pl-2.5 pr-7 font-mono text-sm font-bold text-[#0F172A] focus:border-[#0F172A] focus:outline-none tabular-nums"
+                        className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) pl-2.5 pr-6 num-tech text-[13px] font-semibold text-(--text-primary) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
                       />
-                      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-[#64748B]">
+                      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 num-tech text-[11px] text-(--text-muted)">
                         s
                       </span>
                     </div>
@@ -1601,10 +1730,64 @@ export default function App() {
                             key={sec}
                             type="button"
                             onClick={() => setMaxTimeStr(String(sec))}
-                            className={`h-9 rounded-md border px-2 font-mono text-[11px] font-bold tabular-nums transition-colors cursor-pointer ${
+                            className={`h-8 rounded-md border px-2 num-tech text-[11px] font-semibold transition-colors cursor-pointer ${
                               active
-                                ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                                : 'border-[#E4E4E7] bg-[#FAFAFA] text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A]'
+                                ? 'border-(--selected-chip-bd) bg-(--selected-chip-bg) text-(--text-primary)'
+                                : 'border-(--border-default) bg-(--bg-surface) text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary)'
+                            }`}
+                          >
+                            {sec < 60 ? `${sec}s` : `${sec / 60}p`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1 border-t border-(--border-subtle) pt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-(--text-primary)">
+                      Thời gian tối đa
+                    </span>
+                    {!SINGLE_TIME_PRESETS.includes(currentSingleMaxTimeSec) &&
+                      currentSingleMaxTimeSec > 60 && (
+                        <span className="num-tech text-[11px] text-(--text-muted)">
+                          = {formatDurationBadge(currentSingleMaxTimeSec)}
+                        </span>
+                      )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        step={5}
+                        aria-label="Thời gian chạy giác sơ đồ đơn tối đa (giây)"
+                        value={singleMaxTimeStr}
+                        onChange={(e) => setSingleMaxTimeStr(e.target.value)}
+                        onBlur={(e) => normalizeSingleMaxTimeOnBlur(e.target.value)}
+                        placeholder="15"
+                        className="h-8 w-full rounded-md border border-(--border-default) bg-(--bg-surface) pl-2.5 pr-6 num-tech text-[13px] font-semibold text-(--text-primary) hover:border-(--border-strong) focus:border-(--accent) focus:outline-none focus:ring-2 focus:ring-(--accent-ring)"
+                      />
+                      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 num-tech text-[11px] text-(--text-muted)">
+                        s
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {SINGLE_TIME_PRESETS.map((sec) => {
+                        const active = currentSingleMaxTimeSec === sec;
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => setSingleMaxTimeStr(String(sec))}
+                            className={`h-8 rounded-md border px-2 num-tech text-[11px] font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-(--selected-chip-bd) bg-(--selected-chip-bg) text-(--text-primary)'
+                                : 'border-(--border-default) bg-(--bg-surface) text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary)'
                             }`}
                           >
                             {sec < 60 ? `${sec}s` : `${sec / 60}p`}
@@ -1618,34 +1801,14 @@ export default function App() {
             </section>
           </div>
 
-          {/* Sticky Primary Action Footer at Bottom of Sidebar */}
-          <div className="shrink-0 border-t border-[#E4E4E7] bg-white p-3 space-y-2">
+          {/* Sticky Primary Action Footer at Bottom of Sidebar (SINGLE Accent CTA) */}
+          <div className="relative shrink-0 border-t border-(--border-subtle) bg-(--bg-surface) px-3 py-2">
             {activeTab === 'cutting_plan' && planRunning && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-1 text-[11px]">
-                  <span className="truncate font-semibold text-[#0F172A]">
-                    {liveBest?.phase_label || planProgress.message}
-                  </span>
-                  <span className="shrink-0 font-mono text-[#64748B] tabular-nums">
-                    {planProgress.elapsed.toFixed(0)}s/{currentMaxTimeSec}s
-                  </span>
-                </div>
-                {liveBest?.best_efficiency_pct != null && (
-                  <div className="flex items-center justify-between rounded border border-[#059669]/25 bg-[#ECFDF5] px-2 py-1 font-mono text-[11px] tabular-nums">
-                    <span className="font-bold text-[#059669]">
-                      Tốt nhất: {liveBest.best_efficiency_pct.toFixed(2)}%
-                    </span>
-                    <span className="text-[#047857]">
-                      {liveBest.best_fabric_m?.toFixed(2)} m · {liveBest.best_num_markers} SĐ
-                    </span>
-                  </div>
-                )}
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
-                  <div
-                    className="h-full rounded-full bg-[#0F172A] transition-all duration-300"
-                    style={{ width: `${Math.max(5, planProgress.percent)}%` }}
-                  />
-                </div>
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-(--border-subtle) overflow-hidden">
+                <div
+                  className="h-full bg-(--accent) transition-all duration-300"
+                  style={{ width: `${Math.max(5, planProgress.percent)}%` }}
+                />
               </div>
             )}
 
@@ -1655,7 +1818,7 @@ export default function App() {
                   type="button"
                   disabled={!inputData || planRunning}
                   onClick={handleRunCuttingPlan}
-                  className="flex h-9 flex-1 items-center justify-center gap-2 rounded-md bg-[#0F172A] px-3 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 transition-colors cursor-pointer"
+                  className="flex h-9 flex-1 items-center justify-center gap-2 rounded-md bg-(--accent) px-3 text-xs font-semibold text-white hover:bg-(--accent-hover) active:bg-(--accent-active) disabled:cursor-not-allowed disabled:opacity-45 transition-colors cursor-pointer"
                 >
                   {planRunning ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1664,13 +1827,17 @@ export default function App() {
                   )}
                   <span>{planRunning ? 'Đang tối ưu...' : 'Chạy tối ưu kế hoạch cắt'}</span>
                 </button>
-                {planRunning && activeJobId && liveBest?.best_efficiency_pct != null && (
+                {planRunning && (
                   <button
                     type="button"
                     disabled={stoppingPlan}
                     onClick={handleStopCuttingPlan}
-                    title="Dừng sớm và chốt ngay 3 phương án tốt nhất hiện có"
-                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border border-[#DC2626]/35 bg-[#FEF2F2] px-2.5 text-xs font-semibold text-[#DC2626] hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
+                    title={
+                      liveBest?.best_efficiency_pct != null
+                        ? 'Dừng sớm và chốt ngay 3 phương án tốt nhất hiện có'
+                        : 'Hủy lượt chạy hiện tại và khôi phục kết quả trước đó'
+                    }
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border border-(--status-err-bd) bg-(--status-err-bg) px-2.5 text-xs font-semibold text-(--status-err) hover:bg-[#FEE2E2] disabled:opacity-50 transition-colors cursor-pointer"
                   >
                     <Square className="h-3 w-3 fill-current" />
                     <span>{stoppingPlan ? 'Chốt...' : 'Dừng'}</span>
@@ -1682,7 +1849,7 @@ export default function App() {
                 type="button"
                 disabled={!inputData || singleRunning}
                 onClick={handleRunSingleMarker}
-                className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#0F172A] px-3 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:cursor-not-allowed disabled:opacity-40 transition-colors cursor-pointer"
+                className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-(--accent) px-3 text-xs font-semibold text-white hover:bg-(--accent-hover) active:bg-(--accent-active) disabled:cursor-not-allowed disabled:opacity-45 transition-colors cursor-pointer"
               >
                 {singleRunning ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1696,50 +1863,117 @@ export default function App() {
         </aside>
 
         {/* RIGHT MAIN CAD WORKSPACE */}
-        <section className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#F4F5F7]">
+        <section className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-(--bg-canvas)">
           {activeTab === 'cutting_plan' ? (
-            planResult && selectedPlan && inputData ? (
-              <>
-                {planRunning && (
-                  <div className="shrink-0 border-b border-[#059669]/25 bg-[#ECFDF5] px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-3 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#065F46]">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#059669]" />
-                        <span>{liveBest?.phase_label || planProgress.message}</span>
-                      </span>
-                      {liveBest?.best_efficiency_pct != null && (
-                        <>
-                          <span className="rounded bg-white px-2 py-0.5 font-mono font-extrabold text-[#059669] border border-[#059669]/25 tabular-nums">
-                            {liveBest.best_efficiency_pct.toFixed(2)}%
+            planRunning ? (
+              /* Flat Hairline Live Telemetry Observer (always shown on run 1, 2, ..., N) */
+              <div className="cad-surround flex flex-1 flex-col items-center justify-center p-6">
+                <div className="w-full max-w-xl rounded-md border border-(--border-default) bg-(--bg-surface) overflow-hidden divide-y divide-(--border-subtle)">
+                  {/* Header + Thin Progress Strip */}
+                  <div className="px-4 py-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-(--border-default) bg-(--bg-subtle) text-(--accent)">
+                          <TrendingUp className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-semibold text-(--text-primary)">
+                            Đang tối ưu kế hoạch cắt · <span className="num-tech">{datasetName}</span>
+                          </div>
+                          <div className="truncate text-[11.5px] text-(--text-muted)">
+                            {liveBest?.phase_code === 'finalizing' ||
+                            liveBest?.phase_code === 'milp' ||
+                            planProgress.percent >= 90
+                              ? liveBest?.phase_label || 'Đang tổng hợp 3 phương án tối ưu...'
+                              : liveBest?.phase_label || planProgress.message}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right num-tech">
+                        <div className="text-[13px] font-semibold text-(--text-primary)">
+                          {planProgress.elapsed.toFixed(1)}s{' '}
+                          <span className="text-[11px] font-normal text-(--text-muted)">
+                            / {currentMaxTimeSec}s
                           </span>
-                          <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
-                            {liveBest.best_fabric_m?.toFixed(2)} m · {liveBest.best_num_markers} sơ đồ
-                          </span>
-                          <span className="font-mono text-[#475569] tabular-nums">
-                            {liveBest.mixes_tested} phối cỡ · {liveBest.jobs_completed} lượt
-                          </span>
-                        </>
-                      )}
+                        </div>
+                        <div className="text-[11px] text-(--text-muted)">{planProgress.percent}%</div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                      <span className="text-[#475569]">
-                        {planProgress.elapsed.toFixed(1)}s / {currentMaxTimeSec}s
-                      </span>
-                      {activeJobId && liveBest?.best_efficiency_pct != null && (
-                        <button
-                          type="button"
-                          disabled={stoppingPlan}
-                          onClick={handleStopCuttingPlan}
-                          className="inline-flex h-6 items-center gap-1 rounded border border-[#DC2626]/35 bg-white px-2 text-[11px] font-sans font-semibold text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer"
-                        >
-                          <Square className="h-2.5 w-2.5 fill-current" />
-                          <span>{stoppingPlan ? 'Đang chốt...' : 'Dừng & chốt'}</span>
-                        </button>
-                      )}
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--border-subtle)">
+                      <div
+                        className="h-full rounded-full bg-(--accent) transition-all duration-300"
+                        style={{ width: `${Math.max(5, planProgress.percent)}%` }}
+                      />
                     </div>
                   </div>
-                )}
 
+                  {/* Flat Hairline-Divided 4 KPI Strip (no nested cards) */}
+                  <div className="grid grid-cols-4 divide-x divide-(--border-subtle)">
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-(--text-secondary)">
+                        Hiệu suất tốt nhất
+                      </div>
+                      <div className="mt-1 num-tech text-[19px] font-bold leading-none text-(--status-ok)">
+                        {liveBest?.best_efficiency_pct != null
+                          ? `${liveBest.best_efficiency_pct.toFixed(2)}%`
+                          : '—'}
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-(--text-secondary)">
+                        Tổng lượng vải
+                      </div>
+                      <div className="mt-1 num-tech text-[15px] font-bold leading-none text-(--text-primary)">
+                        {liveBest?.best_fabric_m != null
+                          ? `${liveBest.best_fabric_m.toFixed(2)} m`
+                          : '—'}
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-(--text-secondary)">Số sơ đồ</div>
+                      <div className="mt-1 num-tech text-[15px] font-bold leading-none text-(--text-primary)">
+                        {liveBest?.best_num_markers != null ? liveBest.best_num_markers : '—'}
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-(--text-secondary)">Đã đánh giá</div>
+                      <div className="mt-1 num-tech text-[13px] font-semibold leading-tight text-(--text-primary)">
+                        {liveBest ? `${liveBest.mixes_tested} phối` : '—'}
+                        {liveBest && (
+                          <span className="block text-[10.5px] font-normal text-(--text-muted)">
+                            {liveBest.jobs_completed} lượt
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {liveBest && liveBest.history.length >= 2 && (
+                    <LiveSparkline history={liveBest.history} />
+                  )}
+
+                  {liveBest && liveBest.best_markers_preview.length > 0 && (
+                    <div className="px-4 py-2.5 space-y-1.5">
+                      <div className="text-[11px] font-medium text-(--text-secondary)">
+                        Phương án tạm thời tốt nhất
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveBest.best_markers_preview.map((item, i) => (
+                          <span
+                            key={i}
+                            className="rounded border border-(--border-subtle) bg-(--bg-subtle) px-2 py-0.5 num-tech text-[11px] font-medium text-(--text-primary)"
+                          >
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : planResult && selectedPlan && inputData ? (
+              <>
                 <PlanActionBar
                   planResult={planResult}
                   selectedPlan={selectedPlan}
@@ -1771,6 +2005,7 @@ export default function App() {
                   renesting={renesting}
                   activeMarker={selectedPlan.marker_details.find((m) => m.marker_id === selectedMarkerId)}
                   exportLabel={stemName}
+                  fitResetKey={planRunVersion}
                   onChangePlacements={updateCurrentMarkerPlacements}
                   onDeletePiece={handleDeletePlanPiece}
                   onRestoreDeleted={handleRestorePlanPieces}
@@ -1784,223 +2019,97 @@ export default function App() {
                   onSelectMarker={setSelectedMarkerId}
                 />
               </>
-            ) : planRunning ? (
-              /* Live Optimization Result Observer while running first optimization */
-              <div className="cad-surround flex flex-1 flex-col items-center justify-center p-6">
-                <div className="w-full max-w-xl rounded-lg border border-[#E4E4E7] bg-white p-5 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#0F172A] text-white">
-                        <TrendingUp className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-[#0F172A]">
-                          Đang tối ưu kế hoạch cắt · {datasetName}
-                        </div>
-                        <div className="truncate text-xs text-[#64748B]">
-                          {liveBest?.phase_label || planProgress.message}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="shrink-0 text-right font-mono tabular-nums">
-                      <div className="text-sm font-extrabold text-[#0F172A]">
-                        {planProgress.elapsed.toFixed(1)}s{' '}
-                        <span className="text-xs font-normal text-[#64748B]">/ {currentMaxTimeSec}s</span>
-                      </div>
-                      <div className="text-[11px] text-[#64748B]">{planProgress.percent}%</div>
-                    </div>
-                  </div>
-
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
-                    <div
-                      className="h-full rounded-full bg-[#0F172A] transition-all duration-300"
-                      style={{ width: `${Math.max(5, planProgress.percent)}%` }}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-2.5">
-                    <div className="rounded-md border border-[#059669]/25 bg-[#ECFDF5] p-2.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-[#047857]">
-                        Hiệu suất tốt nhất
-                      </div>
-                      <div className="mt-0.5 font-mono text-xl font-extrabold text-[#059669] tabular-nums">
-                        {liveBest?.best_efficiency_pct != null
-                          ? `${liveBest.best_efficiency_pct.toFixed(2)}%`
-                          : '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-md border border-[#E4E4E7] bg-[#F8FAFC] p-2.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-[#475569]">
-                        Tổng lượng vải
-                      </div>
-                      <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0F172A] tabular-nums">
-                        {liveBest?.best_fabric_m != null ? `${liveBest.best_fabric_m.toFixed(2)} m` : '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-md border border-[#E4E4E7] bg-[#F8FAFC] p-2.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-[#475569]">
-                        Số sơ đồ
-                      </div>
-                      <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0F172A] tabular-nums">
-                        {liveBest?.best_num_markers != null ? liveBest.best_num_markers : '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-md border border-[#E4E4E7] bg-[#F8FAFC] p-2.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-[#475569]">
-                        Đã đánh giá
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-extrabold text-[#0F172A] tabular-nums leading-tight">
-                        {liveBest ? `${liveBest.mixes_tested} phối` : '—'}
-                        <div className="text-[11px] font-medium text-[#64748B]">
-                          {liveBest ? `${liveBest.jobs_completed} lượt` : ''}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {liveBest && liveBest.history.length >= 2 && (
-                    <LiveSparkline history={liveBest.history} />
-                  )}
-
-                  {liveBest && liveBest.best_markers_preview.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-semibold text-[#475569]">
-                        Phương án tạm thời tốt nhất:
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {liveBest.best_markers_preview.map((item, i) => (
-                          <span
-                            key={i}
-                            className="rounded border border-[#E4E4E7] bg-[#F8FAFC] px-2 py-0.5 font-mono text-xs font-semibold text-[#0F172A] tabular-nums"
-                          >
-                            {item}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {activeJobId && liveBest?.best_efficiency_pct != null && (
-                    <div className="flex justify-end pt-1">
-                      <button
-                        type="button"
-                        disabled={stoppingPlan}
-                        onClick={handleStopCuttingPlan}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#DC2626]/35 bg-[#FEF2F2] px-3 text-xs font-semibold text-[#DC2626] hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
-                      >
-                        <Square className="h-3 w-3 fill-current" />
-                        <span>{stoppingPlan ? 'Đang chốt 3 phương án...' : 'Dừng sớm & chốt 3 phương án'}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
             ) : (
-              /* Clean CAD Blueprint Empty State */
-              <div className="cad-surround flex flex-1 flex-col items-center justify-center p-6 text-center">
-                <div className="max-w-md rounded-lg border border-[#E4E4E7] bg-white px-6 py-5 shadow-xs">
-                  <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-md border border-[#E4E4E7] bg-[#F8FAFC] text-[#0F172A]">
-                    <Layers className="h-4 w-4" />
-                  </div>
-                  <div className="mt-3 text-sm font-semibold text-[#0F172A]">
-                    Khu vực bản vẽ sơ đồ cắt (CAD)
-                  </div>
-                  <p className="mt-1 text-xs text-[#64748B] leading-relaxed">
-                    Mã hàng <span className="font-mono font-semibold text-[#0F172A]">{datasetName || '...'}</span>
-                    {inputSummary ? ` · W = ${inputSummary.W} mm · ${inputSummary.total_order} SP` : ''}
-                    {currentMinGapMm > 0 ? ` · KC ≥ ${currentMinGapMm} mm` : ''}. Bấm{' '}
-                    <strong className="text-[#0F172A]">Chạy tối ưu kế hoạch cắt</strong> để sinh 3 phương án và
-                    hiển thị sơ đồ tại đây.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={!inputData || planRunning}
-                    onClick={handleRunCuttingPlan}
-                    className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-40 cursor-pointer"
-                  >
-                    {planRunning ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                    )}
-                    <span>Chạy tối ưu kế hoạch cắt</span>
-                  </button>
-                </div>
-              </div>
+              /* Real-scale CAD Blueprint Empty State (zero duplicate Primary CTA) */
+              <EmptyCadBlueprint
+                mode="cutting_plan"
+                datasetName={datasetName}
+                inputSummary={inputSummary}
+                maxTableLengthMm={currentMaxTableMm}
+                directionMode={directionMode}
+                minGapMm={currentMinGapMm}
+              />
             )
           ) : /* TAB 2: Single Marker Hero Workspace */
           singleResult && inputData ? (
             <>
-              {/* Hero KPI Ribbon for Single Marker (zero duplicate badges) */}
-              <div className="shrink-0 border-b border-[#E4E4E7] bg-white px-4 py-2 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-wrap items-center gap-5">
-                  <div className="flex flex-col shrink-0">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-[#047857]">
+              {/* Flat 46px Single-Row KPI Ribbon matching HeroMetricsBar */}
+              <div className="h-[46px] shrink-0 border-b border-(--border-subtle) bg-(--bg-surface) px-3.5 flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex shrink-0 flex-col leading-none">
+                    <span className="text-[11px] font-medium text-(--text-secondary)">
                       Hiệu suất giác
                     </span>
-                    <span className="font-mono text-2xl font-extrabold leading-tight text-[#059669] tabular-nums">
+                    <span className="mt-0.5 num-tech text-[20px] font-bold leading-none text-(--status-ok)">
                       {singleResult.efficiency_pct.toFixed(2)}%
                     </span>
                   </div>
-                  <div className="h-9 w-px shrink-0 bg-[#E4E4E7]" />
-                  <div className="flex flex-col shrink-0">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-[#334155]">
+                  <div className="h-7 w-px shrink-0 bg-(--border-subtle)" />
+                  <div className="flex shrink-0 flex-col leading-none">
+                    <span className="text-[11px] font-medium text-(--text-secondary)">
                       Chiều dài sơ đồ
                     </span>
-                    <span className="font-mono text-lg font-extrabold leading-tight text-[#0F172A] tabular-nums">
-                      {singleResult.length_m.toFixed(3)}{' '}
-                      <span className="text-xs font-semibold text-[#64748B]">m</span>
+                    <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+                      {singleResult.length_m.toFixed(3)}
+                      <span className="ml-0.5 text-[11px] font-normal text-(--text-muted)">m</span>
                     </span>
                   </div>
-                  <div className="h-9 w-px shrink-0 bg-[#E4E4E7]" />
-                  <div className="flex flex-col min-w-0 max-w-[300px]">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-[#334155]">
+                  <div className="h-7 w-px shrink-0 bg-(--border-subtle)" />
+                  <div className="flex min-w-0 max-w-[300px] flex-col leading-none">
+                    <span className="text-[11px] font-medium text-(--text-secondary)">
                       Số bộ trên sơ đồ
                     </span>
                     <span
                       title={Object.entries(singleResult.ratio)
                         .map(([k, v]) => `${k}:${v}`)
                         .join(' · ')}
-                      className="truncate font-mono text-sm font-bold text-[#0F172A] tabular-nums"
+                      className="mt-1 truncate num-tech text-[13px] font-semibold leading-none text-(--text-primary)"
                     >
                       {Object.entries(singleResult.ratio)
                         .map(([k, v]) => `${k}:${v}`)
                         .join(' · ')}{' '}
-                      <span className="text-xs font-normal text-[#64748B]">({singleResult.total_sets} bộ)</span>
+                      <span className="font-sans text-[11px] font-normal text-(--text-muted)">
+                        ({singleResult.total_sets} bộ)
+                      </span>
                     </span>
                   </div>
-                  <div className="h-9 w-px shrink-0 bg-[#E4E4E7]" />
-                  <div className="flex flex-col shrink-0">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-[#334155]">
-                      Thời gian xử lý
-                    </span>
-                    <span className="font-mono text-sm font-extrabold text-[#0F172A] tabular-nums">
-                      {(singleResult.elapsed_sec / 60).toFixed(3)}{' '}
-                      <span className="text-xs font-medium text-[#64748B]">phút</span>
+                  <div className="h-7 w-px shrink-0 bg-(--border-subtle)" />
+                  <div
+                    className="flex shrink-0 flex-col leading-none"
+                    title={`Thời gian xử lý: ${singleResult.elapsed_sec.toFixed(2)} giây`}
+                  >
+                    <span className="text-[11px] font-medium text-(--text-secondary)">Thời gian</span>
+                    <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+                      {(singleResult.elapsed_sec / 60).toFixed(3)}
+                      <span className="ml-1 font-sans text-[11px] font-normal text-(--text-muted)">
+                        phút
+                      </span>
                     </span>
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
                   <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11.5px] font-semibold whitespace-nowrap ${
                       singleResult.validation.valid
-                        ? 'border-[#059669]/25 bg-[#ECFDF5] text-[#059669]'
-                        : 'border-[#DC2626]/30 bg-[#FEF2F2] text-[#DC2626]'
+                        ? 'border-(--status-ok-bd) bg-(--status-ok-bg) text-(--status-ok)'
+                        : 'border-(--status-err-bd) bg-(--status-err-bg) text-(--status-err)'
                     }`}
                   >
                     {singleResult.validation.valid ? (
                       <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Hợp lệ 100%
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Hợp lệ 100%</span>
                       </>
                     ) : (
                       <>
-                        <XCircle className="h-3.5 w-3.5" />
-                        Vi phạm ({singleResult.validation.errors.length})
+                        <XCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>Vi phạm ({singleResult.validation.errors.length})</span>
                       </>
                     )}
                   </span>
+
+                  <div className="h-4 w-px bg-(--border-subtle)" />
 
                   <button
                     type="button"
@@ -2011,9 +2120,9 @@ export default function App() {
                         'application/json'
                       );
                     }}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-[#0F172A] px-2.5 text-[11px] font-semibold text-white hover:bg-[#1E293B] cursor-pointer"
+                    className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-(--border-default) bg-(--bg-surface) px-2.5 text-xs font-medium text-(--text-primary) hover:border-(--border-strong) hover:bg-(--bg-hover) transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Download className="h-3 w-3" />
+                    <Download className="h-3.5 w-3.5 text-(--text-secondary)" />
                     <span>Xuất JSON</span>
                   </button>
                 </div>
@@ -2021,7 +2130,7 @@ export default function App() {
 
               <MarkerSvgViewport
                 W={inputData.W}
-                maxTableLength={currentMaxTableMm}
+                maxTableLength={singleAppliedMaxTable}
                 directionMode={singleResult.direction_mode}
                 minGapMm={singleResult.min_gap_mm ?? 0}
                 pieceAngles={singleResult.piece_angles}
@@ -2032,6 +2141,7 @@ export default function App() {
                 validating={singleValidating}
                 renesting={singleRenesting}
                 exportLabel={`single_${stemName}`}
+                fitResetKey={singleRunVersion}
                 onChangePlacements={updateSinglePlacements}
                 onDeletePiece={(idx) => {
                   const target = singleResult.ui_placements[idx];
@@ -2052,44 +2162,30 @@ export default function App() {
               />
             </>
           ) : (
-            <div className="cad-surround flex flex-1 flex-col items-center justify-center p-6 text-center">
-              <div className="max-w-md rounded-lg border border-[#E4E4E7] bg-white px-6 py-5 shadow-xs">
-                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-md border border-[#E4E4E7] bg-[#F8FAFC] text-[#0F172A]">
-                  <Layers className="h-4 w-4" />
-                </div>
-                <div className="mt-3 text-sm font-semibold text-[#0F172A]">
-                  Giác 1 Sơ đồ theo số bộ từng cỡ (Yêu cầu phụ 1.3)
-                </div>
-                <p className="mt-1 text-xs text-[#64748B] leading-relaxed">
-                  Thay vì lập kế hoạch cả đơn hàng, chế độ này giác riêng <strong className="text-[#0F172A]">1 sơ đồ</strong>{' '}
-                  khi bạn tự nhập số bộ của từng cỡ (hoặc để phần mềm tự gợi ý) ở cột trái.
-                </p>
-                <button
-                  type="button"
-                  disabled={!inputData || singleRunning}
-                  onClick={handleRunSingleMarker}
-                  className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-40 cursor-pointer"
-                >
-                  {singleRunning ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Layers className="h-3.5 w-3.5" />
-                  )}
-                  <span>Giác sơ đồ đơn</span>
-                </button>
-              </div>
-            </div>
+            <EmptyCadBlueprint
+              mode="single_marker"
+              datasetName={datasetName}
+              inputSummary={inputSummary}
+              maxTableLengthMm={currentMaxTableMm}
+              directionMode={directionMode}
+              minGapMm={currentMinGapMm}
+              singleModeLabel={singleMode === 'auto_suggest' ? 'Tự gợi ý' : 'Tự nhập'}
+            />
           )}
         </section>
       </main>
 
       {/* Global Drag-and-Drop Overlay */}
       {dragOver && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-white/80 backdrop-blur-xs">
-          <div className="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed border-[#0F172A] bg-white px-8 py-6 shadow-lg">
-            <Upload className="h-6 w-6 text-[#0F172A]" />
-            <div className="text-sm font-semibold text-[#0F172A]">Thả file JSON đơn hàng vào đây</div>
-            <div className="text-xs text-[#64748B]">Tự động kiểm tra schema Vòng Chung kết</div>
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-(--bg-surface)/85 backdrop-blur-xs">
+          <div className="flex flex-col items-center gap-2 rounded-md border-2 border-dashed border-(--accent) bg-(--bg-surface) px-8 py-6 shadow-lg">
+            <Upload className="h-6 w-6 text-(--accent)" />
+            <div className="text-sm font-semibold text-(--text-primary)">
+              Thả file JSON đơn hàng vào đây
+            </div>
+            <div className="text-xs text-(--text-muted)">
+              Tự động kiểm tra schema Vòng Chung kết
+            </div>
           </div>
         </div>
       )}

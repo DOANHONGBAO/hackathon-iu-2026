@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lightweight zero-dependency HTTP worker daemon for remote cluster nodes
-(worker-7, msi/WSL, worker-5/WSL, static). Receives marker nesting jobs via POST /solve
+(e.g., worker-1, worker-2 on Linux/WSL). Receives marker nesting jobs via POST /solve
 and executes local `finals-nest` binary."""
 from __future__ import annotations
 

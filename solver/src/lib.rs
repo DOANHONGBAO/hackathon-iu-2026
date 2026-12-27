@@ -11,7 +11,7 @@ use jagua_rs::entities::PItemKey;
 use jagua_rs::geometry::DTransformation;
 use jagua_rs::probs::spp::entities::{SPPlacement, SPProblem, SPSolution};
 use jagua_rs::Instant;
-use lp2::{max_violation, squeeze_exact, ExactPiece};
+use lp2::{max_violation, squeeze_exact_cancellable, ExactPiece};
 use model::{MarkerTask, OrientMode, SharedNfpTab, SolveTelemetry, StitchBlock, VariantPlan};
 use rand::rngs::Xoshiro256PlusPlus;
 use rand::{RngExt, SeedableRng};
@@ -25,7 +25,7 @@ use sparrow::sample::uniform_sampler::convert_sample_to_closest_feasible;
 use sparrow::util::listener::DummySolListener;
 use sparrow::util::terminator::Terminator;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "simd")]
 use std::sync::Arc;
 use std::time::Duration;
@@ -115,6 +115,7 @@ pub struct SolveConfig<'a> {
     pub allow_stitch_flip: bool,
     pub marker_id: usize,
     pub spreads: &'a [usize],
+    pub cancel: Option<&'a AtomicBool>,
 }
 
 pub struct SolveOutput {
@@ -125,11 +126,17 @@ pub struct SolveOutput {
     pub telemetry: SolveTelemetry,
 }
 
-struct DeadlineTerm {
+struct DeadlineTerm<'a> {
     end: Instant,
+    cancel: Option<&'a AtomicBool>,
 }
-impl Terminator for DeadlineTerm {
+impl Terminator for DeadlineTerm<'_> {
     fn kill(&self) -> bool {
+        if let Some(c) = self.cancel {
+            if c.load(Ordering::Relaxed) {
+                return true;
+            }
+        }
         Instant::now() >= self.end
     }
     fn new_timeout(&mut self, _: Duration) {}
@@ -328,7 +335,12 @@ fn run_single_worker(
     sym_arg: bool,
     warm_step: f32,
     shared_tab: Option<&SharedNfpTab>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<WorkerResult> {
+    let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+    if is_cancelled() {
+        anyhow::bail!("cancelled");
+    }
     #[cfg(feature = "simd")]
     let _tab_guard = sparrow::eval::nfp45::set_thread_tab(shared_tab.cloned());
     #[cfg(not(feature = "simd"))]
@@ -616,15 +628,23 @@ fn run_single_worker(
     }
 
     let mut listener = DummySolListener;
-    let expl_term = DeadlineTerm { end: expl_end };
+    let expl_term = DeadlineTerm { end: expl_end, cancel };
+
+    if is_cancelled() {
+        anyhow::bail!("cancelled");
+    }
 
     // For stitched starts, resolve any tiny residual CD grazing loss quickly before shrinking
     if use_stitch && sep.ct.get_total_loss() > 0.0 {
         let init_sep_dl = Instant::now() + Duration::from_secs_f32((search_budget * 0.15).min(1.5));
         let init_term = DeadlineTerm {
             end: init_sep_dl.min(expl_end),
+            cancel,
         };
         let (s0, ct0) = sep.separate(&init_term, &mut listener);
+        if is_cancelled() {
+            anyhow::bail!("cancelled");
+        }
         if ct0.get_total_loss() == 0.0 {
             sep.rollback(&s0, Some(&ct0));
         } else {
@@ -638,7 +658,7 @@ fn run_single_worker(
             // A start with real overlaps (a layout dressed in another size): give it room until it comes apart,
             // the search presses it together again.
             for f in [1.004f32, 1.01, 1.02, 1.04, 1.07, 1.11, 1.16] {
-                if sep.ct.get_total_loss() == 0.0 || Instant::now() >= expl_end {
+                if sep.ct.get_total_loss() == 0.0 || Instant::now() >= expl_end || is_cancelled() {
                     break;
                 }
                 let (w, at) = (sep.prob.strip_width(), sep.rng.random_range(0.25f32..0.75));
@@ -647,7 +667,7 @@ fn run_single_worker(
                     break;
                 }
                 let end = (Instant::now() + Duration::from_secs_f32(search_budget * 0.10)).min(expl_end);
-                let (s2, ct2) = sep.separate(&DeadlineTerm { end }, &mut listener);
+                let (s2, ct2) = sep.separate(&DeadlineTerm { end, cancel }, &mut listener);
                 sep.rollback(&s2, Some(&ct2));
             }
         }
@@ -786,10 +806,13 @@ fn run_single_worker(
 
     // Release 180° symmetry for Stage 3 Fine Compression & Stage 4 LP2 so final squeeze can break symmetry!
     sparrow::optimizer::worker::FLAT_SYM.set(false);
+    if is_cancelled() {
+        anyhow::bail!("cancelled");
+    }
 
     // Stage 3: Fine Compression Phase (keep fast 25/25 worker sampling for 2x more shrink steps;
     // empirically verified +0.55% over 50/25 in paired 25s A/B test across 228 & 9968!)
-    let cmpr_term = DeadlineTerm { end: cmpr_end };
+    let cmpr_term = DeadlineTerm { end: cmpr_end, cancel };
     sep.config.iter_no_imprv_limit = if search_budget < 8.0 { 60 } else { 100 };
     sep.config.strike_limit = if search_budget < 8.0 { 3 } else { 4 };
     let mut r_shrink = 0.0025f32;
@@ -856,10 +879,14 @@ fn run_single_worker(
         .fold(0.0f64, f64::max);
     let raw_viol = max_violation(&task.exact_shapes, &raw_pcs, task.w_fabric, raw_len, req_gap);
 
+    if is_cancelled() {
+        anyhow::bail!("cancelled");
+    }
+
     // Stage 4: Exact-polygon 2-DOF banded Cholesky LP compaction (gap = req_gap + margin, pad = 0.001 mm)
     let lp_dl = total_end.max(Instant::now() + Duration::from_millis(250));
     let (mut best_pcs, mut best_sids, mut best_len, mut best_viol) = if best_feasible && raw_viol < 5e-2 {
-        let (sq_pcs, sq_len) = squeeze_exact(
+        let (sq_pcs, sq_len) = squeeze_exact_cancellable(
             &task.exact_shapes,
             &raw_pcs,
             task.w_fabric,
@@ -867,7 +894,11 @@ fn run_single_worker(
             0.001,
             seed.wrapping_add(997),
             lp_dl,
+            cancel,
         );
+        if is_cancelled() {
+            anyhow::bail!("cancelled");
+        }
         let sq_viol = max_violation(&task.exact_shapes, &sq_pcs, task.w_fabric, sq_len, req_gap);
         if sq_viol < 2e-3 && (sq_len <= raw_len + 1e-3 || raw_viol >= 2e-3) {
             (sq_pcs, set_ids.clone(), sq_len, sq_viol)
@@ -898,8 +929,11 @@ fn run_single_worker(
 
     // Monotonicity guarantee for `--stitch`: also check LP2 directly on the stitched floor!
     if let Some((fl_pcs, fl_sids, fl_len)) = stitch_floor {
+        if is_cancelled() {
+            anyhow::bail!("cancelled");
+        }
         let fl_dl = Instant::now() + Duration::from_millis(800);
-        let (sq_fl, sq_fl_len) = squeeze_exact(
+        let (sq_fl, sq_fl_len) = squeeze_exact_cancellable(
             &task.exact_shapes,
             &fl_pcs,
             task.w_fabric,
@@ -907,7 +941,11 @@ fn run_single_worker(
             0.001,
             seed.wrapping_add(1337),
             fl_dl,
+            cancel,
         );
+        if is_cancelled() {
+            anyhow::bail!("cancelled");
+        }
         let sq_fl_viol = max_violation(&task.exact_shapes, &sq_fl, task.w_fabric, sq_fl_len, req_gap);
         if sq_fl_viol < 2e-3 && sq_fl_len < best_len {
             best_pcs = sq_fl;
@@ -956,6 +994,9 @@ pub fn solve_marker_task(
     cfg: &SolveConfig<'_>,
     shared_tab: Option<&SharedNfpTab>,
 ) -> Result<SolveOutput> {
+    if cfg.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        anyhow::bail!("cancelled");
+    }
     let t0 = Instant::now();
     let threads = cfg.threads.max(1);
     let mode = cfg.effective_mode;
@@ -1008,6 +1049,7 @@ pub fn solve_marker_task(
             wsym,
             cfg.warm_step,
             shared_tab,
+            cfg.cancel,
         ) {
             Ok(r) => vec![r],
             Err(_) => vec![],
@@ -1021,6 +1063,7 @@ pub fn solve_marker_task(
                     let allow_flip = cfg.allow_stitch_flip;
                     let time_sec = cfg.time_sec;
                     let stale_sec = cfg.stale_sec;
+                    let cancel = cfg.cancel;
                     std::thread::Builder::new()
                         .stack_size(8 * 1024 * 1024)
                         .spawn_scoped(s, move || {
@@ -1036,6 +1079,7 @@ pub fn solve_marker_task(
                                 wsym,
                                 warm_step,
                                 shared_tab,
+                                cancel,
                             )
                         })
                         .ok()
@@ -1047,6 +1091,10 @@ pub fn solve_marker_task(
                 .collect()
         })
     };
+
+    if cfg.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        anyhow::bail!("cancelled");
+    }
 
     let best = results
         .into_iter()
@@ -1092,4 +1140,102 @@ pub fn solve_marker_task(
         sym_placements,
         telemetry,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::RawPiece;
+    use std::sync::Arc;
+
+    fn sample_raw_input() -> model::RawInput {
+        let mut order = BTreeMap::new();
+        order.insert("S".to_string(), 10usize);
+        let pieces = vec![
+            RawPiece {
+                id: "P1".to_string(),
+                size: "S".to_string(),
+                quantity: 2,
+                vertices: vec![[0.0, 0.0], [180.0, 0.0], [180.0, 120.0], [0.0, 120.0]],
+            },
+            RawPiece {
+                id: "P2".to_string(),
+                size: "S".to_string(),
+                quantity: 2,
+                vertices: vec![[0.0, 0.0], [140.0, 0.0], [140.0, 90.0], [0.0, 90.0]],
+            },
+        ];
+        model::RawInput {
+            w: 600.0,
+            order,
+            pieces,
+        }
+    }
+
+    #[test]
+    fn deadline_term_isolates_per_run_cancel_flags() {
+        let run_a = AtomicBool::new(false);
+        let run_b = AtomicBool::new(false);
+        let end = Instant::now() + Duration::from_secs(30);
+        let term_a = DeadlineTerm { end, cancel: Some(&run_a) };
+        let term_b = DeadlineTerm { end, cancel: Some(&run_b) };
+        assert!(!term_a.kill());
+        assert!(!term_b.kill());
+        run_a.store(true, Ordering::Release);
+        assert!(term_a.kill());
+        assert!(!term_b.kill(), "cancelling run_a must NOT cancel run_b");
+    }
+
+    #[test]
+    fn solve_marker_task_aborts_promptly_on_cancel_without_affecting_other_run() {
+        init_solver_globals();
+        let raw = sample_raw_input();
+        let mut ratio = BTreeMap::new();
+        ratio.insert("S".to_string(), 2usize);
+        let pa = HashMap::new();
+        let task = MarkerTask::build(&raw, &ratio, OrientMode::Free180, &pa, &[], 0.0).unwrap();
+
+        let cancel_a = Arc::new(AtomicBool::new(false));
+        let cancel_a_bg = Arc::clone(&cancel_a);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            cancel_a_bg.store(true, Ordering::Release);
+        });
+
+        let spreads = [1usize];
+        let cfg_a = SolveConfig {
+            requested_mode: OrientMode::Free180,
+            effective_mode: OrientMode::Free180,
+            use_coherent_set: false,
+            time_sec: 8.0,
+            stale_sec: None,
+            threads: 1,
+            seed: 1,
+            profile: "fast_fail",
+            symmetry: "off",
+            warm_step: 0.008,
+            allow_stitch_flip: true,
+            marker_id: 1,
+            spreads: &spreads,
+            cancel: Some(&cancel_a),
+        };
+        let t0 = Instant::now();
+        let res_a = solve_marker_task(&task, None, &cfg_a, None);
+        let elapsed_a = t0.elapsed();
+        assert!(res_a.is_err(), "cancelled run should return Err");
+        assert!(
+            elapsed_a < Duration::from_secs(2),
+            "cooperative cancel took too long: {elapsed_a:?}"
+        );
+
+        // Independent run_b with its own uncancelled flag must succeed normally
+        let cancel_b = AtomicBool::new(false);
+        let cfg_b = SolveConfig {
+            time_sec: 0.35,
+            cancel: Some(&cancel_b),
+            ..cfg_a
+        };
+        let res_b = solve_marker_task(&task, None, &cfg_b, None);
+        assert!(res_b.is_ok(), "uncancelled run_b should succeed");
+    }
 }

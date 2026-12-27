@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -24,7 +24,7 @@ interface PlanActionBarProps {
   onExportReportHtml: () => void;
 }
 
-/** Row 1: Compact 3-Plan Switcher (bold % efficiency) + Validation Pill + Xuất JSON & Báo cáo */
+/** Row 1 (40px): Single-row 3-Plan Switcher (with marker counts) + Status + Flat Hairline Export Buttons */
 export function PlanActionBar({
   planResult,
   selectedPlan,
@@ -33,9 +33,9 @@ export function PlanActionBar({
   onExportReportHtml,
 }: PlanActionBarProps) {
   return (
-    <div className="shrink-0 border-b border-[#E4E4E7] bg-[#FAFAFA] px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
-      {/* 3 Clean Plan Pills — big bold % efficiency */}
-      <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+    <div className="h-10 shrink-0 border-b border-(--border-subtle) bg-(--bg-subtle) px-3.5 flex items-center justify-between gap-2">
+      {/* 3 Plan Tabs: single-row safe at 968px (1280 viewport) */}
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
         {planResult.plans.map((p, idx) => {
           const active = p.plan_id === selectedPlan.plan_id;
           const tag = PLAN_SHORT_TAG[p.plan_id] ?? `PA ${idx + 1}`;
@@ -43,23 +43,30 @@ export function PlanActionBar({
             <button
               key={p.plan_id}
               type="button"
-              title={`${p.title} — ${p.subtitle}`}
+              title={`${p.title} — ${p.subtitle} (${p.metrics.num_markers} sơ đồ, ${p.metrics.num_spreads} bàn)`}
               onClick={() => onSelectPlan(p.plan_id)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'border-[#0F172A] bg-white text-[#0F172A] ring-1 ring-[#0F172A]'
-                  : 'border-[#E4E4E7] bg-white/75 text-[#475569] hover:border-[#94A3B8] hover:bg-white'
+                  ? 'border-(--border-default) bg-(--bg-surface) text-(--text-primary) shadow-[inset_0_-2px_0_var(--accent)]'
+                  : 'border-transparent bg-transparent text-(--text-secondary) hover:border-(--border-subtle) hover:bg-(--bg-surface)/70 hover:text-(--text-primary)'
               }`}
             >
-              <span className={`text-[13px] ${active ? 'font-bold text-[#0F172A]' : 'font-semibold text-[#475569]'}`}>
+              <span className={active ? 'font-semibold text-(--text-primary)' : 'font-medium'}>
                 {tag}
               </span>
-              <span className="font-mono text-sm font-extrabold text-[#059669] tabular-nums">
+              <span className="num-tech text-[12.5px] font-bold text-(--status-ok)">
                 {p.metrics.overall_efficiency_pct.toFixed(2)}%
               </span>
+              <span className="num-tech text-[11px] font-medium text-(--text-muted)">
+                · {p.metrics.num_markers} SĐ
+              </span>
               {p.recommended && (
-                <span className="rounded bg-[#0F172A] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">
-                  Tốt nhất
+                <span
+                  title="Phương án có hiệu suất sử dụng vải cao nhất"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-(--accent)"
+                >
+                  <span aria-hidden="true">★</span>
+                  <span className="hidden min-[1440px]:inline text-[10.5px]">Tốt nhất</span>
                 </span>
               )}
             </button>
@@ -67,13 +74,13 @@ export function PlanActionBar({
         })}
       </div>
 
-      {/* Validation Status + Export Buttons */}
-      <div className="flex shrink-0 items-center gap-2">
+      {/* Validation Status + Flat Hairline Export Tools (zero dark solid buttons) */}
+      <div className="flex shrink-0 items-center gap-1.5">
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${
+          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11.5px] font-semibold whitespace-nowrap ${
             selectedPlan.valid
-              ? 'border-[#059669]/25 bg-[#ECFDF5] text-[#059669]'
-              : 'border-[#DC2626]/30 bg-[#FEF2F2] text-[#DC2626]'
+              ? 'border-(--status-ok-bd) bg-(--status-ok-bg) text-(--status-ok)'
+              : 'border-(--status-err-bd) bg-(--status-err-bg) text-(--status-err)'
           }`}
         >
           {selectedPlan.valid ? (
@@ -89,15 +96,15 @@ export function PlanActionBar({
           )}
         </span>
 
-        <div className="h-4 w-px bg-[#E4E4E7]" />
+        <div className="h-4 w-px bg-(--border-subtle)" />
 
         <button
           type="button"
           onClick={onExportJson}
           title="Xuất file JSON kết quả chuẩn để Ban Giám khảo kiểm tra"
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#0F172A] px-3 text-xs font-semibold text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-(--border-default) bg-(--bg-surface) px-2.5 text-xs font-medium text-(--text-primary) hover:border-(--border-strong) hover:bg-(--bg-hover) transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Download className="h-3.5 w-3.5" />
+          <Download className="h-3.5 w-3.5 text-(--text-secondary)" />
           <span>Xuất JSON</span>
         </button>
 
@@ -105,9 +112,9 @@ export function PlanActionBar({
           type="button"
           onClick={onExportReportHtml}
           title="Tải file báo cáo Cutting Plan (HTML kèm hình vẽ sơ đồ & bảng 8 chỉ tiêu, mở trình duyệt để in PDF)"
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#D4D4D8] bg-white px-2.5 text-xs font-medium text-[#0F172A] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-(--border-default) bg-(--bg-surface) px-2.5 text-xs font-medium text-(--text-primary) hover:border-(--border-strong) hover:bg-(--bg-hover) transition-colors cursor-pointer whitespace-nowrap"
         >
-          <FileText className="h-3.5 w-3.5" />
+          <FileText className="h-3.5 w-3.5 text-(--text-secondary)" />
           <span>Báo cáo</span>
         </button>
       </div>
@@ -121,105 +128,122 @@ interface HeroMetricsBarProps {
 }
 
 /**
- * Row 2: Dedicated single-home Hero Bar for global Official Metrics (Section 3.2).
- * Adapts cleanly when there are 1 size, 4 sizes, or 12+ arbitrary/numeric/special-char sizes!
+ * Row 2 (46px): Single-row flat KPI strip for all 8 official indicators (no card-in-card, zero wrap).
  */
 export function HeroMetricsBar({ planResult, selectedPlan }: HeroMetricsBarProps) {
   const [normPopoverOpen, setNormPopoverOpen] = useState(false);
+  const normRef = useRef<HTMLDivElement>(null);
   const m = selectedPlan.metrics;
   const activeSizes = planResult.input_summary.active_sizes;
   const maxSizeLen = activeSizes.reduce((acc, s) => Math.max(acc, s.length), 0);
   const compactInlineNorm = activeSizes.length <= 5 && maxSizeLen <= 6;
 
+  useEffect(() => {
+    if (!normPopoverOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (normRef.current && !normRef.current.contains(e.target as Node)) {
+        setNormPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNormPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [normPopoverOpen]);
+
   return (
-    <div className="relative shrink-0 border-b border-[#E4E4E7] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-      {/* Primary Competition Metrics */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-        <div className="flex flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[#047857]">
-            Hiệu suất giác
-          </span>
-          <span className="font-mono text-2xl font-extrabold leading-tight text-[#059669] tabular-nums">
+    <div className="relative h-[46px] shrink-0 border-b border-(--border-subtle) bg-(--bg-surface) px-3.5 flex items-center justify-between gap-3">
+      {/* Left: Primary Fabric Efficiency + Fabric Usage + Waste + Norm */}
+      <div className="flex min-w-0 items-center gap-3.5">
+        <div className="flex shrink-0 flex-col leading-none">
+          <span className="text-[11px] font-medium text-(--text-secondary)">Hiệu suất giác</span>
+          <span className="mt-0.5 num-tech text-[20px] font-bold leading-none text-(--status-ok)">
             {m.overall_efficiency_pct.toFixed(2)}%
           </span>
         </div>
 
-        <div className="h-9 w-px bg-[#E4E4E7]" />
+        <div className="h-7 w-px shrink-0 bg-(--border-subtle)" />
 
-        <div className="flex flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[#334155]">
-            Tổng lượng vải
-          </span>
-          <span className="font-mono text-lg font-extrabold leading-tight text-[#0F172A] tabular-nums">
-            {m.total_fabric_m.toFixed(2)}{' '}
-            <span className="text-xs font-semibold text-[#64748B]">m</span>
+        <div className="flex shrink-0 flex-col leading-none">
+          <span className="text-[11px] font-medium text-(--text-secondary)">Tổng lượng vải</span>
+          <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+            {m.total_fabric_m.toFixed(2)}
+            <span className="ml-0.5 text-[11px] font-normal text-(--text-muted)">m</span>
           </span>
         </div>
 
-        <div className="h-9 w-px bg-[#E4E4E7]" />
+        <div className="h-7 w-px shrink-0 bg-(--border-subtle)" />
 
-        <div className="flex flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[#334155]">
-            Lượng vải thừa
-          </span>
-          <span className="font-mono text-base font-extrabold leading-tight text-[#0F172A] tabular-nums">
-            {m.waste_fabric_m.toFixed(2)}{' '}
-            <span className="text-xs font-semibold text-[#64748B]">m</span>
+        <div className="flex shrink-0 flex-col leading-none">
+          <span className="text-[11px] font-medium text-(--text-secondary)">Vải thừa</span>
+          <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+            {m.waste_fabric_m.toFixed(2)}
+            <span className="ml-0.5 text-[11px] font-normal text-(--text-muted)">m</span>
           </span>
         </div>
 
-        <div className="h-9 w-px bg-[#E4E4E7]" />
+        <div className="h-7 w-px shrink-0 bg-(--border-subtle)" />
 
-        {/* Metric #6: Định mức bình quân + từng cỡ (adaptive for any count/format of sizes!) */}
-        <div className="relative flex flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[#334155]">
+        {/* Metric #6: Định mức bình quân + từng cỡ (popover at <1440px or >5 sizes; inline >=1440px) */}
+        <div ref={normRef} className="relative flex min-w-0 flex-col leading-none">
+          <span className="text-[11px] font-medium text-(--text-secondary) whitespace-nowrap">
             Định mức (m/SP)
           </span>
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="font-mono text-base font-extrabold leading-tight text-[#0F172A] tabular-nums">
+          <div className="mt-1 flex items-center gap-1.5">
+            <span className="num-tech text-[14px] font-bold leading-none text-(--text-primary) whitespace-nowrap">
               {m.avg_norm_m_per_unit.toFixed(4)}
             </span>
-            {compactInlineNorm ? (
-              <span className="font-mono text-[11px] font-medium text-[#475569] tabular-nums">
+
+            {compactInlineNorm && (
+              <span className="hidden min-[1440px]:inline truncate num-tech text-[11px] font-normal text-(--text-muted)">
                 ({activeSizes
                   .map((sz) => `${sz} ${(m.per_size_norm_m_per_unit[sz] ?? 0).toFixed(2)}`)
                   .join(' · ')})
               </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setNormPopoverOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer whitespace-nowrap"
-              >
-                <span>Theo cỡ ({activeSizes.length})</span>
-                <ChevronDown className="h-3 w-3" />
-              </button>
             )}
+
+            <button
+              type="button"
+              aria-expanded={normPopoverOpen}
+              onClick={() => setNormPopoverOpen((v) => !v)}
+              className={`${
+                compactInlineNorm ? 'inline-flex min-[1440px]:hidden' : 'inline-flex'
+              } h-5 shrink-0 items-center gap-0.5 rounded border border-(--border-default) bg-(--bg-subtle) px-1.5 text-[10.5px] font-medium text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary) cursor-pointer whitespace-nowrap`}
+            >
+              <span>Theo cỡ ({activeSizes.length})</span>
+              <ChevronDown className="h-2.5 w-2.5" />
+            </button>
           </div>
 
-          {!compactInlineNorm && normPopoverOpen && (
-            <div className="absolute left-0 top-full z-40 mt-2 w-72 rounded-lg border border-[#CBD5E1] bg-white p-2.5 shadow-xl">
-              <div className="mb-2 flex items-center justify-between border-b border-[#E4E4E7] pb-1.5">
-                <span className="text-xs font-bold text-[#0F172A]">
+          {normPopoverOpen && (
+            <div className="absolute left-0 top-full z-40 mt-2 w-72 rounded-md border border-(--border-default) bg-(--bg-surface) p-2.5 shadow-lg">
+              <div className="mb-2 flex items-center justify-between border-b border-(--border-subtle) pb-1.5">
+                <span className="text-xs font-semibold text-(--text-primary)">
                   Định mức từng cỡ (m/SP)
                 </span>
                 <button
                   type="button"
                   onClick={() => setNormPopoverOpen(false)}
-                  className="rounded p-0.5 text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
+                  aria-label="Đóng"
+                  className="rounded p-0.5 text-(--text-muted) hover:bg-(--bg-hover) cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className="max-h-56 overflow-y-auto grid grid-cols-2 gap-1.5 font-mono text-xs tabular-nums">
+              <div className="max-h-56 overflow-y-auto grid grid-cols-2 gap-1.5 num-tech text-xs">
                 {activeSizes.map((sz) => (
                   <div
                     key={sz}
                     title={sz}
-                    className="flex items-center justify-between gap-2 rounded border border-[#E4E4E7] bg-[#F8FAFC] px-2 py-1"
+                    className="flex items-center justify-between gap-2 rounded border border-(--border-subtle) bg-(--bg-subtle) px-2 py-1"
                   >
-                    <span className="truncate font-bold text-[#0F172A]">{sz}</span>
-                    <span className="shrink-0 font-semibold text-[#334155]">
+                    <span className="truncate font-semibold text-(--text-primary)">{sz}</span>
+                    <span className="shrink-0 text-(--text-secondary)">
                       {(m.per_size_norm_m_per_unit[sz] ?? 0).toFixed(4)}
                     </span>
                   </div>
@@ -230,31 +254,38 @@ export function HeroMetricsBar({ planResult, selectedPlan }: HeroMetricsBarProps
         </div>
       </div>
 
-      {/* Operational Counts & Runtime */}
-      <div className="flex items-center gap-4 rounded-md border border-[#E4E4E7] bg-[#F8FAFC] px-3.5 py-1.5">
-        <div className="flex flex-col">
-          <span className="text-[11px] font-bold text-[#334155]">Số sơ đồ</span>
-          <span className="font-mono text-sm font-extrabold text-[#0F172A] tabular-nums">
-            {m.num_markers} <span className="text-[11px] font-medium text-[#64748B]">sơ đồ</span>
+      {/* Right: Operational Counts & Runtime (flat hairline dividers, no card-in-card) */}
+      <div className="flex shrink-0 items-center gap-3">
+        <div className="h-7 w-px bg-(--border-subtle)" />
+
+        <div className="flex flex-col leading-none">
+          <span className="text-[11px] font-medium text-(--text-secondary)">Số sơ đồ</span>
+          <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+            {m.num_markers}
+            <span className="ml-1 font-sans text-[11px] font-normal text-(--text-muted)">SĐ</span>
           </span>
         </div>
 
-        <div className="h-6 w-px bg-[#E4E4E7]" />
+        <div className="h-7 w-px bg-(--border-subtle)" />
 
-        <div className="flex flex-col">
-          <span className="text-[11px] font-bold text-[#334155]">Số bàn trải</span>
-          <span className="font-mono text-sm font-extrabold text-[#0F172A] tabular-nums">
-            {m.num_spreads} <span className="text-[11px] font-medium text-[#64748B]">bàn</span>
+        <div className="flex flex-col leading-none">
+          <span className="text-[11px] font-medium text-(--text-secondary)">Số bàn trải</span>
+          <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+            {m.num_spreads}
+            <span className="ml-1 font-sans text-[11px] font-normal text-(--text-muted)">bàn</span>
           </span>
         </div>
 
-        <div className="h-6 w-px bg-[#E4E4E7]" />
+        <div className="h-7 w-px bg-(--border-subtle)" />
 
-        <div className="flex flex-col" title={`Tổng thời gian chạy: ${m.runtime_seconds.toFixed(2)} giây`}>
-          <span className="text-[11px] font-bold text-[#334155]">Thời gian</span>
-          <span className="font-mono text-sm font-extrabold text-[#0F172A] tabular-nums">
-            {m.runtime_minutes.toFixed(3)}{' '}
-            <span className="text-[11px] font-medium text-[#64748B]">phút</span>
+        <div
+          className="flex flex-col leading-none"
+          title={`Tổng thời gian xử lý: ${m.runtime_seconds.toFixed(2)} giây`}
+        >
+          <span className="text-[11px] font-medium text-(--text-secondary)">Thời gian</span>
+          <span className="mt-1 num-tech text-[14px] font-bold leading-none text-(--text-primary)">
+            {m.runtime_minutes.toFixed(3)}
+            <span className="ml-1 font-sans text-[11px] font-normal text-(--text-muted)">phút</span>
           </span>
         </div>
       </div>
@@ -270,7 +301,7 @@ interface BottomPlanPanelProps {
 }
 
 /**
- * Row 4: Full-width adaptive Cutting Plan Table (horizontal + vertical scroll with sticky Sơ đồ column for 10+ sizes).
+ * Row 4: Full-width adaptive Cutting Plan Table with sticky thead, tfoot & Sơ đồ column.
  */
 export function BottomPlanPanel({
   planResult,
@@ -286,13 +317,13 @@ export function BottomPlanPanel({
 
   return (
     <div
-      className={`shrink-0 border-t border-[#E4E4E7] bg-white flex flex-col transition-all ${
-        collapsed ? 'h-9' : 'h-[200px] xl:h-[218px]'
+      className={`shrink-0 border-t border-(--border-subtle) bg-(--bg-surface) flex flex-col transition-all ${
+        collapsed ? 'h-8' : 'h-[168px] [@media(min-height:820px)]:h-[208px]'
       }`}
     >
-      {/* Prominent Section Header Bar */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#E4E4E7] bg-[#FAFAFA] px-4">
-        <span className="border-l-[3px] border-[#2563EB] pl-2.5 text-[13.5px] font-bold tracking-tight text-[#0F172A]">
+      {/* Clean Hairline Section Header Bar (32px, no decorative vertical accent bar) */}
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-(--border-subtle) bg-(--bg-subtle) px-3.5">
+        <span className="text-[12px] font-semibold text-(--text-primary)">
           Kế hoạch cắt &amp; Chiều dài từng sơ đồ
         </span>
 
@@ -300,78 +331,86 @@ export function BottomPlanPanel({
           type="button"
           onClick={() => setCollapsed((v) => !v)}
           title={collapsed ? 'Mở rộng bảng kế hoạch cắt' : 'Thu gọn để phóng lớn bản vẽ'}
-          className="inline-flex h-6 items-center gap-1 rounded border border-[#E4E4E7] bg-white px-2 text-[11px] font-semibold text-[#475569] hover:bg-[#F1F5F9] cursor-pointer"
+          className="inline-flex h-6 items-center gap-1 rounded border border-(--border-default) bg-(--bg-surface) px-2 text-[11px] font-medium text-(--text-secondary) hover:border-(--border-strong) hover:bg-(--bg-hover) hover:text-(--text-primary) cursor-pointer"
         >
           {collapsed ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           <span>{collapsed ? 'Mở bảng' : 'Thu gọn'}</span>
         </button>
       </div>
 
-      {/* Full-Width Cutting Plan Table (horizontal + vertical scroll safe for any size count!) */}
+      {/* Full-Width Cutting Plan Table (sticky thead, sticky tfoot, sticky left column) */}
       {!collapsed && (
         <div className="flex-1 min-h-0 overflow-auto">
           <table className="w-full border-collapse text-xs">
-            <thead className="sticky top-0 z-20 bg-white shadow-[0_1px_0_#E4E4E7]">
-              <tr className="text-[11px] uppercase tracking-wider text-[#334155] whitespace-nowrap">
-                <th className="sticky left-0 z-30 bg-white px-4 py-1.5 text-left font-bold shadow-[1px_0_0_#F1F5F9]">
+            <thead className="sticky top-0 z-20 bg-(--bg-subtle) shadow-[0_1px_0_var(--border-subtle)]">
+              <tr className="text-[11px] font-medium text-(--text-secondary) whitespace-nowrap">
+                <th className="sticky left-0 z-30 bg-(--bg-subtle) px-3.5 py-1.5 text-left font-semibold shadow-[1px_0_0_var(--border-subtle)]">
                   Sơ đồ
                 </th>
                 {activeSizes.map((sz) => (
-                  <th key={sz} title={sz} className="px-3 py-1.5 text-right font-mono font-bold normal-case">
+                  <th key={sz} title={sz} className="px-3 py-1.5 text-right num-tech font-semibold">
                     {sz}
                   </th>
                 ))}
-                <th className="px-3 py-1.5 text-right font-bold">Số bàn</th>
-                <th className="px-3 py-1.5 text-left font-bold">Số lớp từng bàn</th>
-                <th className="px-3 py-1.5 text-right font-bold">Chiều dài (m)</th>
-                <th className="px-4 py-1.5 text-right font-bold">Hiệu suất (%)</th>
+                <th className="px-3 py-1.5 text-right font-semibold">Số bàn</th>
+                <th className="px-3 py-1.5 text-left font-semibold">Số lớp từng bàn</th>
+                <th className="px-3 py-1.5 text-right font-semibold">Chiều dài (m)</th>
+                <th className="px-3.5 py-1.5 text-right font-semibold">Hiệu suất (%)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F1F5F9] font-mono text-xs tabular-nums">
+            <tbody className="divide-y divide-(--border-subtle) num-tech text-xs">
               {selectedPlan.marker_details.map((md) => {
                 const active = md.marker_id === selectedMarkerId;
                 return (
                   <tr
                     key={md.marker_id}
+                    tabIndex={0}
+                    aria-selected={active}
                     onClick={() => onSelectMarker(md.marker_id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectMarker(md.marker_id);
+                      }
+                    }}
                     className={`cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#EFF6FF] font-semibold'
-                        : 'bg-white hover:bg-[#F8FAFC]'
+                        ? 'bg-(--selected-row-bg) font-semibold'
+                        : 'bg-(--bg-surface) hover:bg-(--bg-subtle)'
                     }`}
                   >
                     <td
-                      className={`sticky left-0 z-10 px-4 py-1.5 text-left text-[#0F172A] whitespace-nowrap shadow-[1px_0_0_#F1F5F9] ${
-                        active ? 'bg-[#EFF6FF] shadow-[inset_3px_0_0_#2563EB,1px_0_0_#DBEAFE]' : 'bg-white'
+                      className={`sticky left-0 z-10 px-3.5 py-1.5 text-left text-(--text-primary) whitespace-nowrap ${
+                        active
+                          ? 'bg-(--selected-row-bg) shadow-[inset_2px_0_0_var(--accent),1px_0_0_var(--border-subtle)]'
+                          : 'bg-(--bg-surface) shadow-[1px_0_0_var(--border-subtle)]'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span
                           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            md.valid ? 'bg-[#059669]' : 'bg-[#DC2626]'
+                            md.valid ? 'bg-(--status-ok)' : 'bg-(--status-err)'
                           }`}
                         />
                         <span>Sơ đồ #{md.marker_id}</span>
-                        {active && (
-                          <span className="rounded bg-[#2563EB] px-1.5 py-px font-sans text-[10px] font-semibold text-white whitespace-nowrap">
-                            Đang xem
-                          </span>
-                        )}
                       </span>
                     </td>
                     {activeSizes.map((sz) => (
-                      <td key={sz} className="px-3 py-1.5 text-right text-[#0F172A] whitespace-nowrap">
+                      <td key={sz} className="px-3 py-1.5 text-right text-(--text-primary) whitespace-nowrap">
                         {md.ratio[sz] ?? 0}
                       </td>
                     ))}
-                    <td className="px-3 py-1.5 text-right text-[#475569] whitespace-nowrap">{md.num_spreads}</td>
-                    <td className="px-3 py-1.5 text-left text-[#475569] whitespace-nowrap">
-                      [{md.spreads.join(', ')}] <span className="text-[#94A3B8]">({md.total_plies} lớp)</span>
+                    <td className="px-3 py-1.5 text-right text-(--text-secondary) whitespace-nowrap">
+                      {md.num_spreads}
                     </td>
-                    <td className="px-3 py-1.5 text-right font-bold text-[#0F172A] whitespace-nowrap">
+                    <td className="px-3 py-1.5 text-left text-(--text-secondary) whitespace-nowrap">
+                      [{md.spreads.join(', ')}]{' '}
+                      <span className="font-sans text-(--text-muted)">· tổng {md.total_plies}</span>
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-semibold text-(--text-primary) whitespace-nowrap">
                       {md.length_m.toFixed(3)}
                     </td>
-                    <td className="px-4 py-1.5 text-right font-bold text-[#059669] whitespace-nowrap">
+                    <td className="px-3.5 py-1.5 text-right font-semibold text-(--status-ok) whitespace-nowrap">
                       {md.efficiency_pct.toFixed(2)}%
                     </td>
                   </tr>
@@ -379,9 +418,9 @@ export function BottomPlanPanel({
               })}
             </tbody>
             {/* Sticky Order-Verification Footer */}
-            <tfoot className="sticky bottom-0 z-20 border-t border-[#E4E4E7] bg-[#F8FAFC] font-mono text-xs font-bold tabular-nums">
+            <tfoot className="sticky bottom-0 z-20 border-t border-(--border-subtle) bg-(--bg-subtle) num-tech text-xs font-semibold shadow-[0_-1px_0_var(--border-subtle)]">
               <tr>
-                <td className="sticky left-0 z-30 bg-[#F8FAFC] px-4 py-1.5 text-left font-sans text-[11px] font-bold uppercase tracking-wider text-[#334155] whitespace-nowrap shadow-[1px_0_0_#E4E4E7]">
+                <td className="sticky left-0 z-30 bg-(--bg-subtle) px-3.5 py-1.5 text-left font-sans text-[11px] font-semibold text-(--text-secondary) whitespace-nowrap shadow-[1px_0_0_var(--border-subtle)]">
                   Tổng cắt / ĐH
                 </td>
                 {activeSizes.map((sz) => {
@@ -394,18 +433,18 @@ export function BottomPlanPanel({
                       key={sz}
                       title={`Cỡ ${sz}: cắt ${cut} / yêu cầu ${req} (chênh lệch ${diff})`}
                       className={`px-3 py-1.5 text-right whitespace-nowrap ${
-                        diff === 0 ? 'text-[#059669]' : 'text-[#DC2626]'
+                        diff === 0 ? 'text-(--status-ok)' : 'text-(--status-err)'
                       }`}
                     >
                       {cut}/{req}
                     </td>
                   );
                 })}
-                <td colSpan={4} className="px-3 py-1.5 text-left font-sans text-xs font-semibold whitespace-nowrap">
+                <td colSpan={4} className="px-3 py-1.5 text-left font-sans text-[11.5px] font-medium whitespace-nowrap">
                   {allOrderMatched ? (
-                    <span className="text-[#059669]">✓ Đúng đơn hàng (0 thừa, 0 thiếu)</span>
+                    <span className="text-(--status-ok)">✓ Đúng đơn hàng (0 thừa, 0 thiếu)</span>
                   ) : (
-                    <span className="text-[#DC2626]">✗ Cảnh báo lệch số lượng đơn hàng</span>
+                    <span className="text-(--status-err)">✗ Cảnh báo lệch số lượng đơn hàng</span>
                   )}
                 </td>
               </tr>

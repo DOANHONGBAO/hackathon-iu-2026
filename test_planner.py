@@ -7,6 +7,7 @@ import copy
 import glob
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -15,7 +16,7 @@ from executor import HttpClusterExecutor, LocalExecutor
 from planner import DatasetStats, _verify_decomp, generate_candidate_plans, solve_cutting_plan
 from validator import validate_cutting_plan
 
-DATASET_DIR = "./data/dataset-FinalHackathon-main"
+DATASET_DIR = str(Path(__file__).resolve().parent / "data" / "dataset-FinalHackathon-main")
 
 
 def test_layer1_all_11_and_tricky_orders() -> None:

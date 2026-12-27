@@ -75,6 +75,9 @@ class NodeState:
     total_solve_sec: float = 0.0
     cooldown_until: float = 0.0
     last_uptime_sec: int = 0
+    ema_rtt_sec: float = 0.05
+    ema_overhead_sec: float = 1.0
+    slow_strikes: int = 0
     cached_input_hashes: set[str] = field(default_factory=set)
 
     def to_public_dict(self) -> dict[str, Any]:
@@ -98,6 +101,9 @@ class NodeState:
             "ram_total_mb": self.ram_total_mb,
             "bin_ready": self.bin_ready,
             "latency_ms": round(self.latency_ms, 1),
+            "ema_rtt_ms": round(self.ema_rtt_sec * 1000.0, 1),
+            "ema_overhead_sec": round(self.ema_overhead_sec, 2),
+            "slow_strikes": self.slow_strikes,
             "completed_jobs": self.completed_jobs,
             "failed_jobs": self.failed_jobs,
             "avg_solve_sec": round(self.total_solve_sec / self.completed_jobs, 2) if self.completed_jobs else 0.0,
@@ -131,6 +137,8 @@ class ClusterOrchestrator:
         self._total_retries = 0
         self._total_local_fallbacks = 0
         self._recent_errors: list[str] = []
+        self._run_nodes: dict[str, set[str]] = {}
+        self._cancelled_runs: dict[str, float] = {}
         # Persistent HTTP/1.1 Keep-Alive connection pool + automatic gzip response decoding
         # (eliminates repeated TCP handshakes & slow-start over high-RTT Tailscale DERP relays!)
         self._http = httpx.Client(
@@ -264,9 +272,21 @@ class ClusterOrchestrator:
                 n.ram_free_mb = int(info.get("ram_free_mb") or 0)
                 n.ram_total_mb = int(info.get("ram_total_mb") or 0)
                 n.bin_ready = bool(info.get("bin", True)) and bool(info.get("ok", True))
+                rtt_s = lat_ms / 1000.0
+                if n.last_seen_ts <= 0.0:
+                    n.ema_rtt_sec = rtt_s
+                else:
+                    n.ema_rtt_sec = 0.30 * rtt_s + 0.70 * n.ema_rtt_sec
                 n.latency_ms = lat_ms
                 n.last_seen_ts = now
                 n.last_error = ""
+                if lat_ms > 800.0:
+                    n.slow_strikes += 1
+                    if n.slow_strikes >= 2:
+                        n.cooldown_until = max(n.cooldown_until, now + 15.0)
+                        n.last_error = f"high heartbeat latency ({lat_ms:.0f}ms)"
+                elif lat_ms <= 500.0 and n.slow_strikes > 0:
+                    n.slow_strikes = max(0, n.slow_strikes - 1)
                 if n.bin_ready:
                     if now >= n.cooldown_until:
                         n.status = "online"
@@ -286,31 +306,117 @@ class ClusterOrchestrator:
                 n.latency_ms = 0.0
 
     # ------------------------------------------------------------------
-    # CPU-Aware Smart Scheduler & Failover Dispatcher
+    # CPU-Aware Smart Scheduler, Straggler Quarantine & Cooperative Cancel
     # ------------------------------------------------------------------
 
-    def _score_node(self, n: NodeState, eff_threads: int) -> float:
-        """Lower score = better candidate. Prioritizes balanced thread saturation across all
-        full-throttle nodes while guarding against heavily overloaded external workloads."""
+    def _node_margin(self, n: NodeState) -> float:
+        """Dynamic per-node wall-clock overhead margin (RTT + LP2/NFP/CPU overhead)."""
+        return max(0.8, min(8.0, 2.0 * n.ema_rtt_sec + n.ema_overhead_sec + 0.5))
+
+    def _is_run_cancelled(self, run_id: str | None) -> bool:
+        if not run_id:
+            return False
+        with self._lock:
+            return run_id in self._cancelled_runs
+
+    def _prune_cancelled_runs_locked(self) -> None:
+        cutoff = time.monotonic() - 180.0
+        stale = [rid for rid, ts in self._cancelled_runs.items() if ts < cutoff]
+        for rid in stale:
+            self._cancelled_runs.pop(rid, None)
+            self._run_nodes.pop(rid, None)
+
+    def cancel_run(self, run_id: str) -> dict[str, Any]:
+        """Mark `run_id` cancelled and broadcast best-effort `POST /cancel` to workers."""
+        if not run_id:
+            return {"ok": False, "run_id": "", "notified": 0}
+        with self._lock:
+            self._prune_cancelled_runs_locked()
+            self._cancelled_runs[run_id] = time.monotonic()
+            participating = set(self._run_nodes.pop(run_id, set()))
+            targets: list[tuple[str, str]] = []
+            seen_names: set[str] = set()
+            for n in self._nodes.values():
+                if not n.enabled:
+                    continue
+                if n.name in participating or n.status in ("online", "degraded") or n.inflight_jobs > 0:
+                    if n.name not in seen_names:
+                        seen_names.add(n.name)
+                        targets.append((n.name, n.url))
+            self._cond.notify_all()
+
+        if not targets:
+            return {"ok": True, "run_id": run_id, "notified": 0, "acknowledged": 0}
+
+        body = json.dumps({"run_id": run_id}, separators=(",", ":")).encode("utf-8")
+        cancel_timeout = httpx.Timeout(connect=0.25, read=0.35, write=0.25, pool=0.25)
+
+        def _send_cancel(item: tuple[str, str]) -> bool:
+            _name, url = item
+            try:
+                resp = self._http.post(
+                    f"{url}/cancel",
+                    content=body,
+                    headers={"Content-Type": "application/json"},
+                    timeout=cancel_timeout,
+                )
+                return 200 <= resp.status_code < 300
+            except Exception:
+                return False
+
+        ack = 0
+        with ThreadPoolExecutor(max_workers=min(16, len(targets))) as ex:
+            for ok in ex.map(_send_cancel, targets):
+                if ok:
+                    ack += 1
+        return {"ok": True, "run_id": run_id, "notified": len(targets), "acknowledged": ack}
+
+    def _score_node(self, n: NodeState, eff_threads: int, rem_wall: float | None = None) -> float:
+        """Lower score = better candidate. Balances thread saturation while strongly
+        penalizing high-RTT / high-overhead stragglers, especially near a run deadline."""
         thread_util = (n.inflight_threads + eff_threads) / max(1, n.max_threads)
         # Estimate external CPU load caused by non-SPaDe applications
         own_est_pct = 100.0 * (n.inflight_threads / max(1, n.cpus))
         ext_cpu_pct = max(0.0, n.cpu_pct - own_est_pct)
         ext_penalty = 2.5 if ext_cpu_pct > 75.0 else (ext_cpu_pct / 100.0) * 0.12
         cpu_term = (n.cpu_pct / 100.0) * 0.10
-        lat_term = min(1.0, n.latency_ms / 400.0) * 0.02
-        return (n.priority * 10.0) + (1.20 * thread_util) + cpu_term + ext_penalty + lat_term
+        overhead_term = min(3.0, n.ema_overhead_sec / 4.0) * 0.45
+        lat_term = min(2.0, n.ema_rtt_sec / 0.25) * 0.35
+        late_penalty = 0.0
+        if rem_wall is not None and rem_wall < 25.0:
+            if self._node_margin(n) >= rem_wall * 0.35:
+                late_penalty = 4.0
+        return (
+            (n.priority * 10.0)
+            + (1.20 * thread_util)
+            + cpu_term
+            + ext_penalty
+            + overhead_term
+            + lat_term
+            + late_penalty
+        )
 
     def _acquire_best_node(
         self,
         want_threads: int,
         exclude: set[str],
         wait_sec: float = 15.0,
-    ) -> tuple[str, str, int] | None:
-        deadline = time.time() + max(0.0, wait_sec)
+        job_deadline: float | None = None,
+        run_id: str | None = None,
+    ) -> tuple[str, str, int, float] | None:
+        deadline = time.monotonic() + max(0.0, wait_sec)
+        if job_deadline is not None:
+            deadline = min(deadline, job_deadline - 1.2)
         with self._cond:
             while True:
-                now = time.time()
+                if run_id and run_id in self._cancelled_runs:
+                    return None
+                now_mono = time.monotonic()
+                now_wall = time.time()
+                rem_wall = (job_deadline - now_mono) if job_deadline is not None else None
+                if rem_wall is not None and rem_wall < 1.2:
+                    return None
+
                 candidates: list[tuple[float, NodeState, int]] = []
                 any_healthy_total = False
 
@@ -321,9 +427,9 @@ class ClusterOrchestrator:
                         continue
                     if n.status == "offline":
                         continue
-                    if now < n.cooldown_until:
+                    if now_wall < n.cooldown_until:
                         continue
-                    if n.status == "degraded" and now >= n.cooldown_until:
+                    if n.status == "degraded" and now_wall >= n.cooldown_until:
                         n.status = "online"
                     if n.status != "online":
                         continue
@@ -332,7 +438,7 @@ class ClusterOrchestrator:
                     eff_th = max(1, min(want_threads, n.max_threads))
                     avail = n.max_threads - n.inflight_threads
                     if avail >= eff_th:
-                        score = self._score_node(n, eff_th)
+                        score = self._score_node(n, eff_th, rem_wall=rem_wall)
                         candidates.append((score, n, eff_th))
 
                 if candidates:
@@ -340,14 +446,17 @@ class ClusterOrchestrator:
                     _, chosen, eff_th = candidates[0]
                     chosen.inflight_threads += eff_th
                     chosen.inflight_jobs += 1
-                    return chosen.name, chosen.url, eff_th
+                    margin = self._node_margin(chosen)
+                    if run_id:
+                        self._run_nodes.setdefault(run_id, set()).add(chosen.name)
+                    return chosen.name, chosen.url, eff_th, margin
 
                 if not any_healthy_total:
                     return None
-                rem = deadline - now
-                if rem <= 0.0:
+                rem_wait = deadline - now_mono
+                if rem_wait <= 0.0:
                     return None
-                self._cond.wait(timeout=min(0.5, rem))
+                self._cond.wait(timeout=min(0.35, rem_wait))
 
     def _release_node(
         self,
@@ -355,23 +464,48 @@ class ClusterOrchestrator:
         held_threads: int,
         ok: bool,
         solve_sec: float = 0.0,
+        req_time_sec: float = 0.0,
         err_msg: str = "",
+        cancelled: bool = False,
     ) -> None:
         with self._cond:
             n = self._nodes.get(name)
             if n is not None:
                 n.inflight_threads = max(0, n.inflight_threads - held_threads)
                 n.inflight_jobs = max(0, n.inflight_jobs - 1)
-                if ok:
+                if cancelled:
+                    # Intentional run cancellation: release slot cleanly without penalizing node health
+                    pass
+                elif ok:
                     n.completed_jobs += 1
                     n.consecutive_failures = 0
                     n.total_solve_sec += solve_sec
+                    if req_time_sec > 0.0:
+                        overhead = max(0.0, solve_sec - req_time_sec)
+                        alpha = 0.50 if n.completed_jobs == 1 else 0.30
+                        n.ema_overhead_sec = min(15.0, max(0.1, alpha * overhead + (1.0 - alpha) * n.ema_overhead_sec))
+                        if solve_sec > req_time_sec + max(6.0, 0.5 * req_time_sec):
+                            n.slow_strikes += 1
+                            if n.slow_strikes >= 2:
+                                n.cooldown_until = max(n.cooldown_until, time.time() + 15.0)
+                                n.status = "degraded"
+                                msg = f"straggler ({solve_sec:.1f}s vs req {req_time_sec:.1f}s)"
+                                n.last_error = msg
+                                ts_s = time.strftime("%H:%M:%S")
+                                self._recent_errors.append(f"[{ts_s}] {name}: {msg}")
+                                if len(self._recent_errors) > 15:
+                                    self._recent_errors = self._recent_errors[-15:]
+                        else:
+                            n.slow_strikes = 0
                 else:
                     n.failed_jobs += 1
                     n.consecutive_failures += 1
                     n.last_error = err_msg[:180]
-                    # Brief 4s backoff on first transient network reset; full cooldown after >=2 consecutive failures
-                    cd = 4.0 if n.consecutive_failures == 1 else self.cooldown_sec
+                    # 2-level exponential Circuit Breaker: 10s on first failure, 20s..60s on repeated failures
+                    if n.consecutive_failures == 1:
+                        cd = 10.0
+                    else:
+                        cd = min(60.0, 20.0 * (2 ** (n.consecutive_failures - 2)))
                     n.cooldown_until = time.time() + cd
                     n.status = "degraded"
                     ts_s = time.strftime("%H:%M:%S")
@@ -387,17 +521,21 @@ class ClusterOrchestrator:
         payload: dict[str, Any],
         eff_threads: int,
         input_hash: str,
+        eff_time_sec: float,
+        http_timeout: httpx.Timeout,
+        run_id: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             n = self._nodes.get(node_name)
             has_cached_inp = bool(n is not None and input_hash and input_hash in n.cached_input_hashes)
 
-        time_sec = float(payload.get("time_sec", 5.0))
-        timeout = max(35.0, time_sec * 3.0 + 25.0)
-
         for send_full_input in ((False, True) if has_cached_inp else (True,)):
             req_body = dict(payload)
             req_body["threads"] = eff_threads
+            req_body["time_sec"] = round(float(eff_time_sec), 3)
+            req_body.pop("max_wall_sec", None)
+            if run_id:
+                req_body["run_id"] = run_id
             if input_hash:
                 req_body["input_hash"] = input_hash
                 if not send_full_input:
@@ -420,7 +558,7 @@ class ClusterOrchestrator:
                 f"{url}/solve",
                 content=body_bytes,
                 headers=headers,
-                timeout=timeout,
+                timeout=http_timeout,
             )
             if resp.status_code == 409 and not send_full_input:
                 # Worker restarted or cache evicted -> resend immediately with full input attached
@@ -429,6 +567,8 @@ class ClusterOrchestrator:
                     if n is not None:
                         n.cached_input_hashes.discard(input_hash)
                 continue
+            if resp.status_code in (408, 499):
+                raise TimeoutError(f"worker cancelled/expired ({resp.status_code})")
             resp.raise_for_status()
             if input_hash and send_full_input:
                 with self._lock:
@@ -444,46 +584,131 @@ class ClusterOrchestrator:
         with self._lock:
             self._total_dispatched += 1
 
+        run_id_raw = payload.get("run_id")
+        run_id = str(run_id_raw) if run_id_raw else None
+        if self._is_run_cancelled(run_id):
+            raise TimeoutError(f"run '{run_id}' cancelled")
+
+        max_wall_raw = payload.get("max_wall_sec")
+        job_deadline = (time.monotonic() + float(max_wall_raw)) if max_wall_raw is not None else None
+        if job_deadline is not None and (job_deadline - time.monotonic()) < 1.2:
+            raise TimeoutError("deadline exceeded before node acquire")
+
         input_hash = ""
         if "input" in payload and payload["input"] is not None:
             inp_raw = json.dumps(payload["input"], separators=(",", ":"), sort_keys=False).encode("utf-8")
             input_hash = hashlib.sha256(inp_raw).hexdigest()[:24]
 
+        req_time_sec = max(0.3, float(payload.get("time_sec", 5.0)))
         want_threads = max(1, int(payload.get("threads", 1)))
         exclude: set[str] = set()
         max_attempts = 3
         last_err = ""
 
         for attempt in range(max_attempts):
-            wait_s = 20.0 if attempt == 0 else 5.0
-            picked = self._acquire_best_node(want_threads, exclude, wait_sec=wait_s)
+            if self._is_run_cancelled(run_id):
+                raise TimeoutError(f"run '{run_id}' cancelled")
+            if job_deadline is not None:
+                rem_wall = job_deadline - time.monotonic()
+                min_needed = 1.2 if attempt == 0 else 2.5
+                if rem_wall < min_needed:
+                    last_err = f"deadline tight ({rem_wall:.2f}s remaining)"
+                    break
+                wait_s = min(20.0 if attempt == 0 else 5.0, max(0.3, rem_wall * 0.35))
+            else:
+                wait_s = 20.0 if attempt == 0 else 5.0
+
+            picked = self._acquire_best_node(
+                want_threads,
+                exclude,
+                wait_sec=wait_s,
+                job_deadline=job_deadline,
+                run_id=run_id,
+            )
             if picked is None:
                 break
-            name, url, eff_th = picked
+            name, url, eff_th, node_margin = picked
+
+            if self._is_run_cancelled(run_id):
+                self._release_node(name, eff_th, ok=False, cancelled=True)
+                raise TimeoutError(f"run '{run_id}' cancelled")
+
+            if job_deadline is not None:
+                rem_wall = job_deadline - time.monotonic()
+                if rem_wall < 1.2:
+                    self._release_node(name, eff_th, ok=False, cancelled=True)
+                    last_err = f"deadline exceeded after acquire ({rem_wall:.2f}s)"
+                    break
+                eff_time_sec = min(req_time_sec, max(0.4, rem_wall - node_margin))
+                http_timeout = httpx.Timeout(
+                    connect=min(2.5, max(0.6, rem_wall * 0.25)),
+                    read=max(1.2, min(eff_time_sec + node_margin + 4.0, rem_wall + 0.5)),
+                    write=min(5.0, max(1.0, rem_wall * 0.30)),
+                    pool=min(2.0, max(0.5, rem_wall * 0.20)),
+                )
+            else:
+                eff_time_sec = req_time_sec
+                http_timeout = httpx.Timeout(
+                    connect=3.0,
+                    read=max(25.0, eff_time_sec * 2.5 + 15.0),
+                    write=10.0,
+                    pool=5.0,
+                )
+
             t0 = time.perf_counter()
             try:
-                data = self._post_solve(name, url, payload, eff_th, input_hash)
+                data = self._post_solve(
+                    name,
+                    url,
+                    payload,
+                    eff_th,
+                    input_hash,
+                    eff_time_sec=eff_time_sec,
+                    http_timeout=http_timeout,
+                    run_id=run_id,
+                )
                 elapsed = time.perf_counter() - t0
-                self._release_node(name, eff_th, ok=True, solve_sec=elapsed)
+                self._release_node(name, eff_th, ok=True, solve_sec=elapsed, req_time_sec=eff_time_sec)
                 data["worker"] = name
                 data["worker_url"] = url
                 data["attempts"] = attempt + 1
                 return data
             except Exception as e:
+                was_cancelled = self._is_run_cancelled(run_id)
                 last_err = f"{name}: {e}"
-                self._release_node(name, eff_th, ok=False, err_msg=str(e))
+                self._release_node(
+                    name,
+                    eff_th,
+                    ok=False,
+                    err_msg=str(e),
+                    cancelled=was_cancelled,
+                )
+                if was_cancelled:
+                    raise TimeoutError(f"run '{run_id}' cancelled") from e
                 exclude.add(name)
                 with self._lock:
                     self._total_retries += 1
 
-        # Ultimate safety fallback: execute locally on coordinator so Planner never crashes
+        if self._is_run_cancelled(run_id):
+            raise TimeoutError(f"run '{run_id}' cancelled")
+
+        # Guarded local coordinator fallback: NEVER exceed job_deadline!
+        fb_time_sec = req_time_sec
+        fb_timeout: float | None = None
+        if job_deadline is not None:
+            rem_wall = job_deadline - time.monotonic()
+            if rem_wall < 2.0:
+                raise TimeoutError(f"deadline exceeded ({rem_wall:.2f}s left); {last_err}")
+            fb_time_sec = min(req_time_sec, max(0.5, rem_wall - 1.2))
+            fb_timeout = max(1.5, rem_wall)
+
         with self._lock:
             self._total_local_fallbacks += 1
         job = MarkerJob(
             job_key=str(payload.get("job_key") or "orch_fallback"),
             ratio=payload["ratio"],
             mode=str(payload.get("mode", "free_180")),
-            time_sec=float(payload.get("time_sec", 5.0)),
+            time_sec=fb_time_sec,
             threads=min(want_threads, max(1, os.cpu_count() or 2)),
             seed=int(payload.get("seed", 1)),
             piece_angles=payload.get("piece_angles"),
@@ -494,11 +719,14 @@ class ClusterOrchestrator:
             symmetry=payload.get("symmetry"),
             min_gap_mm=float(payload.get("min_gap_mm") or 0.0),
             warm_step=payload.get("warm_step"),
+            run_id=run_id,
+            max_wall_sec=fb_timeout,
         )
         res = run_finals_nest_local(
             json.dumps(payload["input"], separators=(",", ":")),
             job,
             bin_path=self.fallback_bin,
+            timeout_sec=fb_timeout,
         )
         return {
             "placements": res.placements,
@@ -552,6 +780,8 @@ class ClusterOrchestrator:
             primary_max_th = sum(n.max_threads for n in primary_online)
             total_inf_th = sum(n.inflight_threads for n in self._nodes.values())
             avg_cpu = (sum(n.cpu_pct for n in online) / len(online)) if online else 0.0
+            ovs = sorted(n.ema_overhead_sec for n in online)
+            p50_overhead = ovs[len(ovs) // 2] if ovs else 1.0
             return {
                 "ok": True,
                 "service": "spade-orchestrator",
@@ -562,6 +792,7 @@ class ClusterOrchestrator:
                 "primary_remote_threads": primary_max_th,
                 "total_inflight_threads": total_inf_th,
                 "avg_cpu_pct": round(avg_cpu, 1),
+                "p50_overhead_sec": round(p50_overhead, 2),
                 "total_dispatched": self._total_dispatched,
                 "total_retries": self._total_retries,
                 "total_local_fallbacks": self._total_local_fallbacks,
@@ -612,6 +843,7 @@ def api_health() -> dict[str, Any]:
         "primary_remote_threads": st["primary_remote_threads"],
         "total_inflight_threads": st["total_inflight_threads"],
         "avg_cpu_pct": st["avg_cpu_pct"],
+        "p50_overhead_sec": st["p50_overhead_sec"],
     }
 
 
@@ -791,6 +1023,16 @@ async def api_probe_now() -> dict[str, Any]:
     return orchestrator.status_snapshot()
 
 
+@app.post("/cancel")
+async def api_cancel(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    run_id = str(body.get("run_id") or "") if isinstance(body, dict) else ""
+    if not run_id:
+        raise HTTPException(status_code=400, detail="Cần truyền 'run_id'.")
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_API_EXECUTOR, orchestrator.cancel_run, run_id)
+
+
 @app.post("/dispatch")
 async def api_dispatch(request: Request) -> dict[str, Any]:
     body = await request.json()
@@ -799,6 +1041,8 @@ async def api_dispatch(request: Request) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
     try:
         return await loop.run_in_executor(_API_EXECUTOR, orchestrator.dispatch_one, body)
+    except TimeoutError as te:
+        raise HTTPException(status_code=408, detail=str(te))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

@@ -8,13 +8,14 @@ import glob
 import json
 import math
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 from validator import aggregate_multi_dataset, validate_cutting_plan
 
-DATASET_DIR = "./data/dataset-FinalHackathon-main"
+DATASET_DIR = str(Path(__file__).resolve().parent / "data" / "dataset-FinalHackathon-main")
 BACKENDS = (False, True)  # False = shapely, True = pure_python
 
 

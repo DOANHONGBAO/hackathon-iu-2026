@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# SPaDe Distributed Cluster Manager — Full 9-Node Cluster (86T total: 82T remote + 4T host reserve)
-# Host (worker-local, 6T) keeps 2T free for Web + Planner + Orchestrator (4T reserve worker, priority=1).
-# worker-8 (Dell-Vostro-3500, 2C/4T) keeps 1 physical core (2T) free for user (max_threads=2, nice -n 10).
-# Remote nodes run full CPU threads (priority=0). All nodes use Tailscale IPs + auto SSH-tunnel fallback.
+# SPaDe Distributed Cluster Manager (Linux + Windows workers over LAN / Tailscale + auto SSH-tunnel fallback)
+# Reads local node inventory from `cluster.env` (copy from `cluster.env.example`).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,51 +11,17 @@ ORCH_URL="http://127.0.0.1:${ORCH_PORT}"
 LINUX_BIN_DIR="${REPO_ROOT}/solver/target/release"
 WIN_BIN_DIR="${REPO_ROOT}/solver/target/win-release"
 LOG_DIR="${REPO_ROOT}/.cluster_logs"
+CLUSTER_ENV_FILE="${CLUSTER_ENV:-${REPO_ROOT}/cluster.env}"
 mkdir -p "${LOG_DIR}"
 
-# All 9 nodes (Tailscale IPs avoid MagicDNS timeout)
-WORKER7_SSH="user@100.64.0.17"
-WORKER7_IP="100.64.0.17"
-WORKER7_THREADS="${WORKER7_THREADS:-16}"
-WORKER7_TUNNEL_PORT="18765"
-
-WORKER1_SSH="user@100.64.0.11"
-WORKER1_IP="100.64.0.11"
-WORKER1_THREADS="${WORKER1_THREADS:-16}"
-WORKER1_TUNNEL_PORT="18770"
-
-WORKER3_SSH="user@100.64.0.13"
-WORKER3_IP="100.64.0.13"
-WORKER3_THREADS="${WORKER3_THREADS:-16}"
-WORKER3_TUNNEL_PORT="18771"
-
-STATIC_SSH="user@100.64.0.16"
-STATIC_IP="100.64.0.16"
-STATIC_THREADS="${STATIC_THREADS:-4}"
-STATIC_TUNNEL_PORT="18769"
-
-WORKER8_SSH="user@100.64.0.18"
-WORKER8_IP="100.64.0.18"
-WORKER8_THREADS="${WORKER8_THREADS:-2}"
-WORKER8_TUNNEL_PORT="18772"
-
-MSI_SSH="user@100.64.0.14"
-MSI_IP="100.64.0.14"
-MSI_THREADS="${MSI_THREADS:-12}"
-MSI_TUNNEL_PORT="18768"
-
-DESKTOP_SSH="user@100.64.0.12"
-DESKTOP_IP="100.64.0.12"
-DESKTOP_THREADS="${DESKTOP_THREADS:-8}"
-DESKTOP_TUNNEL_PORT="18767"
-
-WORKER5_SSH="user@100.64.0.15"
-WORKER5_IP="100.64.0.15"
-WORKER5_THREADS="${WORKER5_THREADS:-8}"
-WORKER5_TUNNEL_PORT="18766"
-
-# Local coordinator (6T total -> keep 2T free for FastAPI Web + Planner + Orchestrator)
+LOCAL_NODE_NAME="local-coordinator"
 LOCAL_THREADS="${LOCAL_THREADS:-4}"
+REMOTE_NODES=()
+
+if [ -f "${CLUSTER_ENV_FILE}" ]; then
+  # shellcheck disable=SC1090
+  source "${CLUSTER_ENV_FILE}"
+fi
 
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no)
 
@@ -127,7 +91,7 @@ ensure_node_reachability() {
     echo "http://${ip}:8765"
     return 0
   fi
-  # Firewall/firewalld blocked inbound 8765 or flaky relay -> open lightweight persistent SSH port-forward!
+  # Firewall blocked inbound 8765 or flaky relay -> open lightweight persistent SSH port-forward
   pkill -f "127.0.0.1:${tunnel_port}:127.0.0.1:8765" 2>/dev/null || true
   sleep 0.1
   ssh -f -N "${SSH_OPTS[@]}" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
@@ -142,14 +106,14 @@ ensure_node_reachability() {
 }
 
 start_local_worker() {
-  if ! check_idle_before_replace "worker-local" "127.0.0.1"; then
+  if ! check_idle_before_replace "${LOCAL_NODE_NAME}" "127.0.0.1"; then
     return 0
   fi
-  echo "[start:local] worker-local reserve worker (127.0.0.1:8765, max_threads=${LOCAL_THREADS}, keeping 2T free for web+planner+orchestrator)..."
+  echo "[start:local] ${LOCAL_NODE_NAME} reserve worker (127.0.0.1:8765, max_threads=${LOCAL_THREADS})..."
   pkill -x finals-worker 2>/dev/null || true
   sleep 0.2
   setsid -f "${LINUX_BIN_DIR}/finals-worker" \
-    --host 127.0.0.1 --port 8765 --max-threads "${LOCAL_THREADS}" --name worker-local \
+    --host 127.0.0.1 --port 8765 --max-threads "${LOCAL_THREADS}" --name "${LOCAL_NODE_NAME}" \
     > "${LOG_DIR}/local_worker.log" 2>&1 < /dev/null
 }
 
@@ -157,8 +121,12 @@ start_orchestrator() {
   echo "[start:orchestrator] port=${ORCH_PORT}..."
   pkill -f "orchestrator.py --port ${ORCH_PORT}" 2>/dev/null || true
   sleep 0.3
+  local cfg_path="${REPO_ROOT}/cluster_nodes.json"
+  if [ ! -f "${cfg_path}" ] && [ -f "${REPO_ROOT}/cluster_nodes.example.json" ]; then
+    cfg_path="${REPO_ROOT}/cluster_nodes.example.json"
+  fi
   setsid -f "${REPO_ROOT}/.venv/bin/python" "${REPO_ROOT}/orchestrator.py" \
-    --port "${ORCH_PORT}" --config "${REPO_ROOT}/cluster_nodes.json" \
+    --port "${ORCH_PORT}" --config "${cfg_path}" \
     > "${LOG_DIR}/orchestrator.log" 2>&1 < /dev/null
   for _ in $(seq 1 25); do
     if curl -sS --max-time 1 "${ORCH_URL}/health" >/dev/null 2>&1; then
@@ -203,64 +171,60 @@ PYEOF
 cmd="${1:-status}"
 case "${cmd}" in
   deploy)
-    deploy_linux_node "${WORKER7_SSH}" "${WORKER7_IP}" "worker-7" "${WORKER7_THREADS}" &
-    deploy_linux_node "${WORKER1_SSH}" "${WORKER1_IP}" "worker-1" "${WORKER1_THREADS}" &
-    deploy_linux_node "${STATIC_SSH}" "${STATIC_IP}" "static" "${STATIC_THREADS}" &
-    deploy_linux_node "${WORKER8_SSH}" "${WORKER8_IP}" "worker-8" "${WORKER8_THREADS}" "nice -n 10" &
-    deploy_windows_node "${WORKER3_SSH}" "${WORKER3_IP}" "worker-3" "${WORKER3_THREADS}" &
-    deploy_windows_node "${MSI_SSH}" "${MSI_IP}" "msi" "${MSI_THREADS}" &
-    deploy_windows_node "${DESKTOP_SSH}" "${DESKTOP_IP}" "desktop" "${DESKTOP_THREADS}" &
-    deploy_windows_node "${WORKER5_SSH}" "${WORKER5_IP}" "worker-5" "${WORKER5_THREADS}" &
+    if [ ! -f "${CLUSTER_ENV_FILE}" ]; then
+      echo "[cluster] Note: ${CLUSTER_ENV_FILE} not found (copy from cluster.env.example to configure remote workers). Deploying local worker only."
+    fi
+    for spec in "${REMOTE_NODES[@]}"; do
+      [ -z "${spec}" ] && continue
+      IFS='|' read -r n_name n_os n_ssh n_ip n_th n_tp n_nice <<< "${spec}"
+      if [ "${n_os}" = "windows" ]; then
+        deploy_windows_node "${n_ssh}" "${n_ip}" "${n_name}" "${n_th}" &
+      else
+        deploy_linux_node "${n_ssh}" "${n_ip}" "${n_name}" "${n_th}" "${n_nice}" &
+      fi
+    done
     wait || true
     start_local_worker
     sleep 1.2
-    WORKER7_URL="$(ensure_node_reachability worker-7 "${WORKER7_IP}" "${WORKER7_SSH}" "${WORKER7_TUNNEL_PORT}" 0 || true)"
-    WORKER1_URL="$(ensure_node_reachability worker-1 "${WORKER1_IP}" "${WORKER1_SSH}" "${WORKER1_TUNNEL_PORT}" 0 || true)"
-    WORKER3_URL="$(ensure_node_reachability worker-3 "${WORKER3_IP}" "${WORKER3_SSH}" "${WORKER3_TUNNEL_PORT}" 0 || true)"
-    STATIC_URL="$(ensure_node_reachability static "${STATIC_IP}" "${STATIC_SSH}" "${STATIC_TUNNEL_PORT}" 0 || true)"
-    WORKER8_URL="$(ensure_node_reachability worker-8 "${WORKER8_IP}" "${WORKER8_SSH}" "${WORKER8_TUNNEL_PORT}" 0 || true)"
-    MSI_URL="$(ensure_node_reachability msi "${MSI_IP}" "${MSI_SSH}" "${MSI_TUNNEL_PORT}" 0 || true)"
-    DESKTOP_URL="$(ensure_node_reachability desktop "${DESKTOP_IP}" "${DESKTOP_SSH}" "${DESKTOP_TUNNEL_PORT}" 0 || true)"
-    WORKER5_URL="$(ensure_node_reachability worker-5 "${WORKER5_IP}" "${WORKER5_SSH}" "${WORKER5_TUNNEL_PORT}" 0 || true)"
-    cat > "${REPO_ROOT}/cluster_nodes.json" <<JSONEOF
-{
-  "nodes": [
-    {"name": "worker-7", "url": "${WORKER7_URL}", "priority": 0, "enabled": true},
-    {"name": "worker-1", "url": "${WORKER1_URL}", "priority": 0, "enabled": true},
-    {"name": "worker-3", "url": "${WORKER3_URL}", "priority": 0, "enabled": true},
-    {"name": "msi", "url": "${MSI_URL}", "priority": 0, "enabled": true},
-    {"name": "desktop", "url": "${DESKTOP_URL}", "priority": 0, "enabled": true},
-    {"name": "worker-5", "url": "${WORKER5_URL}", "priority": 0, "enabled": true},
-    {"name": "static", "url": "${STATIC_URL}", "priority": 0, "enabled": true},
-    {"name": "worker-8", "url": "${WORKER8_URL}", "priority": 0, "enabled": true},
-    {"name": "worker-local", "url": "http://127.0.0.1:8765", "priority": 1, "enabled": true}
-  ]
-}
-JSONEOF
+
+    resolved_lines=()
+    for spec in "${REMOTE_NODES[@]}"; do
+      [ -z "${spec}" ] && continue
+      IFS='|' read -r n_name n_os n_ssh n_ip n_th n_tp n_nice <<< "${spec}"
+      n_url="$(ensure_node_reachability "${n_name}" "${n_ip}" "${n_ssh}" "${n_tp}" 0 || true)"
+      resolved_lines+=("    {\"name\": \"${n_name}\", \"url\": \"${n_url}\", \"priority\": 0, \"enabled\": true},")
+    done
+
+    {
+      echo "{"
+      echo "  \"nodes\": ["
+      for line in "${resolved_lines[@]}"; do
+        echo "${line}"
+      done
+      echo "    {\"name\": \"${LOCAL_NODE_NAME}\", \"url\": \"http://127.0.0.1:8765\", \"priority\": 1, \"enabled\": true}"
+      echo "  ]"
+      echo "}"
+    } > "${REPO_ROOT}/cluster_nodes.json"
+
     start_orchestrator
     sleep 1.5
     print_status
     ;;
   start)
     start_local_worker
-    WORKER7_URL="$(ensure_node_reachability worker-7 "${WORKER7_IP}" "${WORKER7_SSH}" "${WORKER7_TUNNEL_PORT}" 0 || true)"
-    WORKER1_URL="$(ensure_node_reachability worker-1 "${WORKER1_IP}" "${WORKER1_SSH}" "${WORKER1_TUNNEL_PORT}" 0 || true)"
-    WORKER3_URL="$(ensure_node_reachability worker-3 "${WORKER3_IP}" "${WORKER3_SSH}" "${WORKER3_TUNNEL_PORT}" 0 || true)"
-    STATIC_URL="$(ensure_node_reachability static "${STATIC_IP}" "${STATIC_SSH}" "${STATIC_TUNNEL_PORT}" 0 || true)"
-    WORKER8_URL="$(ensure_node_reachability worker-8 "${WORKER8_IP}" "${WORKER8_SSH}" "${WORKER8_TUNNEL_PORT}" 0 || true)"
-    MSI_URL="$(ensure_node_reachability msi "${MSI_IP}" "${MSI_SSH}" "${MSI_TUNNEL_PORT}" 0 || true)"
-    DESKTOP_URL="$(ensure_node_reachability desktop "${DESKTOP_IP}" "${DESKTOP_SSH}" "${DESKTOP_TUNNEL_PORT}" 0 || true)"
-    WORKER5_URL="$(ensure_node_reachability worker-5 "${WORKER5_IP}" "${WORKER5_SSH}" "${WORKER5_TUNNEL_PORT}" 0 || true)"
+    resolved_pairs=()
+    for spec in "${REMOTE_NODES[@]}"; do
+      [ -z "${spec}" ] && continue
+      IFS='|' read -r n_name n_os n_ssh n_ip n_th n_tp n_nice <<< "${spec}"
+      n_url="$(ensure_node_reachability "${n_name}" "${n_ip}" "${n_ssh}" "${n_tp}" 0 || true)"
+      resolved_pairs+=("${n_name}|${n_url}")
+    done
     start_orchestrator
-    register_or_update "worker-7" "${WORKER7_URL}" 0
-    register_or_update "worker-1" "${WORKER1_URL}" 0
-    register_or_update "worker-3" "${WORKER3_URL}" 0
-    register_or_update "msi" "${MSI_URL}" 0
-    register_or_update "desktop" "${DESKTOP_URL}" 0
-    register_or_update "worker-5" "${WORKER5_URL}" 0
-    register_or_update "static" "${STATIC_URL}" 0
-    register_or_update "worker-8" "${WORKER8_URL}" 0
-    register_or_update "worker-local" "http://127.0.0.1:8765" 1
+    for pair in "${resolved_pairs[@]}"; do
+      IFS='|' read -r n_name n_url <<< "${pair}"
+      register_or_update "${n_name}" "${n_url}" 0
+    done
+    register_or_update "${LOCAL_NODE_NAME}" "http://127.0.0.1:8765" 1
     sleep 1.2
     print_status
     ;;
@@ -268,14 +232,15 @@ JSONEOF
     echo "[stop] Stopping Orchestrator, tunnels, and workers..."
     pkill -f "orchestrator.py --port ${ORCH_PORT}" 2>/dev/null || true
     pkill -x finals-worker 2>/dev/null || true
-    for tp in "${WORKER7_TUNNEL_PORT}" "${WORKER1_TUNNEL_PORT}" "${WORKER3_TUNNEL_PORT}" "${STATIC_TUNNEL_PORT}" "${WORKER8_TUNNEL_PORT}" "${MSI_TUNNEL_PORT}" "${DESKTOP_TUNNEL_PORT}" "${WORKER5_TUNNEL_PORT}"; do
-      pkill -f "127.0.0.1:${tp}:127.0.0.1:8765" 2>/dev/null || true
-    done
-    for t in "${WORKER7_SSH}" "${WORKER1_SSH}" "${STATIC_SSH}" "${WORKER8_SSH}"; do
-      ssh "${SSH_OPTS[@]}" "${t}" "pkill -x finals-worker || true" 2>/dev/null &
-    done
-    for t in "${WORKER3_SSH}" "${MSI_SSH}" "${DESKTOP_SSH}" "${WORKER5_SSH}"; do
-      ssh "${SSH_OPTS[@]}" "${t}" 'taskkill /F /IM finals-worker.exe 2>nul & exit /b 0' 2>/dev/null &
+    for spec in "${REMOTE_NODES[@]}"; do
+      [ -z "${spec}" ] && continue
+      IFS='|' read -r n_name n_os n_ssh n_ip n_th n_tp n_nice <<< "${spec}"
+      [ -n "${n_tp}" ] && pkill -f "127.0.0.1:${n_tp}:127.0.0.1:8765" 2>/dev/null || true
+      if [ "${n_os}" = "windows" ]; then
+        ssh "${SSH_OPTS[@]}" "${n_ssh}" 'taskkill /F /IM finals-worker.exe 2>nul & exit /b 0' 2>/dev/null &
+      else
+        ssh "${SSH_OPTS[@]}" "${n_ssh}" "pkill -x finals-worker || true" 2>/dev/null &
+      fi
     done
     wait || true
     echo "[stop] Done."
@@ -358,7 +323,7 @@ PYEOF
     print_status
     ;;
   *)
-    echo "Usage: $0 {deploy|start|stop|status|add-node <name> <url> [prio]|rm-node <name>}"
+    echo "Usage: $0 {deploy|start|stop|status|watch|add-node <name> <url> [prio]|rm-node <name>}"
     exit 1
     ;;
 esac

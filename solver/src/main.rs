@@ -126,6 +126,7 @@ fn main() -> Result<()> {
         allow_stitch_flip: piece_angles.is_empty(),
         marker_id,
         spreads: &spreads,
+        cancel: None,
     };
 
     let mut sol = solve_marker_task(&task, stitch_blocks.as_deref(), &cfg, shared_tab.as_ref())?;

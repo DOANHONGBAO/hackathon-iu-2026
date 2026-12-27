@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 from shapely import STRtree
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 
 EPS = 0.01  # mm (official Final Round tolerance)
 VALID_DIRECTION_MODES = ("all_one_way", "per_set_one_way", "free_180")
@@ -322,6 +322,7 @@ def validate_marker_placements(
         }
 
     geoms: list[Polygon] = []
+    verts_list: list[np.ndarray] = []
     shrunk_cache: dict[int, Any] = {}
     meta: list[dict[str, Any]] = []
     set_sizes: dict[int, set[str]] = defaultdict(set)
@@ -421,6 +422,7 @@ def validate_marker_placements(
             errors.append(f"Chi tiết #{idx} ({sz}-S{sid}-{pid}): đa giác suy biến (area <= 0).")
 
         geoms.append(poly)
+        verts_list.append(q_arr)
         meta.append({"idx": idx, "set_id": sid, "size": sz, "piece_id": pid})
         set_sizes[sid].add(sz)
         set_counts[sid][pid] += 1
@@ -441,11 +443,17 @@ def validate_marker_placements(
         checked: set[tuple[int, int]] = set()
         overlap_pairs: set[tuple[int, int]] = set()
         shrink_d = EPS * 0.5  # 0.005 mm each side -> total 0.01 mm overlap tolerance
+        boundary_cache: dict[int, Any] = {}
 
         def _get_shrunk(i: int):
             if i not in shrunk_cache:
                 shrunk_cache[i] = geoms[i].buffer(-shrink_d)
             return shrunk_cache[i]
+
+        def _get_boundary(i: int):
+            if i not in boundary_cache:
+                boundary_cache[i] = geoms[i].boundary
+            return boundary_cache[i]
 
         for i, gi in enumerate(geoms):
             for j_raw in tree.query(gi, predicate="intersects"):
@@ -460,7 +468,7 @@ def validate_marker_placements(
                 if gi.touches(gj):
                     continue
                 inter = gi.intersection(gj)
-                if inter.area <= 1e-6:
+                if inter.area <= 1e-9:
                     continue
                 si = _get_shrunk(i)
                 sj = _get_shrunk(j)
@@ -470,6 +478,35 @@ def validate_marker_placements(
                 else:
                     deep_inter = si.intersection(sj)
                     overlap_bad = (not deep_inter.is_empty) and (deep_inter.area > 1e-7)
+
+                # Sharp-tip vertex penetration check (> EPS = 0.01 mm) with fast bbox pre-filter
+                # against inter.bounds so live drag validation stays sub-millisecond.
+                if not overlap_bad:
+                    ib_minx, ib_miny, ib_maxx, ib_maxy = inter.bounds
+                    ib_minx -= 1e-9
+                    ib_miny -= 1e-9
+                    ib_maxx += 1e-9
+                    ib_maxy += 1e-9
+                    for v_arr, target_idx, target_geom in (
+                        (verts_list[i], j, gj),
+                        (verts_list[j], i, gi),
+                    ):
+                        mask = (
+                            (v_arr[:, 0] >= ib_minx)
+                            & (v_arr[:, 0] <= ib_maxx)
+                            & (v_arr[:, 1] >= ib_miny)
+                            & (v_arr[:, 1] <= ib_maxy)
+                        )
+                        if not np.any(mask):
+                            continue
+                        tb = _get_boundary(target_idx)
+                        for vx, vy in v_arr[mask]:
+                            pt = Point(float(vx), float(vy))
+                            if target_geom.contains(pt) and tb.distance(pt) > EPS:
+                                overlap_bad = True
+                                break
+                        if overlap_bad:
+                            break
                 if overlap_bad:
                     overlap_pairs.add(pair)
                     mi, mj = meta[i], meta[j]
