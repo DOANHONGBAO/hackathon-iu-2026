@@ -58,7 +58,7 @@ cd SpaDe
 # 2. Biên dịch Rust solver (RUSTFLAGS="-C target-cpu=native", --release --features simd)
 ./solver/build.sh
 
-# 3. Cài đặt Python backend
+# 3. Cài đặt Python backend (đã gồm sẵn pytest cho tests/ và httpx cho chế độ cụm)
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
 
@@ -72,7 +72,11 @@ cd ..
 ./start_server.sh
 ```
 
-Trên Windows (PowerShell), dùng `.\start_server.ps1` hoặc `start_server.bat` sau khi đã build solver và frontend.
+Trên **Windows (PowerShell)**, build Rust solver trước (cùng cờ với `solver/build.sh`; `executor.py` và `backend/spade_engine.py` tự nhận `solver\target\release\finals-nest.exe`), rồi khởi chạy bằng `.\start_server.ps1` hoặc `start_server.bat`:
+```powershell
+cd solver; $env:RUSTFLAGS="-C target-cpu=native"; cargo +nightly build --release --features simd; cd ..
+.\start_server.ps1
+```
 
 Chạy kiểm thử tự động (Rust + Python):
 ```bash
@@ -97,7 +101,7 @@ Nếu muốn tái tạo thêm 20 bộ test holdout khó hơn (`easy / medium / h
 <details>
 <summary><strong>Chạy cụm nhiều máy Linux / Windows (tùy chọn)</strong></summary>
 
-Hệ thống tách riêng tầng lập lịch (`orchestrator.py`, cổng `8700`) và worker Rust (`finals-worker`, cổng `8765`). Các file cấu hình cụm thực tế nằm trong `.gitignore`; khởi tạo từ 2 file mẫu:
+Hệ thống tách riêng tầng lập lịch (`orchestrator.py`, cổng `8700`, dùng sẵn `httpx` đã cài trong `backend/requirements.txt`) và worker Rust (`finals-worker`, cổng `8765`). Các file cấu hình cụm thực tế nằm trong `.gitignore`; khởi tạo từ 2 file mẫu:
 
 ```bash
 cp cluster.env.example cluster.env
@@ -118,7 +122,7 @@ cp cluster_nodes.example.json cluster_nodes.json
 
 | Vấn đề / Failure | Cách test lộ lỗi | Giải pháp & Insight |
 |---|---|---|
-| **Overfit vào dữ liệu mẫu ban đầu:** Logic sinh tập tỷ lệ và chọn số bộ mặc định hoạt động tốt trên bài 4 cỡ phổ thông nhưng tụt chất lượng hoặc kẹt ràng buộc khi gặp đơn hàng đa cỡ, lệch số lượng lớn hoặc bàn cắt hẹp. | Tự viết bộ sinh 20 dataset holdout (`scripts/generate_hard_dataset.py`, `generate_easy_medium_dataset.py`) gồm 3–7 cỡ (`XS..3XL`), số lượng nguyên tố cùng nhau (`gcd=1`), khổ hẹp `1150–1220 mm`, áo vest >32 chi tiết/bộ (vượt ngưỡng 256 loại NFP). | Sửa `generate_candidate_ratios` phủ cân bằng các cặp 2-set cho mọi cỡ, luôn giữ đủ `D` sơ đồ đơn cỡ để bảo đảm MILP luôn khả thi; thêm ngưỡng `max_pieces_cap = 128`, cơ chế co số bộ tỷ lệ thuận theo chiều dài thực khi vượt bàn cắt, và `build_marker_nfp_if_worthwhile` chuyển bảng NFP thích ứng khi vượt 256 loại. |
+| **Overfit vào dữ liệu mẫu ban đầu:** Logic sinh tập tỷ lệ và chọn số bộ mặc định hoạt động tốt trên bài 4 cỡ phổ thông nhưng tụt chất lượng hoặc kẹt ràng buộc khi gặp đơn hàng đa cỡ, lệch số lượng lớn hoặc bàn cắt hẹp. | Tự viết bộ sinh 20 dataset holdout (`scripts/generate_hard_dataset.py`, `generate_easy_medium_dataset.py`) gồm 3–7 cỡ (`XS..3XL`), số lượng nguyên tố cùng nhau (`gcd=1`), khổ hẹp `1150–1220 mm`, áo vest >32 chi tiết/bộ (vượt ngưỡng 256 loại NFP). | Sửa `generate_candidate_ratios` phủ cân bằng các cặp 2-set cho mọi cỡ, luôn giữ đủ `D` sơ đồ đơn cỡ để bảo đảm MILP luôn khả thi; áp dụng ngưỡng động `max_pieces_cap` (`130` mặc định, nâng lên `160` khi `max_sets > 6`, và luôn cho phép sơ đồ 1 bộ bất kể số chi tiết), cơ chế co số bộ tỷ lệ thuận theo chiều dài thực khi vượt bàn cắt, và `build_marker_nfp_if_worthwhile` chuyển bảng NFP thích ứng khi vượt 256 loại. |
 | **Điểm mù chồng lấn đầu nhọn ở dung sai `0.01 mm`:** Kiểm tra chồng lấn chỉ bằng co đa giác `buffer(-eps/2)` bỏ sót các góc nhọn đâm sâu > `0.01 mm` (vì đỉnh góc nhọn lùi `eps / (2 sin(θ/2))`, lớn hơn nhiều `0.005 mm`). | Test biên hình học trên các chi tiết có mũi nhọn/góc hẹp và chạy ép chặt bằng bộ nén LP. | Bổ sung bước kiểm tra xâm nhập đỉnh trong `backend/validator.py` (lọc nhanh bằng `inter.bounds` rồi đo `boundary.distance(pt) > 0.01 mm`) kết hợp nén LP chính xác đa giác 2 bậc tự do (`solver/src/lp2.rs`). |
 | **Nghẽn tốc độ giác & trùng không gian tìm kiếm ở bài toán 0°/180°:** Heuristic tổng quát xoay nhiều góc gây dư chi phí tính toán khi rập may chỉ dùng 0°/180°. | Profile CPU trên các sơ đồ nhiều chi tiết và đo tốc độ hội tụ ở mốc 30s / 120s. | Mở rộng `solver/vendor/sparrow/` bằng đánh giá chồng lấn AVX2 SIMD, bảng tra NFP 0°/180° chia sẻ lock-free (`Arc<Tables>`) giữa các luồng trong `finals-worker`, nhánh tách phẳng zero-CDE, và tìm kiếm đối xứng 180° (`FLAT_SYM`) bảo toàn cả khi mượn bố cục giữa các tỷ lệ cỡ (`_dress_layout_for_mix`). |
 | **Các phương án Pareto bị trùng nhau:** Chỉ thay đổi hệ số phạt trên số lượng sơ đồ vẫn thường khiến MILP chọn lại cùng một tập sơ đồ tối ưu vải. | Chạy kiểm thử 3 chiến lược trên các đơn hàng có ít tổ hợp đẹp hoặc thời gian ngắn. | Kết hợp sinh cột theo shadow price LP (`backend/planner.py`) với HiGHS MILP có ràng buộc loại trừ tập hỗ trợ nhị phân (*no-good cuts* trên biến chọn sơ đồ `y_k`), kèm fallback an toàn từ nghiệm tốt nhất đã có khi quỹ thời gian chốt sát hạn. |
