@@ -38,7 +38,7 @@ def main():
         p.error('Need unique inputs and modes.')
     for f in files:
         if not f.is_file():
-            p.error(f'Missing {f}. See README for the training dataset.')
+            p.error(f'Missing {f}. See VONG_LOAI.md for the training dataset.')
     a.outdir.mkdir(parents=True, exist_ok=False)
     with (a.outdir / 'results.jsonl').open('x', encoding='utf-8') as log:
         for f in files:
