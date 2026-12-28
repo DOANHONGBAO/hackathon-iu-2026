@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.py[cod]
+solver/target/
+bench_cop_out/
+*.log
+.DS_Store
+.spade_cache/
+.pytest_cache/
+.cluster_logs/
+
+# Private local cluster inventory (use *.example templates instead)
+cluster.env
+cluster_nodes.json
+
+# Competition & synthetic datasets (keep only the self-authored sample fixture)
+data/*
+!data/sample_demo.json
+
+# Draft specs, implementation plans, benchmark outputs, local agent config & precomputed pools
+docs/final_spec.md
+docs/*-plan.md
+reports/
+benchmarks/out/
+.agents/
+manh_nhat/kho/
+manh_nhat/phuong_an/

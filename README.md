@@ -1,8 +1,26 @@
 # SPaDe · IU Hackathon 2026
 
+Mã của đội **UIT.BTTN.SPaDe** cho IT Hackathon 2026, gồm cả hai vòng thi:
+
+| Vòng | Bài toán | Ở đâu |
+|---|---|---|
+| **Chung kết** | Lập kế hoạch cắt và giác sơ đồ nhiều cỡ, chỉ xoay 0°/180°, có ứng dụng web | [`chung_ket/`](chung_ket/), bắt đầu từ [README của phần này](chung_ket/README.md) |
+| Vòng loại và các bản v4 | Xếp nhiều bộ rập nhất lên tấm vải 6.000 × 1.500 mm, xoay tự do | Các thư mục còn lại, mô tả bên dưới |
+
+Hai phần chạy độc lập và mỗi phần có `solver/` riêng. Muốn chạy ứng dụng web thì vào `chung_ket/` trước, rồi làm theo hướng dẫn ở đó:
+
+~~~sh
+git clone https://github.com/DOANHONGBAO/hackathon-iu-2026.git
+cd hackathon-iu-2026/chung_ket
+~~~
+
+Phần chung kết được gộp từ repo [SpaDe](https://github.com/DOANHONGBAO/SpaDe) (commit `2068a8f`), giữ nguyên lịch sử commit và [giấy phép Apache-2.0](chung_ket/LICENSE) của nó.
+
+# Vòng loại và SPaDe v4
+
 SPaDe tìm cách cắt được nhiều **bộ rập hoàn chỉnh** nhất trên tấm vải 6.000 × 1.500 mm. Mảnh rập được xoay tự do, không được lật và phải cách nhau ít nhất 1 mm. Bộ thiếu mảnh không được tính.
 
-Đây là mã của đội **UIT.BTTN.SPaDe** cho vòng chung kết, viết bằng Rust và chỉ dùng CPU. Mã của bản nộp vòng loại nằm ở commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e).
+Phần này viết bằng Rust và chỉ dùng CPU. Mã của bản nộp vòng loại nằm ở commit [`dabd92e`](https://github.com/DOANHONGBAO/hackathon-iu-2026/tree/dabd92e).
 
 Muốn phát triển tiếp, hãy đọc [HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.md): những gì đã thử, kết quả đo và các hướng còn mở.
 

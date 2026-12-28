@@ -1,0 +1,72 @@
+SPaDe Cutting Plan Studio — IT Hackathon 2026 Finals
+Copyright 2026 UIT.BTTN.SPaDe (Đoàn Hồng Bảo, Bảo Quý Định Tân, Lê Văn Thức, Lê Phạm Thành Nhân)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party components retain their original copyrights and licenses as listed
+below and detailed in THIRD_PARTY_LICENSES.md.
+
+================================================================================
+1. Sparrow (Vendored & Extended in solver/vendor/sparrow/)
+================================================================================
+Copyright (c) 2025 Jeroen Gardeyn, KU Leuven
+License: MIT License (full text retained in solver/vendor/sparrow/LICENSE)
+Upstream: https://github.com/JeroenGar/sparrow
+Citation: Gardeyn, J., Vanden Berghe, G., & Wauters, T. (2025).
+          "An open-source heuristic to reboot 2D nesting research."
+          DOI: 10.5281/zenodo.17053914
+
+Summary of modifications by UIT.BTTN.SPaDe in solver/vendor/sparrow/:
+  - src/eval/fast.rs & src/quantify/simd/: Added AVX2 SIMD accelerated overlap
+    proxy evaluation (`simd` feature flag).
+  - src/eval/nfp45.rs: Added 256-type 0°/180° lazy NFP lookup tables shared
+    lock-free (`Arc<Tables>`) across worker threads and marker ratios.
+  - src/optimizer/separator.rs: Added frozen/locked piece support (`frozen` set),
+    safe strip resizing with locked pieces, and zero-CDE flat separation path.
+  - src/optimizer/worker.rs: Added 180°-rotational symmetry constraints
+    (`FLAT_SYM`, `FLAT_PAIR`, `flat_image`) for paired-set and free-180° nesting.
+  - src/sample/: Added fast/opt sampling flags (`QUICK`, `OPT`) for rapid LBF
+    and exploration restarts.
+
+================================================================================
+2. jagua-rs (Unmodified Upstream Dependency via crates.io)
+================================================================================
+Copyright (c) Jeroen Gardeyn
+License: Mozilla Public License, Version 2.0 (MPL-2.0)
+Upstream: https://github.com/JeroenGar/jagua-rs
+
+Used as an unmodified external crate dependency (`jagua-rs = "=2.0.0"`) under
+MPL-2.0 Section 3.3 (Larger Work). Original source code for jagua-rs is publicly
+available at https://github.com/JeroenGar/jagua-rs and https://crates.io/crates/jagua-rs.
+
+================================================================================
+3. SciPy & HiGHS (Python Optimization Dependencies)
+================================================================================
+- SciPy: Copyright (c) 2001-2002 Enthought, Inc. 2003-2026 SciPy Developers.
+  License: BSD-3-Clause (https://scipy.org)
+- HiGHS (MILP/LP solver bundled in SciPy): Copyright (c) ERGO-Code.
+  License: MIT License (https://highs.dev)
+
+================================================================================
+4. Shapely & GEOS (Python Geometry Validation Dependencies)
+================================================================================
+- Shapely: Copyright (c) 2007 Sean C. Gillies, Shapely Contributors.
+  License: BSD-3-Clause (https://github.com/shapely/shapely)
+- GEOS (dynamically linked C++ library bundled in Shapely wheels):
+  License: GNU Lesser General Public License v2.1 (LGPL-2.1, https://libgeos.org)
+
+================================================================================
+5. IBM Plex Fonts (Bundled in frontend/public/fonts/)
+================================================================================
+IBM Plex Sans & IBM Plex Mono (.woff2 subsets)
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+License: SIL Open Font License, Version 1.1 (full text in frontend/public/fonts/OFL.txt)
+Upstream: https://github.com/IBM/plex
+
+================================================================================
+6. Competition Benchmark Datasets (Excluded from This Repository)
+================================================================================
+Official IT Hackathon 2026 Final Round garment datasets are owned by the
+competition organizers (https://github.com/miqua2308/dataset-FinalHackathon)
+and are NOT redistributed under the Apache-2.0 license of this repository.
+Only a self-authored synthetic test fixture (`data/sample_demo.json`) is
+included in this repository.
