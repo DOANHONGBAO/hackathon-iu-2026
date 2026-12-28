@@ -22,7 +22,7 @@ def write_json(path, data):
 def bundle():
     dest = HERE / 'dataset'
     if not all((TRAIN / f'set_{i:06d}.json').is_file() for i in range(1000)):
-        raise SystemExit('Missing train files. Follow the dataset steps in README.md.')
+        raise SystemExit('Missing train files. Follow the dataset steps in VONG_LOAI.md.')
     dest.mkdir(exist_ok=False)
     for name in ('src', 'vendor'):
         shutil.copytree(ROOT / 'solver' / name, dest / 'solver' / name,

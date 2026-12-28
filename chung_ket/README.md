@@ -1,8 +1,25 @@
-# SPaDe — Hệ thống Lập Kế hoạch Cắt & Giác Sơ đồ 2D (IT Hackathon 2026 Finals)
+# SPaDe — Lập kế hoạch cắt và giác sơ đồ (Chung kết IT Hackathon 2026)
+
+> 🥈 **Giải Nhì chung cuộc (Second Prize)** · **Kết quả tốt nhất nếu chỉ xét điểm số**
+
+[Trang chính của repo](../README.md) · [Dùng ứng dụng web](WEB_APP_README.md) · [Chạy nhiều giờ và gom sơ đồ](manh_nhat/README.md)
 
 Hệ thống giải bài toán **Lập kế hoạch cắt (Cut Order Planning)** và **Giác sơ đồ rập bất quy tắc 2D (2D Irregular Strip-Packing)** cho ngành may công nghiệp, do đội **UIT.BTTN.SPaDe** xây dựng cho Vòng Chung kết IT Hackathon 2026.
 
 Toàn bộ tọa độ bố trí chi tiết và phương án cắt được sinh bằng tối ưu toán học & hình học tất định (Rust solver + HiGHS MILP), kiểm định độc lập với dung sai `<= 0.01 mm` và chạy hoàn toàn offline trên máy cục bộ.
+
+## Kết quả đo
+
+Số do đội tự đo với khổ 1450 mm, tối đa 80 lớp, bàn cắt tối đa 8 m, mảnh xoay 0° hoặc 180°. Riêng đề `9968` giữ khổ 1390 mm. Tất cả phương án đều hợp lệ theo bộ kiểm định.
+
+| Điều kiện | Bộ đề | Hiệu suất |
+|---|---|---:|
+| Một lượt, laptop 4 luồng, 1 phút mỗi đề | 11 đề của ban tổ chức | 87,49% |
+| Một lượt, laptop 4 luồng, 1 phút mỗi đề | 10 đề khó do đội tự sinh | 87,46% |
+| Một lượt, laptop 4 luồng, 1 phút mỗi đề | 10 đề dễ và trung bình do đội tự sinh | 88,64% |
+| **Gom sơ đồ tốt nhất từ nhiều giờ chạy** trên máy bàn, laptop và 15 phiên Kaggle | 11 đề của ban tổ chức | **90,18%** |
+
+90,18% là kết quả gộp nhiều máy, không phải của một lần bấm chạy trên web. Ba dòng đầu chạy bằng `manh_nhat/short_mix.py`, bản mà planner của web dựa vào. [Kết quả từng đề](manh_nhat/README.md#kết-quả-gộp-trên-11-đề).
 
 ## 1. Tổng quan kiến trúc
 
@@ -136,10 +153,13 @@ cp cluster_nodes.example.json cluster_nodes.json
 ├── frontend/                  # React 19 + TypeScript + Tailwind v4 CAD Studio & font IBM Plex self-hosted
 ├── solver/                    # Rust finals-nest & finals-worker (AVX2 SIMD, NFP180, LP2, vendor/sparrow)
 ├── scripts/                   # Bộ sinh dataset holdout stress-test (easy / medium / hard)
+├── manh_nhat/                 # Chạy nhiều vòng, nhiều máy rồi gom sơ đồ tốt nhất
+├── benchmarks/                # Bộ đo tự động và bộ kiểm định thứ hai, không dùng chung mã với backend
 ├── tests/                     # Kiểm thử tự động pytest (validator, min-gap, REST API)
 ├── data/sample_demo.json      # Dữ liệu mẫu tự tạo 4 cỡ chạy sẵn không cần tải thêm
 ├── orchestrator.py            # Control plane phân tải cụm theo CPU/RAM/RTT (cổng 8700 + /monitor)
 ├── executor.py                # Cầu nối thực thi cục bộ, HTTP worker và Orchestrator
+├── planner.py, bench_*.py     # Planner dòng lệnh và các script đo
 ├── cluster.sh                 # Quản lý cụm nhiều máy (đọc cấu hình cục bộ từ cluster.env)
 ├── start_server.sh            # Khởi chạy trọn bộ ứng dụng 1 cổng (.ps1 / .bat cho Windows)
 └── LICENSE, NOTICE, THIRD_PARTY_LICENSES.md

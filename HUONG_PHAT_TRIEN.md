@@ -1,10 +1,31 @@
-# Phát triển tiếp SPaDe
+# Bài học và hướng phát triển của SPaDe
 
-Dành cho thành viên đội muốn sửa solver. [README](README.md) hướng dẫn build và chạy, [EXPERIMENTS.md](EXPERIMENTS.md) ghi log gốc. Cập nhật 23/12/2026.
+Dành cho ai muốn làm tiếp sau cuộc thi. [Trang chính](README.md) · [Số liệu thí nghiệm](EXPERIMENTS.md)
+
+Đội đạt **giải Nhì chung cuộc**, và có kết quả tốt nhất nếu chỉ xét điểm số. Phần đầu nói về bài toán chung kết, phần sau là ghi chép của bản v4 theo đề vòng loại.
+
+# Chung kết
+
+## Bài học
+
+- **Thời gian máy quan trọng hơn mẹo nhỏ.** Từ khoảng 87,5% của một lượt ngắn lên 90,18%, phần lớn nhờ chạy nhiều giờ rồi gom sơ đồ tốt.
+- **Hai thay đổi có lợi rõ nhất** là đối xứng 180° và bỏ sớm các lượt bị kẹt.
+- **Hình mảnh quyết định mức điểm.** Trong 1 phút, đề áo thun đạt khoảng 93%, còn đề váy xòe nhiều mảnh cong chỉ khoảng 79%.
+- **Khổ vải ảnh hưởng mạnh tới từng đề.** Khi khổ giảm từ 1500 xuống 1450 mm, `dev3-105-pcs` rơi từ khoảng 95% xuống 84%, vì không còn xếp đủ ba hàng mảnh lớn. Giới hạn 80 lớp và bàn 8 m hầu như không tốn thêm vải.
+
+## Việc còn mở
+
+1. **Cho web nhớ sơ đồ của lượt trước.** Công cụ gom đã có trong [`manh_nhat/`](chung_ket/manh_nhat/README.md), nhưng web chưa dùng.
+2. **Đo trên đề hoàn toàn mới.** Một số đề tự sinh dùng lại mảnh của 11 đề gốc, nên chưa đủ để biết điểm trên quần áo lạ.
+3. **Đo đúng một lượt trên cụm máy.** Đội chưa có điểm 10 phút mỗi đề, chạy một mạch và không ai can thiệp.
+
+# Bản v4, đề vòng loại
+
+Phần này viết ngày 23/12/2026, khi đang chuẩn bị cho chung kết. Cách build và chạy nằm trong [VONG_LOAI.md](VONG_LOAI.md).
 
 ## Đang ở đâu
 
-Bản hiện tại đạt **86,53%** trên 20 bài với 5 phút và 8 luồng. Mục tiêu gần là 87%. Điểm mất ở ba chỗ:
+Bản v4 đạt trung bình **86,4%** trên 40 bài với 5 phút và 8 luồng. Bảng bên dưới lấy từ một lượt 20 bài được 86,53%. Điểm mất ở ba chỗ:
 
 1. **Khối lặp chưa đủ chặt.** Khối tốt nhất của mỗi bài thường đạt 86–91%.
 2. **Hai đầu vải.** Khối lặp bị cắt ở hai đầu tấm, nên cần khối chặt hơn mức lý thuyết thì mới thêm được một bộ.
@@ -38,7 +59,7 @@ Xem kế hoạch của một bài mà không cần chạy: `rapxep DE_BAI.json -
 
 ### Khối bị kẹt nhường chỗ
 
-Biến môi trường `TIRED=8` trong [block.rs](solver/src/block.rs) (`Arena`). Khối nào qua 8 lát thời gian mà không chặt thêm thì nhường luồng cho khối kế tiếp, rồi tới lượt khởi đầu mới. Đang đo trên Kaggle, chưa có kết quả.
+Biến môi trường `TIRED=8` trong [block.rs](solver/src/block.rs) (`Arena`). Khối nào qua 8 lát thời gian mà không chặt thêm thì nhường luồng cho khối kế tiếp, rồi tới lượt khởi đầu mới. Khi viết phần này chưa có kết quả đo.
 
 ### Cho phép khối tạm lỏng hơn
 

@@ -1,8 +1,33 @@
 # Thí nghiệm SPaDe
 
-[Hướng dẫn build và lấy dữ liệu](README.md) · [Log v4](bench/v4/) · [Log vòng loại trên máy nhóm](bench/bench1.jsonl) · [Log vòng loại trên Kaggle](kaggle/results/) · [Mã kiểm tra](bench/validate.py)
+[Hướng dẫn build và lấy dữ liệu vòng loại](VONG_LOAI.md) · [Log v4](bench/v4/) · [Log vòng loại trên máy nhóm](bench/bench1.jsonl) · [Log vòng loại trên Kaggle](kaggle/results/) · [Mã kiểm tra](bench/validate.py)
 
-## 0. SPaDe v4 (vòng chung kết)
+**Đọc phần nào?** Mục "Chung kết" ngay dưới đây là bài toán lập kế hoạch cắt. Mục 0 là bản v4 làm trước ngày thi chung kết, vẫn theo đề vòng loại. Mục 1 tới 4 là bản nộp vòng loại. Hai bài toán khác nhau nên không so trực tiếp điểm của chúng được.
+
+## Chung kết: lập kế hoạch cắt
+
+Khổ 1450 mm thay cho 1500 mm (`9968` giữ 1390 mm), tối đa 80 lớp, bàn cắt tối đa 8 m, xoay 0° hoặc 180°.
+
+| Điều kiện | Bộ đề | Hiệu suất |
+|---|---|---:|
+| Một lượt, laptop 4 luồng, 1 phút mỗi đề | 11 đề của ban tổ chức | 87,49% |
+| Một lượt, laptop 4 luồng, 1 phút mỗi đề | 10 đề khó do đội tự sinh | 87,46% |
+| Một lượt, laptop 4 luồng, 1 phút mỗi đề | 10 đề dễ và trung bình do đội tự sinh | 88,64% |
+| **Gom sơ đồ tốt nhất từ nhiều giờ chạy** trên máy bàn, laptop và 15 phiên Kaggle | 11 đề của ban tổ chức | **90,18%** |
+
+Kết quả gộp dùng 63 sơ đồ: 47 từ Kaggle, 11 từ máy bàn và 5 từ laptop. Solver dừng theo thời gian, nên chạy lại cùng seed không ra đúng sơ đồ cũ. [Kết quả từng đề](chung_ket/manh_nhat/README.md#kết-quả-gộp-trên-11-đề).
+
+**So sánh từng ý tưởng.** Mỗi cặp chạy cùng sơ đồ, cùng seed, một luồng. Hai dòng cuối đo ở khổ mới, các dòng còn lại ở khổ cũ. Chênh lệch tính bằng điểm phần trăm.
+
+| Ý tưởng | Thời gian | Số cặp | Chênh lệch ± sai số chuẩn | Kết luận |
+|---|---:|---:|---:|---|
+| Bỏ sớm khi kẹt | 60 giây | 96 | +0,45 ± 0,12 | Dùng |
+| Đối xứng 180° | 300 giây | 24 | +0,63 ± 0,20 | Dùng |
+| Mượn khuôn từ cách phối khác | 300 giây | 48 | +0,24 ± 0,13 | Chưa chắc chắn |
+| Ép sơ đồ khổ 1500 vào 1450 thay vì xếp mới | 120 giây | 20 | −0,29 ± 0,23 | Không có lợi |
+| Như trên, đo trên Kaggle | 240 giây | 72 | −0,17 ± 0,10 | Không có lợi |
+
+## 0. SPaDe v4 (trước chung kết, đề vòng loại)
 
 Kaggle, 4 luồng CPU, xoay tự do, các bài lấy từ 1.000 bài của ban tổ chức. Một bố cục không hợp lệ tính 0 điểm, nhưng mọi bố cục dưới đây đều hợp lệ.
 
