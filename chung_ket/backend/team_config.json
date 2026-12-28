@@ -1,0 +1,26 @@
+{
+  "team_name": "UIT.BTTN.SPaDe",
+  "competition": "IT Hackathon 2026 — Vòng Chung kết",
+  "members": [
+    {
+      "full_name": "Đoàn Hồng Bảo",
+      "student_id": "24520005",
+      "role": "Thành viên"
+    },
+    {
+      "full_name": "Bảo Quý Định Tân",
+      "student_id": "24520028",
+      "role": "Thành viên"
+    },
+    {
+      "full_name": "Lê Văn Thức",
+      "student_id": "24521748",
+      "role": "Thành viên"
+    },
+    {
+      "full_name": "Lê Phạm Thành Nhân",
+      "student_id": "24520022",
+      "role": "Thành viên"
+    }
+  ]
+}
